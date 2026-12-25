@@ -15,10 +15,14 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.podspaw.MainActivity
 import com.podspaw.R
+import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.ui.theme.formatBatterySummary
+import com.podspaw.ui.theme.localizedShortName
 
 /**
  * Clean 2-channel notification manager for PodsPaw.
@@ -45,7 +49,9 @@ class PodsNotificationManager(private val context: Context) {
         const val CHANNEL_LIVE_STATUS = "podspaw_live_status"
         const val CHANNEL_BATTERY_ALERT = "podspaw_battery_alert"
         const val NOTIF_ID_LIVE_STATUS = 1001
-        const val NOTIF_ID_BATTERY_ALERT = 1002
+        const val NOTIF_ID_BATTERY_ALERT_LEFT = 1002
+        const val NOTIF_ID_BATTERY_ALERT_RIGHT = 1003
+        const val NOTIF_ID_BATTERY_ALERT_CASE = 1004
 
         const val ACTION_CYCLE_ANC = "com.podspaw.action.CYCLE_ANC"
         const val ACTION_TOGGLE_EQ = "com.podspaw.action.TOGGLE_EQ"
@@ -107,6 +113,53 @@ class PodsNotificationManager(private val context: Context) {
         )
     }
 
+    private fun formatLiveContent(
+        deviceName: String,
+        listeningMode: ListeningMode,
+        leftBattery: BatteryReading,
+        rightBattery: BatteryReading,
+        caseBattery: BatteryReading,
+        eqCurve: TargetCurve?,
+        isStandby: Boolean,
+    ): Pair<String, String> {
+        if (isStandby) {
+            return context.getString(R.string.app_name) to context.getString(R.string.notif_standby_body)
+        }
+        val modeLabel = when (listeningMode) {
+            ListeningMode.OFF -> context.getString(R.string.mode_off)
+            ListeningMode.TRANSPARENCY -> context.getString(R.string.mode_transparency)
+            ListeningMode.ADAPTIVE -> context.getString(R.string.mode_adaptive)
+            ListeningMode.ANC -> context.getString(R.string.mode_anc)
+        }
+        val title = "$deviceName  $modeLabel"
+        val batterySummary = formatBatterySummary(context, leftBattery, rightBattery, caseBattery)
+        val eqTag = eqCurve?.localizedShortName(context)
+        val bodyParts = buildList {
+            if (batterySummary.isNotBlank()) add(batterySummary)
+            if (!eqTag.isNullOrBlank()) add(eqTag)
+        }
+        val body = bodyParts.joinToString("   ")
+            .ifBlank { context.getString(R.string.status_connected) }
+        return title to body
+    }
+
+    fun buildLiveNotification(
+        state: PodsUiState,
+        activeEqCurve: TargetCurve?,
+        showActions: Boolean,
+    ): Notification {
+        val (title, body) = formatLiveContent(
+            deviceName = state.deviceName,
+            listeningMode = state.listeningMode,
+            leftBattery = state.leftBattery,
+            rightBattery = state.rightBattery,
+            caseBattery = state.caseBattery,
+            eqCurve = activeEqCurve,
+            isStandby = !state.isConnected,
+        )
+        return buildLiveNotification(title = title, body = body, showActions = showActions)
+    }
+
     fun buildLiveNotification(
         title: String,
         body: String,
@@ -143,8 +196,26 @@ class PodsNotificationManager(private val context: Context) {
         return builder.build()
     }
 
+    private fun cancelLowBatteryAlerts(manager: NotificationManager) {
+        manager.cancel(NOTIF_ID_BATTERY_ALERT_LEFT)
+        manager.cancel(NOTIF_ID_BATTERY_ALERT_RIGHT)
+        manager.cancel(NOTIF_ID_BATTERY_ALERT_CASE)
+    }
+
+    private fun notificationIdFor(component: BatteryComponent): Int = when (component) {
+        BatteryComponent.LEFT -> NOTIF_ID_BATTERY_ALERT_LEFT
+        BatteryComponent.RIGHT -> NOTIF_ID_BATTERY_ALERT_RIGHT
+        BatteryComponent.CASE -> NOTIF_ID_BATTERY_ALERT_CASE
+    }
+
+    private fun requestCodeFor(component: BatteryComponent): Int = when (component) {
+        BatteryComponent.LEFT -> 3
+        BatteryComponent.RIGHT -> 4
+        BatteryComponent.CASE -> 5
+    }
+
     @SuppressLint("MissingPermission")
-    fun update(state: PodsUiState, activeEqTag: String?) {
+    fun update(state: PodsUiState, activeEqCurve: TargetCurve?) {
         val effects = stateMachine.evaluate(
             state = state,
             liveStatusEnabled = AppSettings.liveNotificationEnabled.value,
@@ -152,7 +223,7 @@ class PodsNotificationManager(private val context: Context) {
             silentStandbyEnabled = AppSettings.silentStandbyMonitor.value,
             lowBatteryAlertEnabled = AppSettings.lowBatteryAlertEnabled.value,
             lowBatteryThreshold = AppSettings.lowBatteryThreshold.value,
-            activeEqTag = activeEqTag,
+            activeEqCurve = activeEqCurve,
         )
 
         val manager = nm ?: return
@@ -163,26 +234,15 @@ class PodsNotificationManager(private val context: Context) {
             when (effect) {
                 is NotificationActionEffect.ShowLiveStatus -> {
                     if (!allowedToPost) continue
-                    val localizedTitle: String
-                    val localizedBody: String
-                    if (effect.isStandby) {
-                        localizedTitle = context.getString(R.string.app_name)
-                        localizedBody = context.getString(R.string.status_disconnected)
-                    } else {
-                        val modeLabel = when (effect.listeningMode) {
-                            ListeningMode.OFF -> context.getString(R.string.mode_off)
-                            ListeningMode.TRANSPARENCY -> context.getString(R.string.mode_transparency)
-                            ListeningMode.ADAPTIVE -> context.getString(R.string.mode_adaptive)
-                            ListeningMode.ANC -> context.getString(R.string.mode_anc)
-                        }
-                        localizedTitle = "${effect.deviceName}  $modeLabel"
-                        val bodyParts = buildList {
-                            if (effect.batterySummary.isNotBlank()) add(effect.batterySummary)
-                            if (!effect.eqTag.isNullOrBlank()) add(effect.eqTag)
-                        }
-                        localizedBody = bodyParts.joinToString("   ")
-                            .ifBlank { context.getString(R.string.status_connected) }
-                    }
+                    val (localizedTitle, localizedBody) = formatLiveContent(
+                        deviceName = effect.deviceName,
+                        listeningMode = effect.listeningMode,
+                        leftBattery = effect.leftBattery,
+                        rightBattery = effect.rightBattery,
+                        caseBattery = effect.caseBattery,
+                        eqCurve = effect.eqCurve,
+                        isStandby = effect.isStandby,
+                    )
 
                     val key = LiveRenderKey(localizedTitle, localizedBody, effect.showActions)
                     if (key != lastLiveKey) {
@@ -210,38 +270,41 @@ class PodsNotificationManager(private val context: Context) {
         }
 
         if (!state.isConnected || !AppSettings.lowBatteryAlertEnabled.value) {
-            manager.cancel(NOTIF_ID_BATTERY_ALERT)
+            cancelLowBatteryAlerts(manager)
         } else if (allowedToPost && lowBatteryAlerts.isNotEmpty()) {
-            val deviceName = lowBatteryAlerts.first().deviceName
-            val summary = lowBatteryAlerts.joinToString("   ") { alert ->
-                val label = when (alert.component) {
+            for (alert in lowBatteryAlerts) {
+                val componentLabel = when (alert.component) {
                     BatteryComponent.LEFT -> context.getString(R.string.battery_left)
                     BatteryComponent.RIGHT -> context.getString(R.string.battery_right)
                     BatteryComponent.CASE -> context.getString(R.string.battery_case)
                 }
-                "$label ${alert.level}%"
-            }
-            val notification = NotificationCompat.Builder(context, CHANNEL_BATTERY_ALERT)
-                .setSmallIcon(R.drawable.ic_stat_podspaw)
-                .setContentTitle(deviceName)
-                .setContentText(summary)
-                .setContentIntent(openAppPendingIntent(requestCode = 3))
-                .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setAutoCancel(true)
-                .setOnlyAlertOnce(true)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .build()
-            try {
-                manager.notify(NOTIF_ID_BATTERY_ALERT, notification)
-            } catch (_: SecurityException) {
-                // Permission revoked concurrently on API 33+.
+                val title = context.getString(R.string.notif_low_battery_title, alert.deviceName)
+                val body = context.getString(R.string.notif_low_battery_body, componentLabel, alert.level)
+                val notification = NotificationCompat.Builder(context, CHANNEL_BATTERY_ALERT)
+                    .setSmallIcon(R.drawable.ic_stat_podspaw)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setContentIntent(openAppPendingIntent(requestCode = requestCodeFor(alert.component)))
+                    .setCategory(NotificationCompat.CATEGORY_STATUS)
+                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .build()
+                try {
+                    manager.notify(notificationIdFor(alert.component), notification)
+                } catch (_: SecurityException) {
+                    // Permission revoked concurrently on API 33+.
+                }
             }
         }
     }
 
     fun dismissAll() {
-        nm?.cancel(NOTIF_ID_LIVE_STATUS)
-        nm?.cancel(NOTIF_ID_BATTERY_ALERT)
+        val manager = nm
+        if (manager != null) {
+            manager.cancel(NOTIF_ID_LIVE_STATUS)
+            cancelLowBatteryAlerts(manager)
+        }
         lastLiveKey = null
         stateMachine.resetCycle()
     }

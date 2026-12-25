@@ -31,6 +31,9 @@
     <string name="battery_left">Left</string>
     <string name="battery_right">Right</string>
     <string name="battery_case">Case</string>
+    <string name="battery_left_short">L</string>
+    <string name="battery_right_short">R</string>
+    <string name="battery_case_short">Case</string>
 
     <!-- Smart Audio -->
     <string name="section_listening">Listening</string>
@@ -88,6 +91,33 @@
     <string name="eq_bass_shelf">Bass shelf</string>
     <string name="eq_spectral_tilt">Spectral tilt</string>
     <string name="eq_treble_guard">Guard above 8 kHz</string>
+    <string name="eq_custom_peq_name">Custom PEQ</string>
+    <string name="eq_status_disabled">Disabled</string>
+    <string name="eq_status_yielded_call">Yielded (call)</string>
+    <string name="eq_status_bypassed">Bypassed</string>
+    <string name="eq_status_standby">Standby</string>
+    <string name="eq_status_standby_other_output">Standby (other output)</string>
+    <string name="eq_status_waiting_player">Waiting for player</string>
+    <string name="eq_status_active_dp">DynamicsProcessing (127-band)</string>
+    <string name="eq_status_active_fallback">Equalizer (fallback)</string>
+    <string name="eq_status_active">Active</string>
+    <string name="eq_filter_peaking">Peaking</string>
+    <string name="eq_filter_low_shelf">Low Shelf</string>
+    <string name="eq_filter_high_shelf">High Shelf</string>
+    <string name="eq_curve_jm1_tilt">JM-1 (5128 Tilt)</string>
+    <string name="eq_curve_jm1_tilt_short">JM-1</string>
+    <string name="eq_curve_jm1_neutral">JM-1 Neutral</string>
+    <string name="eq_curve_jm1_neutral_short">JM-1 Flat</string>
+    <string name="eq_curve_harman_2019">Harman IE 2019v2</string>
+    <string name="eq_curve_harman_2019_short">Harman</string>
+    <string name="eq_curve_reference_flat">Reference Flat</string>
+    <string name="eq_curve_reference_flat_short">Flat</string>
+    <string name="eq_curve_warm_vocal">Warm Vocal</string>
+    <string name="eq_curve_warm_vocal_short">Warm</string>
+    <string name="eq_curve_smooth_treble">Smooth Treble</string>
+    <string name="eq_curve_smooth_treble_short">Smooth</string>
+    <string name="eq_curve_custom">Custom</string>
+    <string name="eq_curve_custom_short">Custom</string>
 
     <!-- Controls & Hearing -->
     <string name="controls_press_hold">Press and hold</string>
@@ -143,6 +173,7 @@
     <string name="settings_style_expressive">Expressive</string>
     <string name="settings_style_system">System</string>
     <string name="settings_seed_palette">Seed palette</string>
+    <string name="settings_seed_overridden">Dynamic color active</string>
     <string name="settings_seam_style">Top-bar seam</string>
     <string name="seam_tide">Tide</string>
     <string name="seam_dots">Dots</string>
@@ -157,6 +188,10 @@
     <string name="settings_notif_standby">Silent standby</string>
     <string name="settings_connection">Connection</string>
     <string name="health_rom">ROM compatibility</string>
+    <string name="rom_compat_android_17">Android 17+ native L2CAP</string>
+    <string name="rom_compat_pixel_16_qpr3">Pixel Android 16 QPR3</string>
+    <string name="rom_compat_coloros_16">ColorOS / OxygenOS 16+</string>
+    <string name="rom_compat_requires_xposed">Requires LSPosed / Vector hook</string>
     <string name="health_hidden_api">L2CAP hidden API</string>
     <string name="health_xposed">Xposed hook</string>
     <string name="health_active">Active</string>
@@ -173,6 +208,7 @@
     <string name="settings_about">About</string>
     <string name="settings_version">Version</string>
     <string name="settings_licenses">Licenses</string>
+    <string name="settings_licenses_body">PodsPaw is licensed under GPL-3.0.\n\nLibrePods (GPL-3.0): Bluetooth AACP/ATT/BLE protocol &amp; native hook\nYoin / PiliPaw (p2o51): Material 3 Expressive design kit\nYoin Symbols (MIT): Unified Compose icon set\nAutoEq (MIT): B&amp;K 5128 measurements &amp; JM-1 / Harman targets</string>
     <string name="settings_onboarding">Setup guide</string>
 
     <!-- Notifications & QS -->
@@ -182,6 +218,9 @@
     <string name="notif_channel_battery_desc">Single alert per discharge cycle when battery is low</string>
     <string name="notif_action_anc">Mode</string>
     <string name="notif_action_eq">EQ</string>
+    <string name="notif_standby_body">Waiting for AirPods</string>
+    <string name="notif_low_battery_title">%1$s  Low battery</string>
+    <string name="notif_low_battery_body">%1$s %2$d%%</string>
     <string name="qs_tile_anc_label">AirPods Mode</string>
 
     <!-- Common -->

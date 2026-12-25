@@ -34,6 +34,9 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.PodsTheme
+import com.podspaw.ui.theme.localizedBatterySummary
+import com.podspaw.ui.theme.localizedDisplayName
+import com.podspaw.ui.theme.withTabularFigures
 
 /**
  * Translucent, edge-to-edge Yoin quick-control floating sheet launched from the Quick Settings
@@ -82,11 +85,12 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                if (state.batterySummary.isNotBlank()) {
+                                val batterySummary = state.localizedBatterySummary()
+                                if (batterySummary.isNotBlank()) {
                                     Surface(shape = CircleShape, color = scheme.surfaceContainerHighest) {
                                         Text(
-                                            text = state.batterySummary,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = batterySummary,
+                                            style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                                             color = scheme.onSurfaceVariant,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                         )
@@ -135,7 +139,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = eqState.activeProfile.targetCurve.displayName,
+                                    text = eqState.activeProfile.targetCurve.localizedDisplayName(),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Switch(

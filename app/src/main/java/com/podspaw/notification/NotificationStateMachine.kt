@@ -1,29 +1,31 @@
 package com.podspaw.notification
 
+import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.ListeningMode
 
 sealed interface NotificationActionEffect {
     data class ShowLiveStatus(
-        val title: String,
-        val body: String,
+        val deviceName: String,
+        val listeningMode: ListeningMode,
+        val leftBattery: BatteryReading,
+        val rightBattery: BatteryReading,
+        val caseBattery: BatteryReading,
         val showActions: Boolean,
-        val eqTag: String?,
-        val deviceName: String = "",
-        val listeningMode: ListeningMode = ListeningMode.OFF,
-        val batterySummary: String = "",
+        val eqCurve: TargetCurve?,
         val isStandby: Boolean = false,
     ) : NotificationActionEffect
 
     data object DismissLiveStatus : NotificationActionEffect
 
     data class ShowLowBatteryAlert(
-        val componentLabel: String,
+        val component: BatteryComponent,
         val level: Int,
         val deviceName: String,
-        val component: BatteryComponent = BatteryComponent.LEFT,
     ) : NotificationActionEffect
 }
 
@@ -48,7 +50,7 @@ class NotificationStateMachine {
         silentStandbyEnabled: Boolean,
         lowBatteryAlertEnabled: Boolean,
         lowBatteryThreshold: Int,
-        activeEqTag: String?,
+        activeEqCurve: TargetCurve?,
     ): List<NotificationActionEffect> {
         val effects = mutableListOf<NotificationActionEffect>()
         val threshold = lowBatteryThreshold.coerceIn(5, 50)
@@ -64,35 +66,25 @@ class NotificationStateMachine {
         if (!liveStatusEnabled) {
             effects += NotificationActionEffect.DismissLiveStatus
         } else if (isConnected) {
-            val modeLabel = when (state.listeningMode) {
-                ListeningMode.OFF -> "Off"
-                ListeningMode.TRANSPARENCY -> "Transparency"
-                ListeningMode.ADAPTIVE -> "Adaptive"
-                ListeningMode.ANC -> "Noise Cancellation"
-            }
-            val bodyParts = buildList {
-                if (state.batterySummary.isNotBlank()) add(state.batterySummary)
-                if (!activeEqTag.isNullOrBlank()) add(activeEqTag)
-            }
             effects += NotificationActionEffect.ShowLiveStatus(
-                title = "${state.deviceName}  $modeLabel",
-                body = bodyParts.joinToString("   ").ifBlank { "Connected" },
-                showActions = liveActionsEnabled,
-                eqTag = activeEqTag,
                 deviceName = state.deviceName,
                 listeningMode = state.listeningMode,
-                batterySummary = state.batterySummary,
+                leftBattery = state.leftBattery,
+                rightBattery = state.rightBattery,
+                caseBattery = state.caseBattery,
+                showActions = liveActionsEnabled,
+                eqCurve = activeEqCurve,
                 isStandby = false,
             )
         } else if (silentStandbyEnabled) {
             effects += NotificationActionEffect.ShowLiveStatus(
-                title = "PodsPaw",
-                body = "Waiting for AirPods",
-                showActions = false,
-                eqTag = null,
-                deviceName = "PodsPaw",
+                deviceName = "",
                 listeningMode = ListeningMode.OFF,
-                batterySummary = "",
+                leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
+                rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
+                caseBattery = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
+                showActions = false,
+                eqCurve = null,
                 isStandby = true,
             )
         } else {
@@ -105,11 +97,8 @@ class NotificationStateMachine {
         }
 
         val resetLevel = (threshold + HYSTERESIS_PERCENT).coerceAtMost(95)
-        val buds = listOf(
-            "Left" to state.leftBattery,
-            "Right" to state.rightBattery,
-        )
-        for ((label, reading) in buds) {
+        val buds = listOf(state.leftBattery, state.rightBattery)
+        for (reading in buds) {
             if (!reading.isAvailable) continue
             if (reading.isCharging || reading.level >= resetLevel) {
                 alertedComponents.remove(reading.component)
@@ -121,10 +110,9 @@ class NotificationStateMachine {
             ) {
                 alertedComponents.add(reading.component)
                 effects += NotificationActionEffect.ShowLowBatteryAlert(
-                    componentLabel = label,
+                    component = reading.component,
                     level = reading.level,
                     deviceName = state.deviceName,
-                    component = reading.component,
                 )
             }
         }
