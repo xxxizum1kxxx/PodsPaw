@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.feature.eq.FrCurveCanvas
@@ -59,11 +60,18 @@ import com.podspaw.ui.components.AirPodsHeroArtwork
 import com.podspaw.ui.components.ListeningAuraMode
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.WidthClass
+import com.podspaw.ui.components.centered
+import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
+import com.podspaw.ui.components.seam.seamGraphic
+import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.widthClass
+import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.YoinMotion
+import com.podspaw.ui.theme.rememberRichHaptics
+import com.podspaw.ui.theme.withTabularFigures
 
 @Composable
 fun DashboardScreen(
@@ -71,49 +79,69 @@ fun DashboardScreen(
     onOpenControls: () -> Unit,
     onOpenHearing: () -> Unit,
 ) {
-    val state by PodsRepository.state.collectAsState()
+    val liveState by PodsRepository.state.collectAsState()
+    val state = LocalPreviewPodsState.current ?: liveState
     val eqState by PodsRepository.autoEq.state.collectAsState()
+    val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
     val wc = widthClass()
+    val shortWindow = isShortWindow()
     val bottomInset = LocalBottomBarInset.current
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
 
-    if (wc == WidthClass.Expanded) {
+    val toggleEq: () -> Unit = {
+        if (!eqState.enabled) {
+            PodsRepository.autoEq.setEnabled(true)
+            PodsRepository.autoEq.setBypassed(false)
+        } else {
+            PodsRepository.autoEq.toggleBypass()
+        }
+    }
+
+    if (wc == WidthClass.Expanded || shortWindow) {
+        val outerPadH = if (shortWindow) 16.dp else 24.dp
+        val topPad = if (shortWindow) 8.dp else 16.dp
+        val gap = if (shortWindow) 14.dp else 20.dp
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                .padding(horizontal = outerPadH),
+            horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
             LazyColumn(
                 state = leftState,
                 modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState, underStatusBar = true),
-                contentPadding = PaddingValues(top = 16.dp, bottom = bottomInset + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(top = topPad, bottom = bottomInset + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(gap),
             ) {
-                item { HeroStageCard(state = state) }
+                item {
+                    HeroStageCard(
+                        state = state,
+                        auraTintEnabled = ancAuraTint,
+                        compact = shortWindow,
+                    )
+                }
                 item { ListeningModeSection(state = state) }
                 item { BatteryBentoSection(state = state) }
             }
             LazyColumn(
                 state = rightState,
                 modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState, underStatusBar = true),
-                contentPadding = PaddingValues(top = 16.dp, bottom = bottomInset + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(top = topPad, bottom = bottomInset + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(gap),
             ) {
                 item {
                     QuickAutoEqCard(
                         eqState = eqState,
                         onOpenEq = onOpenEq,
-                        onToggleBypass = { PodsRepository.autoEq.toggleBypass() },
+                        onToggleBypass = toggleEq,
                     )
                 }
                 item { SmartAudioSection(state = state) }
                 item {
                     FeatureBentoSection(
-                        state = state,
                         onOpenControls = onOpenControls,
                         onOpenHearing = onOpenHearing,
                     )
@@ -133,20 +161,25 @@ fun DashboardScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            item { HeroStageCard(state = state) }
+            item {
+                HeroStageCard(
+                    state = state,
+                    auraTintEnabled = ancAuraTint,
+                    compact = false,
+                )
+            }
             item { ListeningModeSection(state = state) }
             item { BatteryBentoSection(state = state) }
             item {
                 QuickAutoEqCard(
                     eqState = eqState,
                     onOpenEq = onOpenEq,
-                    onToggleBypass = { PodsRepository.autoEq.toggleBypass() },
+                    onToggleBypass = toggleEq,
                 )
             }
             item { SmartAudioSection(state = state) }
             item {
                 FeatureBentoSection(
-                    state = state,
                     onOpenControls = onOpenControls,
                     onOpenHearing = onOpenHearing,
                 )
@@ -156,8 +189,14 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun HeroStageCard(state: PodsUiState, modifier: Modifier = Modifier) {
+private fun HeroStageCard(
+    state: PodsUiState,
+    auraTintEnabled: Boolean,
+    compact: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val scheme = MaterialTheme.colorScheme
+    val richHaptics = rememberRichHaptics()
     val auraMode = when (state.listeningMode) {
         ListeningMode.OFF -> ListeningAuraMode.OFF
         ListeningMode.TRANSPARENCY -> ListeningAuraMode.TRANSPARENCY
@@ -165,13 +204,15 @@ private fun HeroStageCard(state: PodsUiState, modifier: Modifier = Modifier) {
         ListeningMode.ANC -> ListeningAuraMode.ANC
     }
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = ContinuousRoundedCornerShape(32.dp),
+        modifier = modifier.fillMaxWidth().seamGraphic(),
+        shape = ContinuousRoundedCornerShape(if (compact) 26.dp else 32.dp),
         color = scheme.surfaceContainerLow,
         tonalElevation = 0.dp,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (compact) 16.dp else 24.dp, vertical = if (compact) 14.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
@@ -190,7 +231,10 @@ private fun HeroStageCard(state: PodsUiState, modifier: Modifier = Modifier) {
                 Surface(
                     shape = CircleShape,
                     color = scheme.surfaceContainerHighest,
-                    modifier = Modifier.clip(CircleShape).clickable { PodsRepository.toggleDemoPreview() },
+                    modifier = Modifier.clip(CircleShape).clickable {
+                        richHaptics.liftOff()
+                        PodsRepository.toggleDemoPreview()
+                    },
                 ) {
                     Text(
                         text = if (state.previewDemoMode) {
@@ -198,72 +242,78 @@ private fun HeroStageCard(state: PodsUiState, modifier: Modifier = Modifier) {
                         } else {
                             stringResource(R.string.action_preview_demo)
                         },
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.centered(),
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
             AirPodsHeroArtwork(
                 formFactor = state.model.formFactor,
                 auraMode = if (state.isConnected) auraMode else ListeningAuraMode.OFF,
                 leftInEar = state.earDetection.leftInEar || !state.isConnected,
                 rightInEar = state.earDetection.rightInEar || !state.isConnected,
                 chargingCaseOpen = state.bleLidOpen || state.caseBattery.isCharging,
-                size = 192.dp,
+                auraTintEnabled = auraTintEnabled,
+                size = if (compact) 132.dp else 192.dp,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
 
-            Text(
-                text = state.deviceName,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.seamText(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (!state.deviceName.equals(state.model.shortName, ignoreCase = true)) {
-                    Text(
-                        text = state.model.shortName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-                if (state.firmwareVersion != null) {
-                    Surface(shape = CircleShape, color = scheme.surfaceContainerHighest) {
+                Text(
+                    text = state.deviceName,
+                    style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (!state.deviceName.equals(state.model.shortName, ignoreCase = true)) {
                         Text(
-                            text = state.firmwareVersion,
-                            style = MaterialTheme.typography.labelSmall,
+                            text = state.model.shortName,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                    if (state.firmwareVersion != null) {
+                        Surface(shape = CircleShape, color = scheme.surfaceContainerHighest) {
+                            Text(
+                                text = state.firmwareVersion,
+                                style = MaterialTheme.typography.labelSmall.centered(),
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    if (state.isConnected) {
+                        val wearing = state.earDetection.leftInEar || state.earDetection.rightInEar
+                        Text(
+                            text = if (wearing) stringResource(R.string.status_in_ear) else stringResource(R.string.status_out_of_ear),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (wearing) scheme.primary else scheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }
-                if (state.isConnected) {
-                    val wearing = state.earDetection.leftInEar || state.earDetection.rightInEar
-                    Text(
-                        text = if (wearing) stringResource(R.string.status_in_ear) else stringResource(R.string.status_out_of_ear),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (wearing) scheme.primary else scheme.onSurfaceVariant,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
 
-            if (state.connectedPeers.isNotEmpty() || state.aacpConnected || state.attConnected) {
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (state.aacpConnected) MiniTag("AACP", true)
-                    if (state.attConnected) MiniTag("ATT", true)
-                    if (state.bleExactPrecision) MiniTag("BLE 1%", false)
-                    state.connectedPeers.firstOrNull()?.type?.let { peer -> MiniTag(peer, false) }
+                if (state.connectedPeers.isNotEmpty() || state.aacpConnected || state.attConnected) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (state.aacpConnected) MiniTag("AACP", true)
+                        if (state.attConnected) MiniTag("ATT", true)
+                        if (state.bleExactPrecision) MiniTag("BLE 1%", false)
+                        state.connectedPeers.firstOrNull()?.type?.let { peer -> MiniTag(peer, false) }
+                    }
                 }
             }
         }
@@ -279,7 +329,7 @@ private fun MiniTag(label: String, highlight: Boolean) {
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall.centered(),
             color = if (highlight) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
@@ -295,7 +345,7 @@ private fun StatusPill(text: String, active: Boolean) {
         label = "statusBg",
     )
     val dot by animateColorAsState(
-        targetValue = if (active) scheme.primary else scheme.outline,
+        targetValue = if (active) scheme.onPrimaryContainer else scheme.outline,
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "statusDot",
     )
@@ -310,7 +360,7 @@ private fun StatusPill(text: String, active: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dot))
-        Text(text = text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = fg)
+        Text(text = text, style = MaterialTheme.typography.labelMedium.centered(), fontWeight = FontWeight.Medium, color = fg)
     }
 }
 
@@ -318,12 +368,14 @@ private fun StatusPill(text: String, active: Boolean) {
 private fun ListeningModeSection(state: PodsUiState) {
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
-    val modes = listOf(
-        ListeningMode.OFF to stringResource(R.string.mode_off),
-        ListeningMode.TRANSPARENCY to stringResource(R.string.mode_transparency_short),
-        ListeningMode.ADAPTIVE to stringResource(R.string.mode_adaptive),
-        ListeningMode.ANC to stringResource(R.string.mode_anc_short),
-    )
+    val modes = buildList {
+        if (state.controls.allowOffListeningMode || state.listeningMode == ListeningMode.OFF) {
+            add(ListeningMode.OFF to stringResource(R.string.mode_off))
+        }
+        add(ListeningMode.TRANSPARENCY to stringResource(R.string.mode_transparency_short))
+        add(ListeningMode.ADAPTIVE to stringResource(R.string.mode_adaptive))
+        add(ListeningMode.ANC to stringResource(R.string.mode_anc_short))
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.section_listening))
         Row(
@@ -376,7 +428,12 @@ private fun ListeningModeSection(state: PodsUiState) {
                 Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.adaptive_strength), style = MaterialTheme.typography.labelLarge)
-                        Text("${state.adaptiveStrength}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = scheme.primary)
+                        Text(
+                            text = "${state.adaptiveStrength}%",
+                            style = MaterialTheme.typography.labelLarge.withTabularFigures(),
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.primary,
+                        )
                     }
                     Slider(
                         value = state.adaptiveStrength.toFloat(),
@@ -465,7 +522,15 @@ private fun InlineBatteryMeter(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                if (inEar) {
+                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(scheme.primary))
+                }
+            }
             if (reading.isCharging) {
                 Icon(
                     imageVector = YoinSymbols.SparkleFilled,
@@ -473,13 +538,11 @@ private fun InlineBatteryMeter(
                     tint = scheme.tertiary,
                     modifier = Modifier.size(13.dp),
                 )
-            } else if (inEar) {
-                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(scheme.primary))
             }
         }
         Text(
             text = if (reading.isAvailable) "$level%" else "—",
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineSmall.withTabularFigures(),
             fontWeight = FontWeight.SemiBold,
             color = scheme.onSurface,
         )
@@ -658,7 +721,6 @@ private fun SmartChipTile(
 
 @Composable
 private fun FeatureBentoSection(
-    state: PodsUiState,
     onOpenControls: () -> Unit,
     onOpenHearing: () -> Unit,
 ) {

@@ -32,8 +32,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -49,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,8 +65,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.Morph
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
+import com.podspaw.data.PodsUiState
 import com.podspaw.feature.controls.ControlsScreen
 import com.podspaw.feature.dashboard.DashboardScreen
 import com.podspaw.feature.eq.AutoEqScreen
@@ -75,14 +81,20 @@ import com.podspaw.ui.components.LocalSnackbarHost
 import com.podspaw.ui.components.LocalToastScope
 import com.podspaw.ui.components.SideRailRight
 import com.podspaw.ui.components.SideRailWidthDp
+import com.podspaw.ui.components.isShortWindow
+import com.podspaw.ui.components.seam.ProvideSeamBarField
+import com.podspaw.ui.components.seam.SeamBarFieldShown
 import com.podspaw.ui.components.seam.seamBarSource
 import com.podspaw.ui.components.useSideRail
 import com.podspaw.ui.theme.BackMotionTokens
-import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.MorphShape
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.rememberRichHaptics
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+
+/** Optional override for deterministic Connected/Disconnected @Preview rendering. */
+val LocalPreviewPodsState = staticCompositionLocalOf<PodsUiState?> { null }
 
 enum class PodsTab(
     val labelRes: Int,
@@ -109,9 +121,11 @@ fun MainShell(
     var currentTab by rememberSaveable { mutableStateOf(initialTab) }
     var subDestination by rememberSaveable { mutableStateOf(initialSub) }
     val showSideRail = useSideRail()
+    val shortWindow = isShortWindow()
     val railRight by SideRailRight.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val toastScope = rememberCoroutineScope()
+    val richHaptics = rememberRichHaptics()
 
     // Real AOSP-grade edge-swipe predictive back state for pushed sub-destinations
     var backProgress by remember { mutableFloatStateOf(0f) }
@@ -126,6 +140,7 @@ fun MainShell(
             }
             backProgress = 0f
             subDestination = SubDestination.NONE
+            richHaptics.liftOff()
         } catch (_: CancellationException) {
             backSettle.snapTo(backProgress)
             backSettle.animateTo(0f, YoinMotion.predictiveBackSettleSpring()) {
@@ -138,111 +153,179 @@ fun MainShell(
         LocalSnackbarHost provides snackbarHostState,
         LocalToastScope provides toastScope,
     ) {
-        ExpressivePageBackground(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                val contentBlock: @Composable (Modifier) -> Unit = { mod ->
-                    val bottomInset = if (showSideRail) 0.dp else 96.dp
-                    CompositionLocalProvider(LocalBottomBarInset provides bottomInset) {
-                        Box(modifier = mod) {
-                            AnimatedContent(
-                                targetState = currentTab,
-                                transitionSpec = {
-                                    YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith
-                                        YoinMotion.fadeOut(YoinMotionRole.Standard)
-                                },
-                                label = "tabContent",
-                            ) { tab ->
-                                when (tab) {
-                                    PodsTab.PODS -> DashboardScreen(
-                                        onOpenEq = { currentTab = PodsTab.EQ },
-                                        onOpenControls = { subDestination = SubDestination.CONTROLS },
-                                        onOpenHearing = { subDestination = SubDestination.HEARING },
-                                    )
-                                    PodsTab.EQ -> AutoEqScreen()
-                                    PodsTab.SETTINGS -> SettingsScreen(
-                                        onOpenOnboarding = { subDestination = SubDestination.ONBOARDING },
-                                    )
+        ProvideSeamBarField {
+            SeamBarFieldShown(shown = !showSideRail && subDestination == SubDestination.NONE)
+            ExpressivePageBackground(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val contentBlock: @Composable (Modifier) -> Unit = { mod ->
+                        val bottomInset = when {
+                            showSideRail -> 0.dp
+                            shortWindow -> 76.dp
+                            else -> 96.dp
+                        }
+                        CompositionLocalProvider(LocalBottomBarInset provides bottomInset) {
+                            Box(modifier = mod) {
+                                AnimatedContent(
+                                    targetState = currentTab,
+                                    transitionSpec = {
+                                        YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith
+                                            YoinMotion.fadeOut(YoinMotionRole.Standard)
+                                    },
+                                    label = "tabContent",
+                                ) { tab ->
+                                    when (tab) {
+                                        PodsTab.PODS -> DashboardScreen(
+                                            onOpenEq = {
+                                                richHaptics.liftOff()
+                                                currentTab = PodsTab.EQ
+                                            },
+                                            onOpenControls = {
+                                                richHaptics.liftOff()
+                                                subDestination = SubDestination.CONTROLS
+                                            },
+                                            onOpenHearing = {
+                                                richHaptics.liftOff()
+                                                subDestination = SubDestination.HEARING
+                                            },
+                                        )
+                                        PodsTab.EQ -> AutoEqScreen()
+                                        PodsTab.SETTINGS -> SettingsScreen(
+                                            onOpenOnboarding = {
+                                                richHaptics.liftOff()
+                                                subDestination = SubDestination.ONBOARDING
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                // Beneath layer (main tabs) with gentle parallax reveal during predictive back
-                val beneathMod = if (subDestination != SubDestination.NONE && backProgress > 0f) {
-                    Modifier.graphicsLayer {
-                        val dir = if (backEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
-                        translationX = dir * (1f - backProgress) * 48.dp.toPx()
-                        alpha = 0.72f + 0.28f * backProgress
-                    }
-                } else {
-                    Modifier
-                }
-
-                if (showSideRail) {
-                    Row(modifier = Modifier.fillMaxSize().then(beneathMod)) {
-                        if (!railRight) {
-                            PodsSideRail(currentTab = currentTab, onSelect = { currentTab = it })
+                    // Beneath layer (main tabs) with gentle parallax reveal during predictive back
+                    val beneathMod = if (subDestination != SubDestination.NONE && backProgress > 0f) {
+                        Modifier.graphicsLayer {
+                            val dir = if (backEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
+                            translationX = dir * (1f - backProgress) * 48.dp.toPx()
+                            alpha = 0.72f + 0.28f * backProgress
                         }
-                        contentBlock(Modifier.weight(1f).fillMaxHeight())
-                        if (railRight) {
-                            PodsSideRail(currentTab = currentTab, onSelect = { currentTab = it })
-                        }
+                    } else {
+                        Modifier
                     }
-                } else {
-                    Box(modifier = Modifier.fillMaxSize().then(beneathMod)) {
-                        contentBlock(Modifier.fillMaxSize())
-                        PodsFloatingNavBar(
-                            currentTab = currentTab,
-                            onSelect = { currentTab = it },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(horizontal = 24.dp, vertical = 12.dp),
-                        )
-                    }
-                }
 
-                // Pushed sub-destination layer with animated enter/exit AND live predictive-back transform
-                AnimatedVisibility(
-                    visible = subDestination != SubDestination.NONE,
-                    enter = YoinMotion.fadeIn(YoinMotionRole.Expressive) +
-                        YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 4 },
-                    exit = YoinMotion.fadeOut(YoinMotionRole.Expressive) +
-                        YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { it / 3 },
-                ) {
-                    val scale = 1f - backProgress * (1f - BackMotionTokens.PopPageScaleTarget)
-                    val corner = BackMotionTokens.PopPageCornerRadius * backProgress
-                    val shiftDir = if (backEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = scale
-                                scaleY = scale
-                                translationX = shiftDir * backProgress * 42.dp.toPx()
-                                clip = backProgress > 0.005f
-                                shape = RoundedCornerShape(corner)
+                    if (showSideRail) {
+                        Row(modifier = Modifier.fillMaxSize().then(beneathMod)) {
+                            if (!railRight) {
+                                PodsSideRail(currentTab = currentTab, onSelect = { currentTab = it })
                             }
-                            .background(MaterialTheme.colorScheme.surface),
+                            contentBlock(Modifier.weight(1f).fillMaxHeight())
+                            if (railRight) {
+                                PodsSideRail(currentTab = currentTab, onSelect = { currentTab = it })
+                            }
+                        }
+                    } else {
+                        Box(modifier = Modifier.fillMaxSize().then(beneathMod)) {
+                            contentBlock(Modifier.fillMaxSize())
+                            PodsFloatingNavBar(
+                                currentTab = currentTab,
+                                compactBar = shortWindow,
+                                onSelect = { currentTab = it },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(
+                                        horizontal = 24.dp,
+                                        vertical = if (shortWindow) 8.dp else 12.dp,
+                                    ),
+                            )
+                        }
+                    }
+
+                    // Pushed sub-destination layer with animated enter/exit AND live predictive-back transform
+                    AnimatedVisibility(
+                        visible = subDestination != SubDestination.NONE,
+                        enter = YoinMotion.fadeIn(YoinMotionRole.Expressive) +
+                            YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 4 },
+                        exit = YoinMotion.fadeOut(YoinMotionRole.Expressive) +
+                            YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { it / 3 },
                     ) {
-                        when (subDestination) {
-                            SubDestination.CONTROLS -> ControlsScreen(onBack = { subDestination = SubDestination.NONE })
-                            SubDestination.HEARING -> HearingScreen(onBack = { subDestination = SubDestination.NONE })
-                            SubDestination.ONBOARDING -> OnboardingScreen(onDone = { subDestination = SubDestination.NONE })
-                            SubDestination.NONE -> Unit
+                        val scale = 1f - backProgress * (1f - BackMotionTokens.PopPageScaleTarget)
+                        val corner = BackMotionTokens.PopPageCornerRadius * backProgress
+                        val shiftDir = if (backEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    translationX = shiftDir * backProgress * 42.dp.toPx()
+                                    clip = backProgress > 0.005f
+                                    shape = RoundedCornerShape(corner)
+                                }
+                                .background(MaterialTheme.colorScheme.surface),
+                        ) {
+                            when (subDestination) {
+                                SubDestination.CONTROLS -> ControlsScreen(onBack = {
+                                    richHaptics.liftOff()
+                                    subDestination = SubDestination.NONE
+                                })
+                                SubDestination.HEARING -> HearingScreen(onBack = {
+                                    richHaptics.liftOff()
+                                    subDestination = SubDestination.NONE
+                                })
+                                SubDestination.ONBOARDING -> OnboardingScreen(onDone = {
+                                    richHaptics.celebrate()
+                                    subDestination = SubDestination.NONE
+                                })
+                                SubDestination.NONE -> Unit
+                            }
+                        }
+                    }
+
+                    // Root completion toast pill (Pawify D6: checkmark + label, held 820ms)
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(
+                                bottom = when {
+                                    showSideRail -> 20.dp
+                                    shortWindow -> 72.dp
+                                    else -> 92.dp
+                                },
+                                start = 16.dp,
+                                end = 16.dp,
+                            ),
+                    ) { data ->
+                        val scheme = MaterialTheme.colorScheme
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.primaryContainer,
+                            contentColor = scheme.onPrimaryContainer,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = YoinSymbols.Check,
+                                    contentDescription = null,
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = data.visuals.message,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onPrimaryContainer,
+                                )
+                            }
                         }
                     }
                 }
-
-                // Root snackbar/toast host clearing the floating bar
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = if (showSideRail) 20.dp else 92.dp, start = 16.dp, end = 16.dp),
-                )
             }
         }
     }
@@ -252,19 +335,22 @@ fun MainShell(
  * Authentic Yoin / PiliPaw shape-morphing floating navigation bar:
  * - Opaque flat surface with `seamBarSource` halftone dissolve feed.
  * - Animated horizontal label reveal (`expandHorizontally` / `shrinkHorizontally`).
- * - Spring press morph + tertiaryContainer press-bloom + haptic tick.
+ * - Genuine `MorphShape` press emblem + spring corner morph + tertiaryContainer bloom + haptic tick.
  */
 @Composable
 fun PodsFloatingNavBar(
     currentTab: PodsTab,
     onSelect: (PodsTab) -> Unit,
     modifier: Modifier = Modifier,
+    compactBar: Boolean = false,
 ) {
     val barColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val haptics = LocalHapticFeedback.current
+    val barHeight = if (compactBar) 58.dp else 68.dp
+    val btnHeight = if (compactBar) 42.dp else 48.dp
     Surface(
         modifier = modifier
-            .height(68.dp)
+            .height(barHeight)
             .seamBarSource(MaterialTheme.shapes.extraLarge, barColor),
         shape = MaterialTheme.shapes.extraLarge,
         color = barColor,
@@ -283,7 +369,7 @@ fun PodsFloatingNavBar(
                     selectedIcon = tab.selectedIcon,
                     selected = tab == currentTab,
                     vertical = false,
-                    height = 48.dp,
+                    height = btnHeight,
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         onSelect(tab)
@@ -294,6 +380,7 @@ fun PodsFloatingNavBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PodsSideRail(
     currentTab: PodsTab,
@@ -302,6 +389,16 @@ fun PodsSideRail(
 ) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val logoInteraction = remember { MutableInteractionSource() }
+    val logoPressed by logoInteraction.collectIsPressedAsState()
+    val logoMorphProgress by animateFloatAsState(
+        targetValue = if (logoPressed) 1f else 0f,
+        animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        label = "railLogoMorph",
+    )
+    val logoMorph = remember { Morph(MaterialShapes.Cookie7Sided, MaterialShapes.SoftBurst) }
+    val logoShape = remember(logoMorph, logoMorphProgress) { MorphShape(logoMorph, logoMorphProgress.coerceIn(0f, 1f)) }
+
     Column(
         modifier = modifier
             .width(SideRailWidthDp.dp)
@@ -315,16 +412,21 @@ fun PodsSideRail(
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .clip(ContinuousRoundedCornerShape(14.dp))
-                .background(scheme.primaryContainer),
+                .size(46.dp)
+                .graphicsLayer { rotationZ = logoMorphProgress * 28f }
+                .clip(logoShape)
+                .background(scheme.primaryContainer)
+                .clickable(interactionSource = logoInteraction, indication = null) {
+                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onSelect(PodsTab.PODS)
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = YoinSymbols.PawFilled,
                 contentDescription = stringResource(R.string.app_name),
                 tint = scheme.onPrimaryContainer,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(23.dp),
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -357,6 +459,7 @@ fun PodsSideRail(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MorphNavButton(
     label: String,
@@ -372,6 +475,11 @@ private fun MorphNavButton(
     val sel by animateFloatAsState(if (selected) 1f else 0f, YoinMotion.defaultEffectsSpec(), label = "sel")
     val pressTint by animateFloatAsState(if (pressed) 1f else 0f, YoinMotion.fastEffectsSpec(), label = "pressTint")
     val extraPad by animateDpAsState(if (pressed) 8.dp else 0.dp, YoinMotion.fastSpatialSpec(), label = "pressPad")
+    val iconMorphProgress by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        label = "iconMorph",
+    )
     val corner by animateDpAsState(
         targetValue = when {
             pressed -> 12.dp
@@ -392,6 +500,27 @@ private fun MorphNavButton(
         colors.onTertiaryContainer,
         pressTint,
     )
+    val pressMorph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie7Sided) }
+    val pressHaloShape = remember(pressMorph, iconMorphProgress) {
+        MorphShape(pressMorph, iconMorphProgress.coerceIn(0f, 1f))
+    }
+
+    val iconPlate: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(pressHaloShape)
+                .background(colors.primary.copy(alpha = iconMorphProgress * 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (selected) selectedIcon else icon,
+                contentDescription = label,
+                tint = content,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+    }
 
     val baseMod = Modifier
         .clip(RoundedCornerShape(corner))
@@ -400,15 +529,10 @@ private fun MorphNavButton(
 
     if (vertical) {
         Column(
-            modifier = baseMod.width(height).padding(vertical = 12.dp + extraPad / 2),
+            modifier = baseMod.width(height).padding(vertical = 10.dp + extraPad / 2),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                imageVector = if (selected) selectedIcon else icon,
-                contentDescription = label,
-                tint = content,
-                modifier = Modifier.size(22.dp),
-            )
+            iconPlate()
             AnimatedVisibility(
                 visible = selected,
                 enter = fadeIn(YoinMotion.defaultEffectsSpec()) + expandVertically(YoinMotion.fastSpatialSpec()),
@@ -420,28 +544,23 @@ private fun MorphNavButton(
                     color = content,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    modifier = Modifier.padding(top = 3.dp),
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }
     } else {
         Row(
-            modifier = baseMod.height(height).padding(horizontal = 16.dp + extraPad / 2),
+            modifier = baseMod.height(height).padding(horizontal = 14.dp + extraPad / 2),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = if (selected) selectedIcon else icon,
-                contentDescription = label,
-                tint = content,
-                modifier = Modifier.size(22.dp),
-            )
+            iconPlate()
             AnimatedVisibility(
                 visible = selected,
                 enter = fadeIn(YoinMotion.defaultEffectsSpec()) + expandHorizontally(YoinMotion.fastSpatialSpec()),
                 exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastSpatialSpec()),
             ) {
                 Row {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,

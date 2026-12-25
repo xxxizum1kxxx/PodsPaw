@@ -74,30 +74,40 @@ import com.podspaw.feature.dashboard.SectionLabel
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.SheetInsets
 import com.podspaw.ui.components.WidthClass
+import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
+import com.podspaw.ui.components.rememberSheetFinisher
 import com.podspaw.ui.components.rememberSheetProperties
 import com.podspaw.ui.components.rememberToast
+import com.podspaw.ui.components.seam.seamGraphic
+import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
+import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.rememberRichHaptics
+import com.podspaw.ui.theme.withTabularFigures
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
 fun AutoEqScreen() {
     val eqState by PodsRepository.autoEq.state.collectAsState()
-    val podsState by PodsRepository.state.collectAsState()
+    val livePodsState by PodsRepository.state.collectAsState()
+    val podsState = LocalPreviewPodsState.current ?: livePodsState
     val wc = widthClass()
+    val shortWindow = isShortWindow()
     val bottomInset = LocalBottomBarInset.current
     val context = LocalContext.current
     val toast = rememberToast()
     val haptic = LocalHapticFeedback.current
-    val scope = rememberCoroutineScope()
+    val richHaptics = rememberRichHaptics()
 
     var selectedBandIndex by remember { mutableStateOf<Int?>(null) }
     var showImportSheet by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf(false) }
     var showRaw by remember { mutableStateOf(eqState.activeProfile.rawResponsePointsDb.isNotEmpty()) }
     var showTarget by remember { mutableStateOf(eqState.activeProfile.targetResponsePointsDb.isNotEmpty()) }
     var showDelta by remember { mutableStateOf(true) }
@@ -105,6 +115,7 @@ fun AutoEqScreen() {
 
     val copiedLabel = stringResource(R.string.eq_copied)
     val importedLabel = stringResource(R.string.eq_imported)
+    val appliedLabel = stringResource(R.string.done)
 
     val availableProfiles = remember(podsState.model.eqModelKey, eqState.customProfiles) {
         BuiltInEqCatalog.forModel(podsState.model.eqModelKey) + eqState.customProfiles
@@ -114,10 +125,21 @@ fun AutoEqScreen() {
     val rightListState = rememberLazyListState()
     val singleListState = rememberLazyListState()
 
+    val toggleBypass: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+        if (!eqState.enabled) {
+            PodsRepository.autoEq.setEnabled(true)
+            PodsRepository.autoEq.setBypassed(false)
+        } else {
+            PodsRepository.autoEq.toggleBypass()
+        }
+    }
+
     val curveAndControls: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp)) {
             EqHeroCard(
                 eqState = eqState,
+                compact = shortWindow,
                 showRaw = showRaw,
                 showTarget = showTarget,
                 showDelta = showDelta,
@@ -144,15 +166,15 @@ fun AutoEqScreen() {
                         ),
                     )
                 },
-                onToggleBypass = {
-                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                    PodsRepository.autoEq.toggleBypass()
-                },
+                onToggleBypass = toggleBypass,
             )
             TargetCurveCarousel(
                 profiles = availableProfiles,
                 activeId = eqState.activeProfile.id,
-                onSelect = { PodsRepository.selectProfile(it) },
+                onSelect = {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    PodsRepository.selectProfile(it)
+                },
             )
             PersonalTiltCard(eqState = eqState)
             IntensityAndEngineCard(eqState = eqState)
@@ -160,12 +182,13 @@ fun AutoEqScreen() {
     }
 
     val bandsAndHardware: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp)) {
             ParametricBandsSection(
                 profile = eqState.activeProfile,
                 selectedBandIndex = selectedBandIndex,
                 onSelectBand = { selectedBandIndex = it },
                 onAddBand = {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     val newBands = eqState.activeProfile.bands + PeqBand(FilterType.PEAKING, 1000.0, 0.0, 1.4)
                     val custom = eqState.activeProfile.copy(
                         id = if (eqState.activeProfile.isBuiltIn) {
@@ -179,14 +202,19 @@ fun AutoEqScreen() {
                     PodsRepository.autoEq.updateActiveProfileBands(custom)
                     selectedBandIndex = newBands.lastIndex
                 },
-                onImport = { showImportSheet = true },
+                onImport = {
+                    importError = false
+                    showImportSheet = true
+                },
                 onExport = {
                     val text = AutoEqParser.export(eqState.activeProfile)
                     val cm = context.getSystemService(ClipboardManager::class.java)
                     cm?.setPrimaryClip(ClipData.newPlainText("PodsPaw Auto-EQ", text))
+                    richHaptics.liftOff()
                     toast(copiedLabel)
                 },
                 onToggleBand = { idx ->
+                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                     val updated = eqState.activeProfile.bands.mapIndexed { i, b ->
                         if (i == idx) b.copy(enabled = !b.enabled) else b
                     }
@@ -203,6 +231,7 @@ fun AutoEqScreen() {
                     )
                 },
                 onDeleteBand = { idx ->
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     val updated = eqState.activeProfile.bands.filterIndexed { i, _ -> i != idx }
                     PodsRepository.autoEq.updateActiveProfileBands(
                         eqState.activeProfile.copy(
@@ -222,13 +251,13 @@ fun AutoEqScreen() {
         }
     }
 
-    if (wc == WidthClass.Expanded) {
+    if (wc == WidthClass.Expanded || shortWindow) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
         ) {
             LazyColumn(
                 state = leftListState,
@@ -236,14 +265,15 @@ fun AutoEqScreen() {
                     .weight(1.1f)
                     .fillMaxHeight()
                     .seamViewport(leftListState, underStatusBar = true),
-                contentPadding = PaddingValues(top = 16.dp, bottom = bottomInset + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(top = if (shortWindow) 8.dp else 16.dp, bottom = bottomInset + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 20.dp),
             ) {
                 item {
                     Text(
                         text = stringResource(R.string.eq_title),
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = if (shortWindow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.seamText(),
                     )
                 }
                 item { curveAndControls() }
@@ -254,8 +284,8 @@ fun AutoEqScreen() {
                     .weight(1f)
                     .fillMaxHeight()
                     .seamViewport(rightListState, underStatusBar = true),
-                contentPadding = PaddingValues(top = 16.dp, bottom = bottomInset + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(top = if (shortWindow) 8.dp else 16.dp, bottom = bottomInset + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 20.dp),
             ) {
                 item { bandsAndHardware() }
             }
@@ -278,6 +308,7 @@ fun AutoEqScreen() {
                     text = stringResource(R.string.eq_title),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.seamText(),
                 )
             }
             item { curveAndControls() }
@@ -285,9 +316,13 @@ fun AutoEqScreen() {
         }
     }
 
-    // Animated ModalBottomSheet for Equalizer APO .txt import
+    // Animated ModalBottomSheet for Equalizer APO .txt import with 820ms SheetFinisher
     if (showImportSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val finisher = rememberSheetFinisher(sheetState) {
+            showImportSheet = false
+            importError = false
+        }
         ModalBottomSheet(
             onDismissRequest = { showImportSheet = false },
             sheetState = sheetState,
@@ -309,7 +344,16 @@ fun AutoEqScreen() {
                 )
                 OutlinedTextField(
                     value = importText,
-                    onValueChange = { importText = it },
+                    onValueChange = {
+                        importText = it
+                        importError = false
+                    },
+                    isError = importError,
+                    supportingText = if (importError) {
+                        { Text(stringResource(R.string.eq_import_empty)) }
+                    } else {
+                        null
+                    },
                     placeholder = { Text(stringResource(R.string.eq_import_hint)) },
                     minLines = 5,
                     maxLines = 10,
@@ -318,46 +362,45 @@ fun AutoEqScreen() {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = {
-                        scope.launch {
-                            sheetState.hide()
-                            showImportSheet = false
-                        }
-                    }) { Text(stringResource(R.string.eq_cancel)) }
-                    FilledTonalButton(onClick = {
-                        if (importText.isNotBlank()) {
+                    TextButton(
+                        enabled = !finisher.finishing,
+                        onClick = { finisher.close() },
+                    ) { Text(stringResource(R.string.eq_cancel)) }
+                    FilledTonalButton(
+                        enabled = !finisher.finishing,
+                        onClick = {
                             val parsed = AutoEqParser.parse(importText, name = "Custom PEQ")
                             if (parsed.bands.isNotEmpty()) {
                                 PodsRepository.autoEq.addCustomProfile(parsed)
-                                toast(importedLabel)
+                                importText = ""
+                                finisher.finish("import", importedLabel)
+                            } else {
+                                importError = true
                             }
-                        }
-                        importText = ""
-                        scope.launch {
-                            sheetState.hide()
-                            showImportSheet = false
-                        }
-                    }) { Text(stringResource(R.string.eq_apply)) }
+                        },
+                    ) {
+                        com.podspaw.ui.components.SheetButtonLabel(
+                            text = stringResource(R.string.eq_apply),
+                            done = finisher.doneLabel("import"),
+                        )
+                    }
                 }
             }
         }
     }
 
-    // Animated ModalBottomSheet for editing a PEQ band
+    // Animated ModalBottomSheet for editing a PEQ band with 820ms SheetFinisher
     val editIdx = selectedBandIndex
     if (editIdx != null && editIdx in eqState.activeProfile.bands.indices) {
         val band = eqState.activeProfile.bands[editIdx]
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         BandEditorSheet(
             band = band,
+            doneLabel = appliedLabel,
             sheetState = sheetState,
-            onDismiss = {
-                scope.launch {
-                    sheetState.hide()
-                    selectedBandIndex = null
-                }
-            },
+            onDismiss = { selectedBandIndex = null },
             onSave = { newBand ->
                 val updated = eqState.activeProfile.bands.mapIndexed { i, b -> if (i == editIdx) newBand else b }
                 PodsRepository.autoEq.updateActiveProfileBands(
@@ -371,10 +414,6 @@ fun AutoEqScreen() {
                         isBuiltIn = false,
                     ),
                 )
-                scope.launch {
-                    sheetState.hide()
-                    selectedBandIndex = null
-                }
             },
         )
     }
@@ -383,6 +422,7 @@ fun AutoEqScreen() {
 @Composable
 private fun EqHeroCard(
     eqState: AutoEqUiState,
+    compact: Boolean = false,
     showRaw: Boolean,
     showTarget: Boolean,
     showDelta: Boolean,
@@ -399,20 +439,20 @@ private fun EqHeroCard(
     val scheme = MaterialTheme.colorScheme
     val active = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = ContinuousRoundedCornerShape(28.dp),
+        modifier = Modifier.fillMaxWidth().seamGraphic(),
+        shape = ContinuousRoundedCornerShape(if (compact) 24.dp else 28.dp),
         color = scheme.surfaceContainerLow,
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(if (compact) 14.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).seamText()) {
                     Text(
                         text = eqState.activeProfile.name,
                         style = MaterialTheme.typography.titleMedium,
@@ -422,7 +462,7 @@ private fun EqHeroCard(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             text = "${stringResource(R.string.eq_preamp)} ${String.format(Locale.US, "%.1f", eqState.projectedPreampDb)} dB",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                             color = scheme.onSurfaceVariant,
                         )
                         val statusLabel = if (active && eqState.backendStatus.equals("Inactive", ignoreCase = true)) {
@@ -455,7 +495,7 @@ private fun EqHeroCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(192.dp)
+                    .height(if (compact) 142.dp else 192.dp)
                     .clip(ContinuousRoundedCornerShape(20.dp))
                     .background(scheme.surfaceContainer)
                     .padding(horizontal = 8.dp, vertical = 8.dp),
@@ -880,7 +920,7 @@ private fun LabeledSlider(label: String, value: Int, onValueChange: (Int) -> Uni
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("$value", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            Text("$value", style = MaterialTheme.typography.bodySmall.withTabularFigures(), fontWeight = FontWeight.Medium)
         }
         Slider(
             value = value.toFloat(),
@@ -893,6 +933,7 @@ private fun LabeledSlider(label: String, value: Int, onValueChange: (Int) -> Uni
 @Composable
 private fun BandEditorSheet(
     band: PeqBand,
+    doneLabel: String,
     sheetState: androidx.compose.material3.SheetState,
     onDismiss: () -> Unit,
     onSave: (PeqBand) -> Unit,
@@ -901,6 +942,7 @@ private fun BandEditorSheet(
     var gain by remember { mutableFloatStateOf(band.gainDb.toFloat()) }
     var q by remember { mutableFloatStateOf(band.q.toFloat()) }
     var typeIdx by remember { mutableIntStateOf(FilterType.entries.indexOf(band.type).coerceAtLeast(0)) }
+    val finisher = rememberSheetFinisher(sheetState, onDismiss)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -917,7 +959,7 @@ private fun BandEditorSheet(
         ) {
             Text(
                 text = "${freq.toInt()} Hz",
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.withTabularFigures(),
                 fontWeight = FontWeight.SemiBold,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -939,18 +981,32 @@ private fun BandEditorSheet(
                     }
                 }
             }
-            Text("Freq ${freq.toInt()} Hz", style = MaterialTheme.typography.labelMedium)
+            Text(
+                text = "${stringResource(R.string.eq_band_freq)} ${freq.toInt()} Hz",
+                style = MaterialTheme.typography.labelMedium.withTabularFigures(),
+            )
             Slider(value = freq, onValueChange = { freq = it }, valueRange = 20f..16000f)
-            Text(String.format(Locale.US, "Gain %+.1f dB", gain), style = MaterialTheme.typography.labelMedium)
+            Text(
+                text = "${stringResource(R.string.eq_band_gain)} ${String.format(Locale.US, "%+.1f dB", gain)}",
+                style = MaterialTheme.typography.labelMedium.withTabularFigures(),
+            )
             Slider(value = gain, onValueChange = { gain = it }, valueRange = -12f..12f)
-            Text(String.format(Locale.US, "Q %.2f", q), style = MaterialTheme.typography.labelMedium)
+            Text(
+                text = "${stringResource(R.string.eq_band_q)} ${String.format(Locale.US, "%.2f", q)}",
+                style = MaterialTheme.typography.labelMedium.withTabularFigures(),
+            )
             Slider(value = q, onValueChange = { q = it }, valueRange = 0.3f..6.0f)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.eq_cancel)) }
+                TextButton(
+                    enabled = !finisher.finishing,
+                    onClick = { finisher.close() },
+                ) { Text(stringResource(R.string.eq_cancel)) }
                 FilledTonalButton(
+                    enabled = !finisher.finishing,
                     onClick = {
                         onSave(
                             band.copy(
@@ -960,8 +1016,14 @@ private fun BandEditorSheet(
                                 q = q.toDouble(),
                             ),
                         )
+                        finisher.finish("band", doneLabel)
                     },
-                ) { Text(stringResource(R.string.eq_apply)) }
+                ) {
+                    com.podspaw.ui.components.SheetButtonLabel(
+                        text = stringResource(R.string.eq_apply),
+                        done = finisher.doneLabel("band"),
+                    )
+                }
             }
         }
     }

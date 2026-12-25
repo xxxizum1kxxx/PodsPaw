@@ -3,7 +3,6 @@ package com.podspaw.ui.components
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -148,11 +147,12 @@ private fun DoneIcon(icon: ImageVector, done: Boolean, tint: Color, size: Dp) {
 
 @Composable
 private fun DoneText(text: String, done: String?, color: Color, style: androidx.compose.ui.text.TextStyle, align: TextAlign? = null) {
-    // One label at a time: the old one is gone before the new one fades in, so the two never
-    // sit on top of each other mid-swap.
+    // One label at a time via YoinMotion springs: clean swap with no overlap.
+    val enter = YoinMotion.defaultEffectsSpec<Float>()
+    val exit = YoinMotion.fastEffectsSpec<Float>()
     AnimatedContent(
         targetState = done ?: text,
-        transitionSpec = { fadeIn(tween(180, delayMillis = 90)) togetherWith fadeOut(tween(90)) },
+        transitionSpec = { fadeIn(enter) togetherWith fadeOut(exit) },
         label = "doneText",
     ) { t -> Text(t, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align) }
 }

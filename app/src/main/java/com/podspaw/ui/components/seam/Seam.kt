@@ -197,8 +197,8 @@ private fun Modifier.seamViewportOf(
         flow = flow,
         background = background,
         remainingPx = remainingPx.takeIf { background != null },
-        // Yoin's status bar is always the tide line; the user's style is for chrome seams.
-        style = if (underStatusBar && top == SeamTop.Chrome) SeamTopStyle.Tide else null,
+        // Honour the user's selected seam style (Tide / Dots / Cookie) on chrome seams.
+        style = null,
         scrolledPx = scrolledPx,
     )
 }

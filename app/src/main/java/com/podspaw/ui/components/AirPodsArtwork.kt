@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.graphics.shapes.Morph
+import com.podspaw.ui.theme.MorphShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -53,6 +56,7 @@ enum class ListeningAuraMode {
  * theme-harmonized vector hardware illustrations that breathe with listening mode
  * and wearing state. Flat expressive geometry — zero drop shadows or raster cutouts.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AirPodsHeroArtwork(
     formFactor: AirPodsFormFactor,
@@ -60,15 +64,20 @@ fun AirPodsHeroArtwork(
     leftInEar: Boolean = true,
     rightInEar: Boolean = true,
     chargingCaseOpen: Boolean = false,
+    auraTintEnabled: Boolean = true,
     modifier: Modifier = Modifier,
     size: Dp = 200.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val targetAuraColor = when (auraMode) {
-        ListeningAuraMode.ANC -> scheme.primaryContainer
-        ListeningAuraMode.TRANSPARENCY -> scheme.tertiaryContainer
-        ListeningAuraMode.ADAPTIVE -> scheme.secondaryContainer
-        ListeningAuraMode.OFF -> scheme.surfaceContainerHighest
+    val targetAuraColor = if (!auraTintEnabled) {
+        scheme.surfaceContainerHighest
+    } else {
+        when (auraMode) {
+            ListeningAuraMode.ANC -> scheme.primaryContainer
+            ListeningAuraMode.TRANSPARENCY -> scheme.tertiaryContainer
+            ListeningAuraMode.ADAPTIVE -> scheme.secondaryContainer
+            ListeningAuraMode.OFF -> scheme.surfaceContainerHighest
+        }
     }
     val auraColor by animateColorAsState(
         targetValue = targetAuraColor,
@@ -95,21 +104,32 @@ fun AirPodsHeroArtwork(
         animationSpec = YoinMotion.defaultSpatialSpec(),
         label = "budLiftRight",
     )
-    val auraShape = when (auraMode) {
-        ListeningAuraMode.ANC -> MaterialShapes.Cookie7Sided.toShape()
-        ListeningAuraMode.TRANSPARENCY -> MaterialShapes.SoftBurst.toShape()
-        ListeningAuraMode.ADAPTIVE -> MaterialShapes.Clover4Leaf.toShape()
-        ListeningAuraMode.OFF -> MaterialShapes.Circle.toShape()
+    val auraProgress by animateFloatAsState(
+        targetValue = if (auraMode == ListeningAuraMode.OFF) 0f else 1f,
+        animationSpec = YoinMotion.defaultSpatialSpec(),
+        label = "auraMorph",
+    )
+    val targetPolygon = when (auraMode) {
+        ListeningAuraMode.ANC -> MaterialShapes.Cookie7Sided
+        ListeningAuraMode.TRANSPARENCY -> MaterialShapes.SoftBurst
+        ListeningAuraMode.ADAPTIVE -> MaterialShapes.Clover4Leaf
+        ListeningAuraMode.OFF -> MaterialShapes.Circle
     }
+    val auraMorph = remember(targetPolygon) { Morph(MaterialShapes.Circle, targetPolygon) }
+    val auraShape = remember(auraMorph, auraProgress) { MorphShape(auraMorph, auraProgress.coerceIn(0f, 1f)) }
 
     val bodyColor = Color(0xFFF6F7FB)
     val shadeColor = Color(0xFFD5DAE8)
     val detailColor = Color(0xFF23283A).copy(alpha = 0.78f)
-    val accentColor = when (auraMode) {
-        ListeningAuraMode.ANC -> scheme.primary
-        ListeningAuraMode.TRANSPARENCY -> scheme.tertiary
-        ListeningAuraMode.ADAPTIVE -> scheme.secondary
-        ListeningAuraMode.OFF -> scheme.outline
+    val accentColor = if (!auraTintEnabled) {
+        scheme.outline
+    } else {
+        when (auraMode) {
+            ListeningAuraMode.ANC -> scheme.primary
+            ListeningAuraMode.TRANSPARENCY -> scheme.tertiary
+            ListeningAuraMode.ADAPTIVE -> scheme.secondary
+            ListeningAuraMode.OFF -> scheme.outline
+        }
     }
     val animatedAccent by animateColorAsState(
         targetValue = accentColor,
@@ -134,7 +154,7 @@ fun AirPodsHeroArtwork(
             modifier = Modifier
                 .fillMaxSize(0.66f)
                 .rotate(-auraRotation * 0.5f)
-                .clip(MaterialShapes.Circle.toShape())
+                .clip(androidx.compose.foundation.shape.CircleShape)
                 .background(scheme.surface.copy(alpha = 0.45f)),
         )
 

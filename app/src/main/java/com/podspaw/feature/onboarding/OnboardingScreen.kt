@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -42,11 +44,14 @@ import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.rememberRichHaptics
 
 @Composable
 fun OnboardingScreen(onDone: () -> Unit) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
+    val richHaptics = rememberRichHaptics()
+    val scrollState = rememberScrollState()
 
     var btGranted by remember {
         mutableStateOf(
@@ -79,9 +84,10 @@ fun OnboardingScreen(onDone: () -> Unit) {
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .verticalScroll(scrollState)
             .readingWidth(max = 560.dp)
-            .padding(horizontal = 24.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(28.dp, Alignment.CenterVertically),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Box(
@@ -133,6 +139,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
         Column {
             Button(
                 onClick = {
+                    richHaptics.celebrate()
                     AppSettings.set(AppSettings.onboardingCompleted, true)
                     onDone()
                 },

@@ -5,13 +5,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.podspaw.core.settings.AppSettings
-import com.podspaw.data.PodsRepository
+import com.podspaw.data.ConnectionState
+import com.podspaw.data.ControlsConfig
+import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.BatteryStatus
+import com.podspaw.protocol.ConnectedPeerDevice
+import com.podspaw.protocol.EarDetectionState
+import com.podspaw.protocol.HeadGesture
+import com.podspaw.protocol.HearingAidConfig
+import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.TransparencyConfig
 import com.podspaw.service.PodsService
+import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.MainShell
 import com.podspaw.ui.shell.PodsTab
 import com.podspaw.ui.shell.SubDestination
@@ -42,69 +54,154 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun ensurePreviewDemoState(): Boolean {
-    if (!PodsRepository.state.value.isConnected) {
-        PodsRepository.toggleDemoPreview(AirPodsModels.AirPodsPro2USBC)
+private fun sampleConnectedState(): PodsUiState = PodsUiState(
+    connectionState = ConnectionState.CONNECTED,
+    aacpConnected = true,
+    attConnected = true,
+    bleLidOpen = false,
+    bleExactPrecision = true,
+    deviceName = "AirPods Pro 2",
+    model = AirPodsModels.AirPodsPro2USBC,
+    modelNumber = "A3047",
+    firmwareVersion = "7E93",
+    hardwareRevision = "1.0.0",
+    serialNumber = "H3Q9X2PAW",
+    leftBattery = BatteryReading(BatteryComponent.LEFT, 92, BatteryStatus.NOT_CHARGING),
+    rightBattery = BatteryReading(BatteryComponent.RIGHT, 89, BatteryStatus.NOT_CHARGING),
+    caseBattery = BatteryReading(BatteryComponent.CASE, 68, BatteryStatus.OPTIMIZED_CHARGING),
+    earDetection = EarDetectionState(leftInEar = true, rightInEar = true),
+    listeningMode = ListeningMode.ANC,
+    adaptiveStrength = 62,
+    conversationalAwareness = true,
+    personalizedVolume = true,
+    loudSoundReduction = true,
+    transparencyConfig = TransparencyConfig(
+        enabled = true,
+        amplification = 0.25f,
+        balance = -0.10f,
+        tone = 0.15f,
+        ambientNoiseReduction = 0.35f,
+        conversationBoost = true,
+    ),
+    hearingAidConfig = HearingAidConfig(
+        enabled = true,
+        leftAudiogram = listOf(10f, 12f, 15f, 18f, 22f, 28f, 32f, 35f),
+        rightAudiogram = listOf(8f, 10f, 14f, 16f, 20f, 24f, 28f, 30f),
+        ownVoiceAmplification = 0.35f,
+        mediaAssist = true,
+        phoneAssist = true,
+    ),
+    controls = ControlsConfig(
+        headTrackingEnabled = true,
+        headPitchDeg = 8f,
+        headYawDeg = -14f,
+        headRollDeg = 2f,
+        headCalibrated = true,
+        lastHeadGesture = HeadGesture.NOD_YES,
+    ),
+    connectedPeers = listOf(ConnectedPeerDevice("AA:BB:CC:11:22:33", 0x01, 0x00, "Mac")),
+    rootlessSupported = true,
+    hiddenApiExempted = true,
+    xposedActive = true,
+    vendorIdHookEnabled = true,
+)
+
+private fun sampleDisconnectedState(): PodsUiState = PodsUiState(
+    connectionState = ConnectionState.DISCONNECTED,
+    deviceName = "AirPods Pro 2",
+    model = AirPodsModels.AirPodsPro2USBC,
+    rootlessSupported = true,
+    hiddenApiExempted = true,
+)
+
+@Composable
+private fun PreviewShell(
+    state: PodsUiState,
+    dark: Boolean,
+    tab: PodsTab = PodsTab.PODS,
+    sub: SubDestination = SubDestination.NONE,
+) {
+    CompositionLocalProvider(LocalPreviewPodsState provides state) {
+        PodsTheme(darkOverride = dark, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
+            MainShell(initialTab = tab, initialSub = sub)
+        }
     }
-    return true
 }
 
-@Preview(name = "Dashboard Phone Light", widthDp = 412, heightDp = 915, showBackground = true)
+@Preview(name = "Phone Light Connected", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 private fun DashboardPhoneLightPreview() {
-    remember { ensurePreviewDemoState() }
-    PodsTheme(darkOverride = false, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
-        MainShell(initialTab = PodsTab.PODS)
-    }
+    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.PODS)
 }
 
-@Preview(name = "Dashboard Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Preview(name = "Phone Dark Connected", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 private fun DashboardPhoneDarkPreview() {
-    remember { ensurePreviewDemoState() }
-    PodsTheme(darkOverride = true, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
-        MainShell(initialTab = PodsTab.PODS)
-    }
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS)
 }
 
-@Preview(name = "Dashboard Tablet ZH", widthDp = 1280, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Preview(name = "Phone Light Disconnected", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun DashboardPhoneLightDisconnectedPreview() {
+    PreviewShell(sampleDisconnectedState(), dark = false, tab = PodsTab.PODS)
+}
+
+@Preview(name = "Phone Dark Disconnected", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun DashboardPhoneDarkDisconnectedPreview() {
+    PreviewShell(sampleDisconnectedState(), dark = true, tab = PodsTab.PODS)
+}
+
+@Preview(name = "Landscape Short Window", widthDp = 840, heightDp = 390, showBackground = true)
+@Composable
+private fun DashboardLandscapeShortPreview() {
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS)
+}
+
+@Preview(name = "Tablet Dashboard ZH", widthDp = 1280, heightDp = 800, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun DashboardTabletZhPreview() {
-    remember { ensurePreviewDemoState() }
-    PodsTheme(darkOverride = true, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
-        MainShell(initialTab = PodsTab.PODS)
-    }
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS)
 }
 
-@Preview(name = "Auto-EQ Tablet Dark", widthDp = 1280, heightDp = 800, showBackground = true)
+@Preview(name = "Tablet Auto-EQ Dark", widthDp = 1280, heightDp = 800, showBackground = true)
 @Composable
 private fun AutoEqTabletDarkPreview() {
-    remember { ensurePreviewDemoState() }
-    PodsTheme(darkOverride = true, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
-        MainShell(initialTab = PodsTab.EQ)
-    }
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.EQ)
+}
+
+@Preview(name = "Tablet Controls Dark", widthDp = 1280, heightDp = 800, showBackground = true)
+@Composable
+private fun ControlsTabletDarkPreview() {
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
+}
+
+@Preview(name = "Tablet Hearing Light", widthDp = 1280, heightDp = 800, showBackground = true)
+@Composable
+private fun HearingTabletLightPreview() {
+    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.PODS, sub = SubDestination.HEARING)
+}
+
+@Preview(name = "Tablet Settings ZH", widthDp = 1280, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun SettingsTabletZhPreview() {
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.SETTINGS)
 }
 
 @Preview(name = "Controls Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 private fun ControlsPhoneDarkPreview() {
-    PodsTheme(darkOverride = true, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
-        MainShell(initialTab = PodsTab.PODS, initialSub = SubDestination.CONTROLS)
-    }
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
 }
 
 @Preview(name = "Hearing Phone Light", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 private fun HearingPhoneLightPreview() {
-    PodsTheme(darkOverride = false, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
-        MainShell(initialTab = PodsTab.PODS, initialSub = SubDestination.HEARING)
-    }
+    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.PODS, sub = SubDestination.HEARING)
 }
 
 @Preview(name = "Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun SettingsPhoneZhPreview() {
-    PodsTheme(darkOverride = true, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
-        MainShell(initialTab = PodsTab.SETTINGS)
-    }
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.SETTINGS)
 }

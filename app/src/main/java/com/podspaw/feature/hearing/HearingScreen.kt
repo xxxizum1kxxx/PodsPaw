@@ -7,13 +7,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -27,10 +31,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,98 +46,103 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.feature.controls.SubPageHeader
 import com.podspaw.feature.controls.SwitchCardRow
 import com.podspaw.feature.dashboard.SectionLabel
+import com.podspaw.ui.components.WidthClass
+import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
+import com.podspaw.ui.components.seam.seamGraphic
 import com.podspaw.ui.components.seam.seamViewport
+import com.podspaw.ui.components.widthClass
+import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.withTabularFigures
 
 private val AUDIOGRAM_LABELS = listOf("125", "250", "500", "1k", "2k", "4k", "6k", "8k")
 
 @Composable
 fun HearingScreen(onBack: () -> Unit) {
-    val state by PodsRepository.state.collectAsState()
+    val liveState by PodsRepository.state.collectAsState()
+    val state = LocalPreviewPodsState.current ?: liveState
     val t = state.transparencyConfig
     val h = state.hearingAidConfig
-    val listState = rememberLazyListState()
+    val wc = widthClass()
+    val shortWindow = isShortWindow()
+    val haptics = LocalHapticFeedback.current
+    val leftState = rememberLazyListState()
+    val rightState = rememberLazyListState()
+    val singleState = rememberLazyListState()
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .readingWidth(max = 760.dp)
-            .seamViewport(listState, underStatusBar = true),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        item { SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack) }
-
-        // Custom Transparency (wired to ATT 0x18 104-byte float struct)
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(stringResource(R.string.hearing_transparency_custom))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ContinuousRoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.hearing_transparency_custom),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Switch(
-                                checked = t.enabled,
-                                onCheckedChange = { PodsRepository.updateTransparency(t.copy(enabled = it)) },
-                            )
-                        }
-                        PercentSlider(
-                            label = stringResource(R.string.hearing_amplification),
-                            value = t.amplification,
-                            onChange = { PodsRepository.updateTransparency(t.copy(amplification = it)) },
+    val transparencySection: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionLabel(stringResource(R.string.hearing_transparency_custom))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = ContinuousRoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.hearing_transparency_custom),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                         )
-                        PercentSlider(
-                            label = stringResource(R.string.hearing_balance),
-                            value = t.balance,
-                            onChange = { PodsRepository.updateTransparency(t.copy(balance = it)) },
+                        Switch(
+                            checked = t.enabled,
+                            onCheckedChange = {
+                                haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                                PodsRepository.updateTransparency(t.copy(enabled = it))
+                            },
                         )
-                        PercentSlider(
-                            label = stringResource(R.string.hearing_tone),
-                            value = t.tone,
-                            onChange = { PodsRepository.updateTransparency(t.copy(tone = it)) },
+                    }
+                    SignedPercentSlider(
+                        label = stringResource(R.string.hearing_amplification),
+                        value = t.amplification,
+                        onChange = { PodsRepository.updateTransparency(t.copy(amplification = it)) },
+                    )
+                    SignedPercentSlider(
+                        label = stringResource(R.string.hearing_balance),
+                        value = t.balance,
+                        onChange = { PodsRepository.updateTransparency(t.copy(balance = it)) },
+                    )
+                    SignedPercentSlider(
+                        label = stringResource(R.string.hearing_tone),
+                        value = t.tone,
+                        onChange = { PodsRepository.updateTransparency(t.copy(tone = it)) },
+                    )
+                    PercentSlider(
+                        label = stringResource(R.string.hearing_ambient_nr),
+                        value = t.ambientNoiseReduction,
+                        onChange = { PodsRepository.updateTransparency(t.copy(ambientNoiseReduction = it)) },
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(stringResource(R.string.hearing_conv_boost), style = MaterialTheme.typography.bodyLarge)
+                        Switch(
+                            checked = t.conversationBoost,
+                            onCheckedChange = {
+                                haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                                PodsRepository.updateTransparency(t.copy(conversationBoost = it))
+                            },
                         )
-                        PercentSlider(
-                            label = stringResource(R.string.hearing_ambient_nr),
-                            value = t.ambientNoiseReduction,
-                            onChange = { PodsRepository.updateTransparency(t.copy(ambientNoiseReduction = it)) },
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(stringResource(R.string.hearing_conv_boost), style = MaterialTheme.typography.bodyLarge)
-                            Switch(
-                                checked = t.conversationBoost,
-                                onCheckedChange = { PodsRepository.updateTransparency(t.copy(conversationBoost = it)) },
-                            )
-                        }
                     }
                 }
             }
         }
+    }
 
-        // Hearing Aid + 8-band L/R Audiogram chart (wired to ATT 0x2A 104-byte float struct)
-        item {
+    val hearingAidSection: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel(stringResource(R.string.hearing_aid))
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().seamGraphic(),
                     shape = ContinuousRoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
@@ -147,7 +159,10 @@ fun HearingScreen(onBack: () -> Unit) {
                             )
                             Switch(
                                 checked = h.enabled,
-                                onCheckedChange = { PodsRepository.updateHearingAid(h.copy(enabled = it)) },
+                                onCheckedChange = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                                    PodsRepository.updateHearingAid(h.copy(enabled = it))
+                                },
                             )
                         }
 
@@ -169,7 +184,10 @@ fun HearingScreen(onBack: () -> Unit) {
                             Text(stringResource(R.string.hearing_media_assist), style = MaterialTheme.typography.bodyLarge)
                             Switch(
                                 checked = h.mediaAssist,
-                                onCheckedChange = { PodsRepository.updateHearingAid(h.copy(mediaAssist = it)) },
+                                onCheckedChange = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                                    PodsRepository.updateHearingAid(h.copy(mediaAssist = it))
+                                },
                             )
                         }
                         Row(
@@ -180,15 +198,16 @@ fun HearingScreen(onBack: () -> Unit) {
                             Text(stringResource(R.string.hearing_phone_assist), style = MaterialTheme.typography.bodyLarge)
                             Switch(
                                 checked = h.phoneAssist,
-                                onCheckedChange = { PodsRepository.updateHearingAid(h.copy(phoneAssist = it)) },
+                                onCheckedChange = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                                    PodsRepository.updateHearingAid(h.copy(phoneAssist = it))
+                                },
                             )
                         }
                     }
                 }
             }
-        }
 
-        item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel(stringResource(R.string.hearing_protection))
                 SwitchCardRow(
@@ -199,12 +218,69 @@ fun HearingScreen(onBack: () -> Unit) {
             }
         }
     }
+
+    if (wc == WidthClass.Expanded || shortWindow) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
+        ) {
+            SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack)
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
+            ) {
+                LazyColumn(
+                    state = leftState,
+                    modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    item { transparencySection() }
+                }
+                LazyColumn(
+                    state = rightState,
+                    modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(rightState),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    item { hearingAidSection() }
+                }
+            }
+        }
+    } else {
+        LazyColumn(
+            state = singleState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .readingWidth(max = 760.dp)
+                .seamViewport(singleState, underStatusBar = true),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            item { SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack) }
+            item { transparencySection() }
+            item { hearingAidSection() }
+        }
+    }
 }
 
 @Composable
 private fun AudiogramChart(left: List<Float>, right: List<Float>) {
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LegendDot(color = scheme.primary, label = stringResource(R.string.hearing_ear_left))
+            LegendDot(color = scheme.tertiary, label = stringResource(R.string.hearing_ear_right))
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -219,9 +295,9 @@ private fun AudiogramChart(left: List<Float>, right: List<Float>) {
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End,
             ) {
-                Text("0", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant.copy(alpha = 0.7f))
-                Text("30", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant.copy(alpha = 0.7f))
-                Text("60", style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant.copy(alpha = 0.7f))
+                Text("0", style = MaterialTheme.typography.labelSmall.withTabularFigures(), color = scheme.onSurfaceVariant.copy(alpha = 0.7f))
+                Text("30", style = MaterialTheme.typography.labelSmall.withTabularFigures(), color = scheme.onSurfaceVariant.copy(alpha = 0.7f))
+                Text("60", style = MaterialTheme.typography.labelSmall.withTabularFigures(), color = scheme.onSurfaceVariant.copy(alpha = 0.7f))
             }
             Canvas(modifier = Modifier.weight(1f).fillMaxSize()) {
                 val w = size.width
@@ -235,7 +311,7 @@ private fun AudiogramChart(left: List<Float>, right: List<Float>) {
                     val y = h * j / 2f
                     drawLine(grid, Offset(0f, y), Offset(w, y), 1.dp.toPx())
                 }
-                fun drawSeries(values: List<Float>, color: androidx.compose.ui.graphics.Color) {
+                fun drawSeries(values: List<Float>, color: Color) {
                     if (values.size < 2) return
                     val path = Path()
                     values.take(8).forEachIndexed { i, v ->
@@ -256,9 +332,38 @@ private fun AudiogramChart(left: List<Float>, right: List<Float>) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             AUDIOGRAM_LABELS.forEach { label ->
-                Text(label, style = MaterialTheme.typography.labelSmall, color = scheme.onSurfaceVariant)
+                Text(label, style = MaterialTheme.typography.labelSmall.withTabularFigures(), color = scheme.onSurfaceVariant)
             }
         }
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SignedPercentSlider(label: String, value: Float, onChange: (Float) -> Unit) {
+    val pct = (value * 100).toInt()
+    Column {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = if (pct > 0) "+$pct%" else "$pct%",
+                style = MaterialTheme.typography.bodyMedium.withTabularFigures(),
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        Slider(
+            value = value.coerceIn(-1f, 1f),
+            onValueChange = onChange,
+            valueRange = -1f..1f,
+            colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+        )
     }
 }
 
@@ -267,7 +372,11 @@ private fun PercentSlider(label: String, value: Float, onChange: (Float) -> Unit
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("${(value * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                text = "${(value * 100).toInt()}%",
+                style = MaterialTheme.typography.bodyMedium.withTabularFigures(),
+                fontWeight = FontWeight.Medium,
+            )
         }
         Slider(
             value = value,
