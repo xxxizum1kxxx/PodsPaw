@@ -21,6 +21,13 @@ enum class EqEngineMode(val key: String) {
     SESSION("SESSION"),
 }
 
+enum class EqBackendKind {
+    DYNAMICS_PROCESSING,
+    EQUALIZER_FALLBACK,
+    INACTIVE,
+    RELEASED,
+}
+
 interface EqBackend {
     fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean)
 
@@ -31,7 +38,7 @@ interface EqBackend {
     fun applyImmediate(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) = apply(projected, enabled)
 
     fun release()
-    val backendName: String
+    val backendKind: EqBackendKind
 }
 
 /**
@@ -61,13 +68,13 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
     private var currentEnabled = false
     private val halCutoffs: FloatArray = resolveHalCutoffs()
 
-    override val backendName: String
+    override val backendKind: EqBackendKind
         get() = synchronized(effectLock) {
             when {
-                released -> "Released"
-                dp != null -> "DynamicsProcessing (127-band)"
-                fallbackEq != null -> "Equalizer (fallback)"
-                else -> "Inactive"
+                released -> EqBackendKind.RELEASED
+                dp != null -> EqBackendKind.DYNAMICS_PROCESSING
+                fallbackEq != null -> EqBackendKind.EQUALIZER_FALLBACK
+                else -> EqBackendKind.INACTIVE
             }
         }
 

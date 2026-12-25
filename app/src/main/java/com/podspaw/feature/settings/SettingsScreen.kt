@@ -90,6 +90,7 @@ import com.podspaw.ui.theme.MorphShape
 import com.podspaw.ui.theme.ThemeSettings
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.localizedString
 import com.podspaw.ui.theme.rememberRichHaptics
 
 @Composable
@@ -267,7 +268,7 @@ fun SettingsScreen(onOpenOnboarding: () -> Unit) {
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Column(modifier = Modifier.padding(16.dp).seamText(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HealthRow(stringResource(R.string.health_rom), compat.reason, podsState.rootlessSupported || compat.rootlessSupported)
+                        HealthRow(stringResource(R.string.health_rom), compat.reason.localizedString(), podsState.rootlessSupported || compat.rootlessSupported)
                         HealthRow(stringResource(R.string.health_hidden_api), if (hiddenOk) activeLabel else blockedLabel, hiddenOk)
                         HealthRow(stringResource(R.string.health_xposed), if (xposedOk) activeLabel else standbyLabel, xposedOk)
                     }
@@ -463,11 +464,7 @@ fun SettingsScreen(onOpenOnboarding: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "PodsPaw is licensed under GPL-3.0.\n\n" +
-                        "LibrePods (GPL-3.0) — Bluetooth AACP/ATT/BLE protocol & native hook\n" +
-                        "Yoin / PiliPaw (p2o51) — Material 3 Expressive design kit\n" +
-                        "Yoin Symbols (MIT) — Unified Compose icon set\n" +
-                        "AutoEq (MIT) — B&K 5128 measurements & JM-1 / Harman targets",
+                    text = stringResource(R.string.settings_licenses_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

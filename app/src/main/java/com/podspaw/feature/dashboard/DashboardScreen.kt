@@ -70,6 +70,7 @@ import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.YoinMotion
+import com.podspaw.ui.theme.localizedDisplayName
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
 
@@ -598,7 +599,7 @@ private fun QuickAutoEqCard(
                     }
                     Column {
                         Text(
-                            text = eqState.activeProfile.targetCurve.displayName,
+                            text = eqState.activeProfile.targetCurve.localizedDisplayName(),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,

@@ -12,6 +12,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+enum class EqBackendStatus {
+    DISABLED,
+    YIELDED_CALL,
+    BYPASSED,
+    STANDBY,
+    STANDBY_OTHER_OUTPUT,
+    WAITING_FOR_PLAYER,
+    ACTIVE_DYNAMICS_PROCESSING,
+    ACTIVE_EQUALIZER_FALLBACK,
+    ACTIVE_GENERIC,
+    READY,
+}
+
 data class AutoEqUiState(
     val enabled: Boolean = true,
     val autoMatch: Boolean = true,
@@ -30,7 +43,7 @@ data class AutoEqUiState(
     val routedToAirPods: Boolean = false,
     val audioRouteKnown: Boolean = false,
     val activeSessionsCount: Int = 0,
-    val backendStatus: String = "Standby",
+    val backendStatus: EqBackendStatus = EqBackendStatus.STANDBY,
     val projectedPreampDb: Double = -4.8,
 ) {
     /**
@@ -329,14 +342,19 @@ class AutoEqController(
         }
 
         val status = when {
-            !s.enabled -> "Disabled"
-            s.inCallBypass -> "Yielded (call)"
-            s.bypassed -> "Bypassed"
-            s.connectionStateKnown && !s.airPodsConnected -> "Standby"
-            s.audioRouteKnown && !s.routedToAirPods -> "Standby (other output)"
-            !shouldAttach -> "Standby"
-            s.engineMode == EqEngineMode.SESSION && targetSessions.isEmpty() -> "Waiting for player"
-            else -> backends.values.firstOrNull()?.backendName ?: "Active"
+            !s.enabled -> EqBackendStatus.DISABLED
+            s.inCallBypass -> EqBackendStatus.YIELDED_CALL
+            s.bypassed -> EqBackendStatus.BYPASSED
+            s.connectionStateKnown && !s.airPodsConnected -> EqBackendStatus.STANDBY
+            s.audioRouteKnown && !s.routedToAirPods -> EqBackendStatus.STANDBY_OTHER_OUTPUT
+            !shouldAttach -> EqBackendStatus.STANDBY
+            s.engineMode == EqEngineMode.SESSION && targetSessions.isEmpty() -> EqBackendStatus.WAITING_FOR_PLAYER
+            else -> when (backends.values.firstOrNull()?.backendKind) {
+                EqBackendKind.DYNAMICS_PROCESSING -> EqBackendStatus.ACTIVE_DYNAMICS_PROCESSING
+                EqBackendKind.EQUALIZER_FALLBACK -> EqBackendStatus.ACTIVE_EQUALIZER_FALLBACK
+                EqBackendKind.INACTIVE, EqBackendKind.RELEASED -> EqBackendStatus.READY
+                null -> EqBackendStatus.ACTIVE_GENERIC
+            }
         }
 
         _state.update {
@@ -349,7 +367,7 @@ class AutoEqController(
         DiagnosticsLog.log(
             "AutoEq",
             "mode=${s.engineMode} active=$shouldApply profile=${s.activeProfile.id} " +
-                "intensity=${s.intensityPercent}% tilt=${s.tilt.spectralTiltDbPerOct} preamp=${"%.1f".format(projected.preampDb)}dB status=$status",
+                "intensity=${s.intensityPercent}% tilt=${s.tilt.spectralTiltDbPerOct} preamp=${"%.1f".format(projected.preampDb)}dB status=${status.name}",
         )
     }
 

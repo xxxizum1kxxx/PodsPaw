@@ -86,6 +86,9 @@ import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.localizedDisplayName
+import com.podspaw.ui.theme.localizedLabel
+import com.podspaw.ui.theme.localizedString
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
 import kotlinx.coroutines.launch
@@ -116,6 +119,7 @@ fun AutoEqScreen() {
     val copiedLabel = stringResource(R.string.eq_copied)
     val importedLabel = stringResource(R.string.eq_imported)
     val appliedLabel = stringResource(R.string.done)
+    val customPeqName = stringResource(R.string.eq_custom_peq_name)
 
     val availableProfiles = remember(podsState.model.eqModelKey, eqState.customProfiles) {
         BuiltInEqCatalog.forModel(podsState.model.eqModelKey) + eqState.customProfiles
@@ -371,7 +375,7 @@ fun AutoEqScreen() {
                     FilledTonalButton(
                         enabled = !finisher.finishing,
                         onClick = {
-                            val parsed = AutoEqParser.parse(importText, name = "Custom PEQ")
+                            val parsed = AutoEqParser.parse(importText, name = customPeqName)
                             if (parsed.bands.isNotEmpty()) {
                                 PodsRepository.autoEq.addCustomProfile(parsed)
                                 importText = ""
@@ -465,13 +469,8 @@ private fun EqHeroCard(
                             style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                             color = scheme.onSurfaceVariant,
                         )
-                        val statusLabel = if (active && eqState.backendStatus.equals("Inactive", ignoreCase = true)) {
-                            stringResource(R.string.eq_ready)
-                        } else {
-                            eqState.backendStatus
-                        }
                         Text(
-                            text = statusLabel,
+                            text = eqState.backendStatus.localizedString(),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (active) scheme.primary else scheme.onSurfaceVariant,
                         )
@@ -586,7 +585,7 @@ private fun TargetCurveCarousel(
                     modifier = Modifier.clip(CircleShape).clickable { onSelect(profile) },
                 ) {
                     Text(
-                        text = profile.targetCurve.displayName,
+                        text = profile.targetCurve.localizedDisplayName(),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
@@ -974,7 +973,7 @@ private fun BandEditorSheet(
                         modifier = Modifier.clip(CircleShape).clickable { typeIdx = i },
                     ) {
                         Text(
-                            text = ft.label,
+                            text = ft.localizedLabel(),
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         )

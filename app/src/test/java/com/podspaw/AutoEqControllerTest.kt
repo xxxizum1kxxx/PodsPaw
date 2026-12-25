@@ -2,6 +2,8 @@ package com.podspaw
 
 import com.podspaw.audio.engine.AutoEqController
 import com.podspaw.audio.engine.EqBackend
+import com.podspaw.audio.engine.EqBackendKind
+import com.podspaw.audio.engine.EqBackendStatus
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.GraphicEqProjector
@@ -18,7 +20,7 @@ class AutoEqControllerTest {
         var lastProjected: GraphicEqProjector.ProjectedEq? = null
         var applyCount: Int = 0
         var released: Boolean = false
-        override val backendName: String = "Fake($sessionId)"
+        override val backendKind: EqBackendKind = EqBackendKind.DYNAMICS_PROCESSING
 
         override fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) {
             lastProjected = projected
@@ -68,7 +70,7 @@ class AutoEqControllerTest {
         val duringCallBackend = created.last()
         controller.onPlaybackStateChanged(mediaPlaying = true, inCall = true)
         assertFalse(controller.state.value.isEffectivelyActive)
-        assertEquals("Yielded (call)", controller.state.value.backendStatus)
+        assertEquals(EqBackendStatus.YIELDED_CALL, controller.state.value.backendStatus)
         assertFalse(duringCallBackend.lastEnabled)
         assertFalse("Bypass/in-call should keep backend alive for click-free resume", duringCallBackend.released)
 
@@ -88,7 +90,7 @@ class AutoEqControllerTest {
 
         controller.setEngineMode(EqEngineMode.SESSION)
         assertTrue("Global session 0 backend must be released", created[0]?.released == true)
-        assertEquals("Waiting for player", controller.state.value.backendStatus)
+        assertEquals(EqBackendStatus.WAITING_FOR_PLAYER, controller.state.value.backendStatus)
 
         controller.onSessionOpened(42)
         assertTrue(created[42]?.lastEnabled == true)
