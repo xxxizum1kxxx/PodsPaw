@@ -38,7 +38,10 @@ object StemPressActionWire {
  *   Hearing Aid (`0x2A`), and Loud Sound Reduction (`0x1B`).
  * - **BLE Proximity** via [BleProximityScanner] for lid-open & pre-connection battery telemetry.
  */
-class BluetoothAacpClient(private val context: Context) {
+class BluetoothAacpClient(
+    private val context: Context,
+    private val onConversationAwareness: ((Byte) -> Unit)? = null,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val framer = AacpStreamFramer()
     private val headEngine = HeadGestureEngine { gesture -> PodsRepository.onHeadGesture(gesture) }
@@ -65,8 +68,9 @@ class BluetoothAacpClient(private val context: Context) {
     }
 
     private var connectJob: Job? = null
-    private var aacpSocket: BluetoothSocket? = null
-    private var aacpOut: OutputStream? = null
+    private var attConnectJob: Job? = null
+    @Volatile private var aacpSocket: BluetoothSocket? = null
+    @Volatile private var aacpOut: OutputStream? = null
 
     companion object {
         val APPLE_AAP_UUID: UUID = UUID.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a")
@@ -100,6 +104,8 @@ class BluetoothAacpClient(private val context: Context) {
     fun stop() {
         connectJob?.cancel()
         connectJob = null
+        attConnectJob?.cancel()
+        attConnectJob = null
         bleScanner.stop()
         attEngine.detach()
         PodsRepository.onAttStateChanged(false)
@@ -163,14 +169,16 @@ class BluetoothAacpClient(private val context: Context) {
             val guessed = AirPodsModels.guessByName(device.name)
             PodsRepository.onConnected(device.name ?: guessed.shortName, device.address, guessed)
 
-            // Real Apple AAP initialization sequence
+            // Real Apple AAP initialization sequence (matches LibrePods AirPodsService)
             send(AacpPacketCodec.handshakePacket())
             send(AacpPacketCodec.setFeatureFlagsPacket())
             send(AacpPacketCodec.requestNotificationsPacket())
+            send(AacpPacketCodec.enableEqCapabilityPacket())
             send(AacpPacketCodec.requestProximityKeysPacket())
 
             // Attach companion ATT channel on PSM 0x001F (best-effort)
-            scope.launch { attachAttBestEffort(adapter, device) }
+            attConnectJob?.cancel()
+            attConnectJob = scope.launch { attachAttBestEffort(adapter, device) }
 
             readLoop(sock.inputStream)
             true
@@ -178,6 +186,8 @@ class BluetoothAacpClient(private val context: Context) {
             DiagnosticsLog.log("AACP", "Session dropped (${device.name}): ${t.message}")
             false
         } finally {
+            attConnectJob?.cancel()
+            attConnectJob = null
             attEngine.detach()
             PodsRepository.onAttStateChanged(false)
             closeAacp()
@@ -244,25 +254,7 @@ class BluetoothAacpClient(private val context: Context) {
 
             AacpOpcodes.CONTROL_COMMAND -> {
                 val cmd = AacpPacketCodec.decodeControlCommand(frame) ?: return
-                val first = cmd.value.firstOrNull() ?: return
-                when (cmd.identifier) {
-                    ControlCommandId.LISTENING_MODE -> {
-                        PodsRepository.setListeningMode(ListeningMode.fromCode(first), fromRemote = true)
-                    }
-                    ControlCommandId.AUTO_ANC_STRENGTH -> {
-                        PodsRepository.setAdaptiveStrength(first.toInt() and 0xFF, fromRemote = true)
-                    }
-                    ControlCommandId.CONVERSATION_DETECT_CONFIG -> {
-                        PodsRepository.setConversationalAwareness(first == 0x01.toByte(), fromRemote = true)
-                    }
-                    ControlCommandId.ADAPTIVE_VOLUME_CONFIG -> {
-                        PodsRepository.setPersonalizedVolume(first == 0x01.toByte(), fromRemote = true)
-                    }
-                    ControlCommandId.PPE_TOGGLE_CONFIG -> {
-                        PodsRepository.setLoudSoundReduction(first == 0x01.toByte(), fromRemote = true)
-                    }
-                    else -> Unit
-                }
+                PodsRepository.applyRemoteControlCommand(cmd.identifier, cmd.value)
             }
 
             AacpOpcodes.INFORMATION -> {
@@ -297,6 +289,32 @@ class BluetoothAacpClient(private val context: Context) {
                 HardwareCustomEq.fromPacket(frame)?.let {
                     PodsRepository.updateHardwareEq(it, fromRemote = true)
                 }
+            }
+
+            AacpOpcodes.CONVERSATION_AWARENESS -> {
+                val status = AacpPacketCodec.decodeConversationAwareness(frame) ?: return
+                DiagnosticsLog.log("CA", "Conversation awareness status=$status")
+                onConversationAwareness?.invoke(status)
+            }
+
+            AacpOpcodes.STEM_PRESS -> {
+                val parsed = AacpPacketCodec.decodeStemPress(frame) ?: return
+                DiagnosticsLog.log("Stem", "Stem press ${parsed.first} on ${parsed.second}")
+            }
+
+            AacpOpcodes.AUDIO_SOURCE -> {
+                val parsed = AacpPacketCodec.decodeAudioSource(frame) ?: return
+                DiagnosticsLog.log("AACP", "Audio source ${parsed.first} type=${parsed.second}")
+            }
+
+            AacpOpcodes.SMART_ROUTING_RESP -> {
+                val parsed = AacpPacketCodec.decodeSmartRoutingPeerType(frame) ?: return
+                DiagnosticsLog.log("AACP", "Smart routing peer ${parsed.first} type=${parsed.second}")
+            }
+
+            AacpOpcodes.HEADPHONE_ACCOMMODATION -> {
+                val parsed = AacpPacketCodec.decodeHeadphoneAccommodation(frame) ?: return
+                DiagnosticsLog.log("EQ", "Headphone accommodation phone=${parsed.phoneEnabled} media=${parsed.mediaEnabled}")
             }
 
             else -> DiagnosticsLog.log("AACP", "Unhandled opcode 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B)")

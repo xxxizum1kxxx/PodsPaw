@@ -33,14 +33,14 @@ object AttStructs {
         val rightNr = buf.float
 
         val ownVoice = if (buf.remaining() >= 4) buf.float else 0.5f
-        val amp = ((leftAmp + rightAmp) / 2f).coerceIn(0f, 1f)
-        val balance = (((rightAmp - leftAmp) / 2f) + 0.5f).coerceIn(0f, 1f)
+        val amp = ((leftAmp + rightAmp) / 2f).coerceIn(-1f, 1f)
+        val balance = (rightAmp - leftAmp).coerceIn(-1f, 1f)
 
         return TransparencyConfig(
             enabled = enabled,
             amplification = amp,
             balance = balance,
-            tone = ((leftTone + rightTone) / 2f).coerceIn(0f, 1f),
+            tone = ((leftTone + rightTone) / 2f).coerceIn(-1f, 1f),
             ambientNoiseReduction = ((leftNr + rightNr) / 2f).coerceIn(0f, 1f),
             conversationBoost = leftConv || rightConv,
             ownVoiceAmplification = ownVoice.coerceIn(0f, 1f),
@@ -52,22 +52,25 @@ object AttStructs {
     fun encodeTransparency(config: TransparencyConfig, includeOwnVoice: Boolean = true): ByteArray {
         val size = if (includeOwnVoice) 104 else 100
         val buf = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
-        val balOffset = (config.balance - 0.5f) * 2f // -1..+1
-        val leftAmp = (config.amplification - balOffset * 0.5f).coerceIn(0f, 1f)
-        val rightAmp = (config.amplification + balOffset * 0.5f).coerceIn(0f, 1f)
+        val amp = config.amplification.coerceIn(-1f, 1f)
+        val bal = config.balance.coerceIn(-1f, 1f)
+        val leftAmp = (amp - bal * 0.5f).coerceIn(-1f, 1f)
+        val rightAmp = (amp + bal * 0.5f).coerceIn(-1f, 1f)
+        val tone = config.tone.coerceIn(-1f, 1f)
+        val nr = config.ambientNoiseReduction.coerceIn(0f, 1f)
 
         buf.putFloat(if (config.enabled) 1f else 0f)
         for (i in 0..7) buf.putFloat(config.leftEq.getOrElse(i) { 0f })
         buf.putFloat(leftAmp)
-        buf.putFloat(config.tone.coerceIn(0f, 1f))
+        buf.putFloat(tone)
         buf.putFloat(if (config.conversationBoost) 1f else 0f)
-        buf.putFloat(config.ambientNoiseReduction.coerceIn(0f, 1f))
+        buf.putFloat(nr)
 
         for (i in 0..7) buf.putFloat(config.rightEq.getOrElse(i) { 0f })
         buf.putFloat(rightAmp)
-        buf.putFloat(config.tone.coerceIn(0f, 1f))
+        buf.putFloat(tone)
         buf.putFloat(if (config.conversationBoost) 1f else 0f)
-        buf.putFloat(config.ambientNoiseReduction.coerceIn(0f, 1f))
+        buf.putFloat(nr)
 
         if (includeOwnVoice) {
             buf.putFloat(config.ownVoiceAmplification.coerceIn(0f, 1f))
@@ -94,9 +97,9 @@ object AttStructs {
         val ownVoice = buf.float
         return HearingAidConfig(
             enabled = true,
-            amplification = ((leftAmp + rightAmp) / 2f).coerceIn(0f, 1f),
-            balance = (((rightAmp - leftAmp) / 2f) + 0.5f).coerceIn(0f, 1f),
-            tone = ((leftTone + rightTone) / 2f).coerceIn(0f, 1f),
+            amplification = ((leftAmp + rightAmp) / 2f).coerceIn(-1f, 1f),
+            balance = (rightAmp - leftAmp).coerceIn(-1f, 1f),
+            tone = ((leftTone + rightTone) / 2f).coerceIn(-1f, 1f),
             ambientNoiseReduction = ((leftNr + rightNr) / 2f).coerceIn(0f, 1f),
             conversationBoost = leftConv || rightConv,
             ownVoiceAmplification = ownVoice.coerceIn(0f, 1f),
@@ -118,21 +121,24 @@ object AttStructs {
         }
         val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
         buf.put(2, 0x64)
-        val balOffset = (config.balance - 0.5f) * 2f
-        val leftAmp = (config.amplification - balOffset * 0.5f).coerceIn(0f, 1f)
-        val rightAmp = (config.amplification + balOffset * 0.5f).coerceIn(0f, 1f)
+        val amp = config.amplification.coerceIn(-1f, 1f)
+        val bal = config.balance.coerceIn(-1f, 1f)
+        val leftAmp = (amp - bal * 0.5f).coerceIn(-1f, 1f)
+        val rightAmp = (amp + bal * 0.5f).coerceIn(-1f, 1f)
+        val tone = config.tone.coerceIn(-1f, 1f)
+        val nr = config.ambientNoiseReduction.coerceIn(0f, 1f)
 
         for (i in 0..7) buf.putFloat(4 + i * 4, config.leftAudiogram.getOrElse(i) { 0f })
         buf.putFloat(36, leftAmp)
-        buf.putFloat(40, config.tone.coerceIn(0f, 1f))
+        buf.putFloat(40, tone)
         buf.putFloat(44, if (config.conversationBoost) 1f else 0f)
-        buf.putFloat(48, config.ambientNoiseReduction.coerceIn(0f, 1f))
+        buf.putFloat(48, nr)
 
         for (i in 0..7) buf.putFloat(52 + i * 4, config.rightAudiogram.getOrElse(i) { 0f })
         buf.putFloat(84, rightAmp)
-        buf.putFloat(88, config.tone.coerceIn(0f, 1f))
+        buf.putFloat(88, tone)
         buf.putFloat(92, if (config.conversationBoost) 1f else 0f)
-        buf.putFloat(96, config.ambientNoiseReduction.coerceIn(0f, 1f))
+        buf.putFloat(96, nr)
 
         buf.putFloat(100, config.ownVoiceAmplification.coerceIn(0f, 1f))
         return raw

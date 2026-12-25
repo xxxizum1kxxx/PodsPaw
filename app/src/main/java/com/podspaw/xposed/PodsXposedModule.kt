@@ -49,7 +49,7 @@ class PodsXposedModule : XposedModule() {
         val vendorIdHook = runCatching {
             getRemotePreferences("podspaw_settings").getBoolean("vendor_id_hook", false)
         }.getOrDefault(false)
-        NativeBridge.trySetSdpHook(vendorIdHook)
-        log(Log.INFO, TAG, "Applied SDP VendorID hook=$vendorIdHook")
+        val applied = NativeBridge.trySetSdpHook(vendorIdHook, alreadyLoaded = true)
+        log(Log.INFO, TAG, "Applied SDP VendorID hook=$vendorIdHook (success=$applied)")
     }
 }

@@ -43,20 +43,53 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
         constexpr auto c7 = ENC("Landroid/bluetooth/BluetoothSocket;");
         constexpr auto c8 = ENC("Landroid/bluetooth/BluetoothDevice;");
 
-        JNIEnv* env;
-        getVm()->AttachCurrentThread(&env, nullptr);
+        JNIEnv* env = nullptr;
+        if (getVm()->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) {
+            return nullptr;
+        }
+
+        auto clearIfPending = [env]() {
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+        };
 
         jclass vmRuntime = env->FindClass(DEC(c1));
+        if (!vmRuntime) {
+            clearIfPending();
+            getVm()->DetachCurrentThread();
+            return nullptr;
+        }
         jmethodID getRuntime = env->GetStaticMethodID(vmRuntime, DEC(c2), DEC(c3));
         jmethodID setExemptions = env->GetMethodID(vmRuntime, DEC(c4), DEC(c5));
+        jclass stringClass = env->FindClass(DEC(c6));
+        if (!getRuntime || !setExemptions || !stringClass) {
+            clearIfPending();
+            getVm()->DetachCurrentThread();
+            return nullptr;
+        }
 
         jobject runtime = env->CallStaticObjectMethod(vmRuntime, getRuntime);
-        jobjectArray prefixes = env->NewObjectArray(
-                2, env->FindClass(DEC(c6)), nullptr);
-        env->SetObjectArrayElement(prefixes, 0, env->NewStringUTF(DEC(c7)));
-        env->SetObjectArrayElement(prefixes, 1, env->NewStringUTF(DEC(c8)));
+        if (!runtime || env->ExceptionCheck()) {
+            clearIfPending();
+            getVm()->DetachCurrentThread();
+            return nullptr;
+        }
 
-        env->CallVoidMethod(runtime, setExemptions, prefixes);
+        jobjectArray prefixes = env->NewObjectArray(2, stringClass, nullptr);
+        if (!prefixes) {
+            clearIfPending();
+            getVm()->DetachCurrentThread();
+            return nullptr;
+        }
+        jstring s1 = env->NewStringUTF(DEC(c7));
+        jstring s2 = env->NewStringUTF(DEC(c8));
+        if (s1 && s2) {
+            env->SetObjectArrayElement(prefixes, 0, s1);
+            env->SetObjectArrayElement(prefixes, 1, s2);
+            env->CallVoidMethod(runtime, setExemptions, prefixes);
+        }
+        clearIfPending();
         getVm()->DetachCurrentThread();
         return nullptr;
     };

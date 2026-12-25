@@ -14,6 +14,7 @@ import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.ConnectedPeerDevice
+import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
@@ -33,7 +34,7 @@ import kotlinx.coroutines.flow.update
  * through [onSendAacpPacket] / [onSendAttWrite] (verified by `PodsRepositoryWiringTest`).
  */
 object PodsRepository {
-    val autoEq = AutoEqController()
+    val autoEq = AutoEqController(onPersist = { onPersistEqState?.invoke() })
 
     private val _state = MutableStateFlow(PodsUiState())
     val state: StateFlow<PodsUiState> = _state.asStateFlow()
@@ -100,8 +101,13 @@ object PodsRepository {
 
     fun updateHearingAid(config: HearingAidConfig, rawTemplate: ByteArray? = null, fromRemote: Boolean = false) {
         if (rawTemplate != null) lastHearingAidRaw = rawTemplate
+        val prevEnabled = _state.value.hearingAidConfig.enabled
         _state.update { it.copy(hearingAidConfig = config) }
         if (!fromRemote) {
+            if (config.enabled != prevEnabled) {
+                emitAacp(AacpPacketCodec.encodeHearingAidToggle(config.enabled))
+                emitAacp(AacpPacketCodec.encodeHearingAssistConfig(config.enabled))
+            }
             onSendAttWrite?.invoke(AttHandle.HEARING_AID, AttStructs.encodeHearingAid(config, lastHearingAidRaw))
             emitAacp(AacpPacketCodec.encodeHeadphoneAccommodation(
                 eq = FloatArray(8) { idx ->
@@ -113,14 +119,28 @@ object PodsRepository {
         }
     }
 
+    fun setChimeVolume(level: Int) {
+        emitAacp(AacpPacketCodec.encodeChimeVolume(level.coerceIn(0, 100)))
+    }
+
     fun updateControls(transform: (ControlsConfig) -> ControlsConfig) {
         val before = _state.value.controls
         val after = transform(before)
         _state.update { it.copy(controls = after) }
 
         if (after.leftPressAndHold != before.leftPressAndHold || after.rightPressAndHold != before.rightPressAndHold) {
-            emitAacp(AacpPacketCodec.encodeClickHoldMode(StemPressActionWire.toCode(after.leftPressAndHold)))
-            emitAacp(AacpPacketCodec.encodeStemConfig(longCustomized = true))
+            emitAacp(
+                AacpPacketCodec.encodeClickHoldMode(
+                    rightMode = StemPressActionWire.toCode(after.rightPressAndHold),
+                    leftMode = StemPressActionWire.toCode(after.leftPressAndHold),
+                ),
+            )
+            emitAacp(
+                AacpPacketCodec.encodeStemConfig(
+                    singleCustomized = after.cameraControlEnabled,
+                    longCustomized = true,
+                ),
+            )
         }
         if (after.listeningCycleMask != before.listeningCycleMask) {
             emitAacp(AacpPacketCodec.encodeListeningModeConfigMask(after.listeningCycleMask))
@@ -138,7 +158,7 @@ object PodsRepository {
             emitAacp(AacpPacketCodec.encodeVolumeSwipe(after.volumeSwipe))
         }
         if (after.volumeSwipeSpeed != before.volumeSwipeSpeed) {
-            emitAacp(AacpPacketCodec.encodeVolumeSwipeInterval(after.volumeSwipeSpeed))
+            emitAacp(AacpPacketCodec.encodeVolumeSwipeInterval(after.volumeSwipeSpeed + 1))
         }
         if (after.crownRotationReversed != before.crownRotationReversed) {
             emitAacp(AacpPacketCodec.encodeCrownRotation(after.crownRotationReversed))
@@ -150,7 +170,7 @@ object PodsRepository {
             after.muteCallAction != before.muteCallAction ||
             after.endCallAction != before.endCallAction
         ) {
-            emitAacp(AacpPacketCodec.encodeCallManagement(after.answerCallAction, after.muteCallAction, after.endCallAction))
+            emitAacp(AacpPacketCodec.encodeCallManagement(flipped = after.muteCallAction == 1))
         }
         if (after.pauseOnSleep != before.pauseOnSleep) {
             emitAacp(AacpPacketCodec.encodeSleepDetection(after.pauseOnSleep))
@@ -158,12 +178,92 @@ object PodsRepository {
         if (after.allowOffListeningMode != before.allowOffListeningMode) {
             emitAacp(AacpPacketCodec.encodeAllowOffOption(after.allowOffListeningMode))
         }
+        if (after.headGesturesEnabled != before.headGesturesEnabled) {
+            AppSettings.set(AppSettings.headGesturesEnabled, after.headGesturesEnabled)
+            if (!after.headGesturesEnabled) {
+                _state.update { it.copy(controls = it.controls.copy(lastHeadGesture = null)) }
+            }
+            DiagnosticsLog.log("Head", "Head gestures → ${after.headGesturesEnabled}")
+        }
+        if (after.cameraControlEnabled != before.cameraControlEnabled) {
+            AppSettings.set(AppSettings.cameraControlEnabled, after.cameraControlEnabled)
+            emitAacp(
+                AacpPacketCodec.encodeStemConfig(
+                    singleCustomized = after.cameraControlEnabled,
+                    longCustomized = after.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
+                        after.rightPressAndHold != StemPressAction.NOISE_CONTROL,
+                ),
+            )
+            DiagnosticsLog.log("Pods", "Stem camera trigger → ${after.cameraControlEnabled}")
+        }
         if (after.headTrackingEnabled != before.headTrackingEnabled) {
             emitAacp(
                 if (after.headTrackingEnabled) AacpPacketCodec.startHeadTrackingPacket()
                 else AacpPacketCodec.stopHeadTrackingPacket(),
             )
         }
+    }
+
+    /** Applies remote device-originated `CONTROL_COMMAND` state updates without re-emitting packets. */
+    fun applyRemoteControlCommand(id: ControlCommandId, value: ByteArray) {
+        val first = value.firstOrNull() ?: return
+        val uFirst = first.toInt() and 0xFF
+        val enabled = first == 0x01.toByte()
+        when (id) {
+            ControlCommandId.LISTENING_MODE ->
+                setListeningMode(ListeningMode.fromCode(first), fromRemote = true)
+            ControlCommandId.AUTO_ANC_STRENGTH ->
+                setAdaptiveStrength(AacpPacketCodec.decodeAdaptiveStrength(first), fromRemote = true)
+            ControlCommandId.CONVERSATION_DETECT_CONFIG ->
+                setConversationalAwareness(enabled, fromRemote = true)
+            ControlCommandId.ADAPTIVE_VOLUME_CONFIG ->
+                setPersonalizedVolume(enabled, fromRemote = true)
+            ControlCommandId.PPE_TOGGLE_CONFIG ->
+                setLoudSoundReduction(enabled, fromRemote = true)
+            ControlCommandId.ALLOW_OFF_OPTION ->
+                _state.update { it.copy(controls = it.controls.copy(allowOffListeningMode = enabled)) }
+            ControlCommandId.ONE_BUD_ANC_MODE ->
+                _state.update { it.copy(controls = it.controls.copy(ancWithOneBud = enabled)) }
+            ControlCommandId.VOLUME_SWIPE_MODE ->
+                _state.update { it.copy(controls = it.controls.copy(volumeSwipe = enabled)) }
+            ControlCommandId.VOLUME_SWIPE_INTERVAL ->
+                _state.update { it.copy(controls = it.controls.copy(volumeSwipeSpeed = (uFirst - 1).coerceIn(0, 2))) }
+            ControlCommandId.DOUBLE_CLICK_INTERVAL ->
+                _state.update { it.copy(controls = it.controls.copy(pressSpeed = uFirst.coerceIn(0, 2))) }
+            ControlCommandId.CLICK_HOLD_INTERVAL ->
+                _state.update { it.copy(controls = it.controls.copy(holdDuration = uFirst.coerceIn(0, 2))) }
+            ControlCommandId.MIC_MODE ->
+                _state.update { it.copy(controls = it.controls.copy(micMode = uFirst.coerceIn(0, 2))) }
+            ControlCommandId.LISTENING_MODE_CONFIGS ->
+                _state.update { it.copy(controls = it.controls.copy(listeningCycleMask = uFirst and 0x0F)) }
+            ControlCommandId.SLEEP_DETECTION_CONFIG ->
+                _state.update { it.copy(controls = it.controls.copy(pauseOnSleep = enabled)) }
+            ControlCommandId.CROWN_ROTATION_DIRECTION ->
+                _state.update { it.copy(controls = it.controls.copy(crownRotationReversed = first == 0x01.toByte())) }
+            ControlCommandId.HEARING_AID -> {
+                val haEnabled = value.getOrNull(1) == 0x01.toByte()
+                _state.update { it.copy(hearingAidConfig = it.hearingAidConfig.copy(enabled = haEnabled)) }
+            }
+            ControlCommandId.HEARING_ASSIST_CONFIG ->
+                _state.update { it.copy(hearingAidConfig = it.hearingAidConfig.copy(enabled = enabled)) }
+            else -> Unit
+        }
+    }
+
+    /** Hydrates local persisted control preferences on startup without emitting AACP packets. */
+    fun hydrateLocalControls(headGestures: Boolean, cameraControl: Boolean) {
+        _state.update {
+            it.copy(
+                controls = it.controls.copy(
+                    headGesturesEnabled = headGestures,
+                    cameraControlEnabled = cameraControl,
+                ),
+            )
+        }
+    }
+
+    fun notifySettingsChanged() {
+        notifyObserver()
     }
 
     fun renameDevice(newName: String) {
@@ -271,6 +371,7 @@ object PodsRepository {
     }
 
     fun onHeadGesture(gesture: HeadGesture) {
+        if (!_state.value.controls.headGesturesEnabled) return
         _state.update { it.copy(controls = it.controls.copy(lastHeadGesture = gesture)) }
         DiagnosticsLog.log("Head", "Gesture detected: $gesture")
     }

@@ -25,6 +25,7 @@
 #include <sys/stat.h>
 #include <elf.h>
 #include <atomic>
+#include <cinttypes>
 #include <jni.h>
 
 #include "l2c_fcr_hook.h"
@@ -56,30 +57,26 @@ uint8_t fake_l2c_fcr_chk_chan_modes(void *p_ccb) {
 }
 
 tBTA_STATUS fake_BTA_DmSetLocalDiRecord(tSDP_DI_RECORD *p_device_info, uint32_t *p_handle) {
+    const bool spoofVendor = enableSdpHook.load(std::memory_order_relaxed);
+    LOGI("fake_BTA_DmSetLocalDiRecord called (spoof=%d)", spoofVendor ? 1 : 0);
 
-    LOGI("fake_BTA_DmSetLocalDiRecord called");
-
-    if (original_BTA_DmSetLocalDiRecord &&
-        enableSdpHook.load(std::memory_order_relaxed))
-        original_BTA_DmSetLocalDiRecord(p_device_info, p_handle);
-
-    LOGI("fake_BTA_DmSetLocalDiRecord: modifying vendor to 0x004C, vendor_id_source to 0x0001");
-
-    if (p_device_info) {
+    if (p_device_info && spoofVendor) {
+        LOGI("fake_BTA_DmSetLocalDiRecord: modifying vendor to 0x004C, vendor_id_source to 0x0001");
         p_device_info->vendor = 0x004C;
         p_device_info->vendor_id_source = 0x0001;
     }
 
-    LOGI("fake_BTA_DmSetLocalDiRecord: returning status %d",
-         original_BTA_DmSetLocalDiRecord ? original_BTA_DmSetLocalDiRecord(p_device_info, p_handle)
-                                         : BTA_FAILURE);
-    return original_BTA_DmSetLocalDiRecord ? original_BTA_DmSetLocalDiRecord(p_device_info,
-                                                                             p_handle)
-                                           : BTA_FAILURE;
+    tBTA_STATUS status = original_BTA_DmSetLocalDiRecord
+            ? original_BTA_DmSetLocalDiRecord(p_device_info, p_handle)
+            : BTA_FAILURE;
+    LOGI("fake_BTA_DmSetLocalDiRecord: returning status %d", status);
+    return status;
 }
 
 static bool decompressXZ(const uint8_t *input, size_t input_size, std::vector<uint8_t> &output) {
-
+    if (!input || input_size == 0) {
+        return false;
+    }
     LOGI("decompressXZ called with input_size: %zu", input_size);
 
     xz_crc32_init();
@@ -99,7 +96,10 @@ static bool decompressXZ(const uint8_t *input, size_t input_size, std::vector<ui
     buf.in_pos = 0;
     buf.in_size = input_size;
 
-    output.resize(input_size * 8);
+    constexpr size_t kMaxInitialAlloc = 64U << 20;
+    size_t initial_size = input_size > (kMaxInitialAlloc / 4) ? kMaxInitialAlloc : input_size * 4;
+    if (initial_size < 4096) initial_size = 4096;
+    output.resize(initial_size);
 
     buf.out = output.data();
     buf.out_pos = 0;
@@ -155,7 +155,10 @@ static bool getLibraryPath(const char *name, std::string &out) {
             char *path = strchr(line, '/');
             if (path) {
                 out = path;
-                out.erase(out.find('\n'));
+                auto nl = out.find('\n');
+                if (nl != std::string::npos) {
+                    out.erase(nl);
+                }
                 LOGI("getLibraryPath: path found: %s", out.c_str());
                 fclose(fp);
                 return true;
@@ -184,123 +187,82 @@ static uintptr_t getModuleBase(const char *name) {
     while (fgets(line, sizeof(line), fp)) {
         if (strstr(line, name)) {
             base = strtoull(line, nullptr, 16);
-            LOGI("getModuleBase: found base at 0x%lx", base);
+            LOGI("getModuleBase: found base at 0x%" PRIxPTR, base);
             break;
         }
     }
 
     fclose(fp);
-    LOGI("getModuleBase: failed to find base for %s", name);
+    if (!base) {
+        LOGI("getModuleBase: failed to find base for %s", name);
+    }
     return base;
+}
+
+static bool isValidElf64(const std::vector<uint8_t> &elf) {
+    if (elf.size() < sizeof(Elf64_Ehdr)) return false;
+    auto *eh = reinterpret_cast<const Elf64_Ehdr *>(elf.data());
+    if (memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0) return false;
+    if (eh->e_ident[EI_CLASS] != ELFCLASS64) return false;
+    if (eh->e_shnum == 0 || eh->e_shstrndx >= eh->e_shnum) return false;
+    size_t sh_table_size = static_cast<size_t>(eh->e_shnum) * sizeof(Elf64_Shdr);
+    if (eh->e_shoff > elf.size() || sh_table_size > elf.size() - eh->e_shoff) return false;
+    return true;
+}
+
+static uint64_t findSymbolInSections(const std::vector<uint8_t> &elf,
+                                     const char *sym_sec_name,
+                                     const char *str_sec_name,
+                                     const char *symbol_substring) {
+    if (!isValidElf64(elf)) return 0;
+
+    auto *eh = reinterpret_cast<const Elf64_Ehdr *>(elf.data());
+    auto *shdr = reinterpret_cast<const Elf64_Shdr *>(elf.data() + eh->e_shoff);
+    const Elf64_Shdr &shstr_sec = shdr[eh->e_shstrndx];
+    if (shstr_sec.sh_offset > elf.size() || shstr_sec.sh_size > elf.size() - shstr_sec.sh_offset) {
+        return 0;
+    }
+    const char *shstr = reinterpret_cast<const char *>(elf.data() + shstr_sec.sh_offset);
+
+    const Elf64_Shdr *symsec = nullptr;
+    const Elf64_Shdr *strsec = nullptr;
+
+    for (uint16_t i = 0; i < eh->e_shnum; ++i) {
+        if (shdr[i].sh_name >= shstr_sec.sh_size) continue;
+        const char *secname = shstr + shdr[i].sh_name;
+        if (!strcmp(secname, sym_sec_name)) symsec = &shdr[i];
+        if (!strcmp(secname, str_sec_name)) strsec = &shdr[i];
+    }
+
+    if (!symsec || !strsec) return 0;
+    if (symsec->sh_offset > elf.size() || symsec->sh_size > elf.size() - symsec->sh_offset) return 0;
+    if (strsec->sh_offset > elf.size() || strsec->sh_size > elf.size() - strsec->sh_offset) return 0;
+
+    auto *symbols = reinterpret_cast<const Elf64_Sym *>(elf.data() + symsec->sh_offset);
+    const char *strings = reinterpret_cast<const char *>(elf.data() + strsec->sh_offset);
+    size_t count = symsec->sh_size / sizeof(Elf64_Sym);
+
+    for (size_t i = 0; i < count; ++i) {
+        if (symbols[i].st_name >= strsec->sh_size) continue;
+        const char *name = strings + symbols[i].st_name;
+        if (strstr(name, symbol_substring) && ELF64_ST_TYPE(symbols[i].st_info) == STT_FUNC) {
+            LOGI("matched %s @ 0x%lx in %s", name,
+                 (unsigned long) symbols[i].st_value, sym_sec_name);
+            return symbols[i].st_value;
+        }
+    }
+    return 0;
 }
 
 static uint64_t
 findSymbolOffsetDynsym(const std::vector<uint8_t> &elf, const char *symbol_substring) {
-
     LOGI("findSymbolOffsetDynsym called with %s", symbol_substring);
-
-    auto *eh = reinterpret_cast<const Elf64_Ehdr *>(elf.data());
-    auto *shdr = reinterpret_cast<const Elf64_Shdr *>(
-            elf.data() + eh->e_shoff);
-
-    const char *shstr = reinterpret_cast<const char *>(
-            elf.data() + shdr[eh->e_shstrndx].sh_offset);
-
-    const Elf64_Shdr *dynsym = nullptr;
-    const Elf64_Shdr *dynstr = nullptr;
-
-    for (int i = 0; i < eh->e_shnum; ++i) {
-        const char *secname = shstr + shdr[i].sh_name;
-
-        if (!strcmp(secname, ".dynsym"))
-            dynsym = &shdr[i];
-        if (!strcmp(secname, ".dynstr"))
-            dynstr = &shdr[i];
-    }
-
-    if (!dynsym || !dynstr) {
-        LOGE("findSymbolOffsetDynsym: dynsym or dynstr not found");
-        return 0;
-    }
-
-    auto *symbols = reinterpret_cast<const Elf64_Sym *>(
-            elf.data() + dynsym->sh_offset);
-
-    const char *strings = reinterpret_cast<const char *>(
-            elf.data() + dynstr->sh_offset);
-
-    size_t count = dynsym->sh_size / sizeof(Elf64_Sym);
-
-    LOGI("findSymbolOffsetDynsym: scanning %zu symbols", count);
-
-    for (size_t i = 0; i < count; ++i) {
-        const char *name = strings + symbols[i].st_name;
-
-        if (strstr(name, symbol_substring) && ELF64_ST_TYPE(symbols[i].st_info) == STT_FUNC) {
-
-            LOGI("findSymbolOffsetDynsym: matched %s @ 0x%lx", name,
-                 (unsigned long) symbols[i].st_value);
-
-            return symbols[i].st_value;
-        }
-    }
-
-    LOGI("findSymbolOffsetDynsym: no match for %s", symbol_substring);
-    return 0;
+    return findSymbolInSections(elf, ".dynsym", ".dynstr", symbol_substring);
 }
 
 static uint64_t findSymbolOffset(const std::vector<uint8_t> &elf, const char *symbol_substring) {
-
     LOGI("findSymbolOffset called with symbol_substring: %s", symbol_substring);
-
-    auto *eh = reinterpret_cast<const Elf64_Ehdr *>(elf.data());
-    auto *shdr = reinterpret_cast<const Elf64_Shdr *>(
-            elf.data() + eh->e_shoff);
-
-    const char *shstr = reinterpret_cast<const char *>(
-            elf.data() + shdr[eh->e_shstrndx].sh_offset);
-
-    const Elf64_Shdr *symtab = nullptr;
-    const Elf64_Shdr *strtab = nullptr;
-
-    LOGI("findSymbolOffset: parsing ELF sections");
-    for (int i = 0; i < eh->e_shnum; ++i) {
-        const char *secname = shstr + shdr[i].sh_name;
-        if (!strcmp(secname, ".symtab"))
-            symtab = &shdr[i];
-        if (!strcmp(secname, ".strtab"))
-            strtab = &shdr[i];
-    }
-
-    if (!symtab || !strtab) {
-        LOGE("findSymbolOffset: symtab or strtab not found");
-        return 0;
-    }
-    LOGI("findSymbolOffset: found symtab and strtab");
-
-    auto *symbols = reinterpret_cast<const Elf64_Sym *>(
-            elf.data() + symtab->sh_offset);
-
-    const char *strings = reinterpret_cast<const char *>(
-            elf.data() + strtab->sh_offset);
-
-    size_t count = symtab->sh_size / sizeof(Elf64_Sym);
-
-    LOGI("findSymbolOffset: scanning %zu symbols", count);
-    for (size_t i = 0; i < count; ++i) {
-        const char *name = strings + symbols[i].st_name;
-
-        if (strstr(name, symbol_substring) && ELF64_ST_TYPE(symbols[i].st_info) == STT_FUNC) {
-
-            LOGI("findSymbolOffset: matched symbol %s at 0x%lx", name,
-                 (unsigned long) symbols[i].st_value);
-
-            return symbols[i].st_value;
-        }
-    }
-
-    LOGI("findSymbolOffset: no match found for %s", symbol_substring);
-    return 0;
+    return findSymbolInSections(elf, ".symtab", ".strtab", symbol_substring);
 }
 
 static bool hookLibrary(const char *libname) {
@@ -325,29 +287,51 @@ static bool hookLibrary(const char *libname) {
     }
 
     struct stat st{};
-    if (fstat(fd, &st) != 0) {
-        LOGE("hookLibrary: fstat failed");
+    if (fstat(fd, &st) != 0 || st.st_size < static_cast<off_t>(sizeof(Elf64_Ehdr))) {
+        LOGE("hookLibrary: fstat failed or file too small");
         close(fd);
         return false;
     }
     LOGI("hookLibrary: opened file, size: %lld", (long long) st.st_size);
 
-    std::vector<uint8_t> file(st.st_size);
-    read(fd, file.data(), st.st_size);
+    std::vector<uint8_t> file(static_cast<size_t>(st.st_size));
+    size_t totalRead = 0;
+    while (totalRead < file.size()) {
+        ssize_t n = read(fd, file.data() + totalRead, file.size() - totalRead);
+        if (n <= 0) {
+            if (n < 0 && errno == EINTR) continue;
+            LOGE("hookLibrary: short read (%zu/%zu)", totalRead, file.size());
+            close(fd);
+            return false;
+        }
+        totalRead += static_cast<size_t>(n);
+    }
     close(fd);
 
-    auto *eh = reinterpret_cast<Elf64_Ehdr *>(file.data());
-    auto *shdr = reinterpret_cast<Elf64_Shdr *>(
-            file.data() + eh->e_shoff);
+    if (!isValidElf64(file)) {
+        LOGE("hookLibrary: invalid ELF64 image for %s", libname);
+        return false;
+    }
 
-    const char *shstr = reinterpret_cast<const char *>(
-            file.data() + shdr[eh->e_shstrndx].sh_offset);
+    auto *eh = reinterpret_cast<Elf64_Ehdr *>(file.data());
+    auto *shdr = reinterpret_cast<Elf64_Shdr *>(file.data() + eh->e_shoff);
+    const Elf64_Shdr &shstr_sec = shdr[eh->e_shstrndx];
+    if (shstr_sec.sh_offset > file.size() || shstr_sec.sh_size > file.size() - shstr_sec.sh_offset) {
+        LOGE("hookLibrary: invalid shstrtab bounds");
+        return false;
+    }
+    const char *shstr = reinterpret_cast<const char *>(file.data() + shstr_sec.sh_offset);
 
     uint64_t chk_offset = 0;
     uint64_t sdp_offset = 0;
 
-    for (int i = 0; i < eh->e_shnum; ++i) {
+    for (uint16_t i = 0; i < eh->e_shnum; ++i) {
+        if (shdr[i].sh_name >= shstr_sec.sh_size) continue;
         if (!strcmp(shstr + shdr[i].sh_name, ".gnu_debugdata")) {
+            if (shdr[i].sh_offset > file.size() || shdr[i].sh_size > file.size() - shdr[i].sh_offset) {
+                LOGE("hookLibrary: invalid .gnu_debugdata bounds");
+                break;
+            }
             LOGI("hookLibrary: found .gnu_debugdata section");
 
             std::vector<uint8_t> compressed(file.begin() + shdr[i].sh_offset,
@@ -402,6 +386,7 @@ static bool hookLibrary(const char *libname) {
 }
 
 static void on_library_loaded(const char *name, void *) {
+    if (!name) return;
     LOGI("on_library_loaded called with name: %s", name);
 
     if (strstr(name, "libbluetooth_jni.so")) {

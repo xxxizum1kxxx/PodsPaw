@@ -70,20 +70,27 @@ object AppleProximityDecoder {
         val rightInEar = if (xorFactor) (status and 0x02) != 0 else (status and 0x08) != 0
         val flipped = !primaryLeft
 
-        val decrypted = encKey?.let { BluetoothCryptography.decryptProximityTail(data, it) }
+        val decrypted = if (data.size > 20) {
+            encKey?.let { BluetoothCryptography.decryptProximityTail(data, it) }
+        } else {
+            null
+        }
         if (decrypted != null && decrypted.size == 16) {
             val lByte = decrypted[if (flipped) 2 else 1].toInt() and 0xFF
             val rByte = decrypted[if (flipped) 1 else 2].toInt() and 0xFF
             val cByte = decrypted[3].toInt() and 0xFF
+            val caseCharging = (cByte and 0x80) != 0
+            val rawCaseLevel = cByte and 0x7F
+            val validCase = rawCaseLevel in 0..100 && cByte != 0xFF && !(caseCharging && rawCaseLevel == 127)
             return BleProximityStatus(
                 address = address,
                 modelName = modelName,
                 leftBattery = (lByte and 0x7F).takeIf { it in 0..100 },
                 rightBattery = (rByte and 0x7F).takeIf { it in 0..100 },
-                caseBattery = (cByte and 0x7F).takeIf { it in 0..100 && cByte != 0xFF },
+                caseBattery = rawCaseLevel.takeIf { validCase },
                 leftCharging = (lByte and 0x80) != 0,
                 rightCharging = (rByte and 0x80) != 0,
-                caseCharging = (cByte and 0x80) != 0,
+                caseCharging = caseCharging,
                 leftInEar = leftInEar,
                 rightInEar = rightInEar,
                 lidOpen = lidOpen,
@@ -134,8 +141,9 @@ class BleProximityScanner(
     private var scanner: BluetoothLeScanner? = null
     private var callback: ScanCallback? = null
     private val trustedAddresses = mutableSetOf<String>()
-    private var irk: ByteArray? = null
-    private var encKey: ByteArray? = null
+    private val lastValidCaseBattery = mutableMapOf<String, Int>()
+    @Volatile private var irk: ByteArray? = null
+    @Volatile private var encKey: ByteArray? = null
 
     fun setProximityKeys(irkBytes: ByteArray?, encKeyBytes: ByteArray?) {
         irk = irkBytes
@@ -177,15 +185,13 @@ class BleProximityScanner(
 
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val data = result.scanRecord?.getManufacturerSpecificData(AppleProximityDecoder.APPLE_MANUFACTURER_ID)
-                    ?: return
-                val addr = result.device.address ?: return
-                val storedIrk = irk
-                if (storedIrk != null && addr !in trustedAddresses) {
-                    if (!BluetoothCryptography.verifyRpa(addr, storedIrk)) return
-                    trustedAddresses += addr
+                handleScanResult(result)
+            }
+
+            override fun onBatchScanResults(results: MutableList<ScanResult>) {
+                for (result in results) {
+                    handleScanResult(result)
                 }
-                AppleProximityDecoder.decode(addr, data, encKey)?.let(onStatus)
             }
 
             override fun onScanFailed(errorCode: Int) {
@@ -207,5 +213,25 @@ class BleProximityScanner(
         val cb = callback ?: return
         runCatching { scanner?.stopScan(cb) }
         callback = null
+    }
+
+    private fun handleScanResult(result: ScanResult) {
+        val data = result.scanRecord?.getManufacturerSpecificData(AppleProximityDecoder.APPLE_MANUFACTURER_ID)
+            ?: return
+        val addr = result.device.address ?: return
+        val storedIrk = irk
+        if (storedIrk != null && addr !in trustedAddresses) {
+            if (!BluetoothCryptography.verifyRpa(addr, storedIrk)) return
+            trustedAddresses += addr
+        }
+        val decoded = AppleProximityDecoder.decode(addr, data, encKey) ?: return
+        val merged = if (decoded.caseBattery != null) {
+            lastValidCaseBattery[addr] = decoded.caseBattery
+            decoded
+        } else {
+            val cachedCase = lastValidCaseBattery[addr]
+            if (cachedCase != null) decoded.copy(caseBattery = cachedCase) else decoded
+        }
+        onStatus(merged)
     }
 }

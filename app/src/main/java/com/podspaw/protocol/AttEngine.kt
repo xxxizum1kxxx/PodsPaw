@@ -29,8 +29,8 @@ class AttEngine(
     private val cache = ConcurrentHashMap<AttHandle, ByteArray>()
     private var readerJob: Job? = null
     private var debounceJobs = ConcurrentHashMap<AttHandle, Job>()
-    private var socket: BluetoothSocket? = null
-    private var output: OutputStream? = null
+    @Volatile private var socket: BluetoothSocket? = null
+    @Volatile private var output: OutputStream? = null
 
     val isConnected: Boolean get() = socket?.isConnected == true
 
@@ -112,7 +112,7 @@ class AttEngine(
     private suspend fun readLoop(attSocket: BluetoothSocket) {
         val input = runCatching { attSocket.inputStream }.getOrNull() ?: return
         val buf = ByteArray(512)
-        while (scope.isActive && attSocket.isConnected) {
+        while (scope.isActive && socket === attSocket && attSocket.isConnected) {
             val len = try {
                 input.read(buf)
             } catch (t: Throwable) {
@@ -122,9 +122,14 @@ class AttEngine(
             if (len <= 0) break
             val pdu = buf.copyOf(len)
             val opcode = pdu[0]
+            if (opcode == ATT_ERROR_RSP) {
+                // Fail any waiting read/write immediately instead of blocking until timeout
+                pending.values.forEach { it.completeExceptionally(IllegalStateException("ATT error rsp")) }
+                continue
+            }
             pending[opcode]?.complete(pdu)
-            if (opcode == 0x1B.toByte() && pdu.size >= 3) {
-                val handleCode = pdu[1].toInt() and 0xFF
+            if (opcode == ATT_HANDLE_VALUE_NTF && pdu.size >= 3) {
+                val handleCode = (pdu[1].toInt() and 0xFF) or ((pdu[2].toInt() and 0xFF) shl 8)
                 val handle = AttHandle.entries.find { it.code == handleCode }
                 if (handle != null) {
                     val value = if (pdu.size > 3) pdu.copyOfRange(3, pdu.size) else ByteArray(0)
@@ -133,5 +138,10 @@ class AttEngine(
                 }
             }
         }
+    }
+
+    companion object {
+        private const val ATT_ERROR_RSP: Byte = 0x01
+        private const val ATT_HANDLE_VALUE_NTF: Byte = 0x1B
     }
 }

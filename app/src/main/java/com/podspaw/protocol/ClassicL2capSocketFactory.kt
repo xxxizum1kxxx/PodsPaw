@@ -31,7 +31,13 @@ object ClassicL2capSocketFactory {
 
     val hiddenApiExempted: Boolean
         get() = runCatching {
-            BluetoothSocket::class.java.declaredConstructors.isNotEmpty()
+            val ctors = BluetoothSocket::class.java.declaredConstructors
+            ctors.any { ctor ->
+                val params = ctor.parameterTypes
+                params.size >= 6 &&
+                    params.any { it == ParcelUuid::class.java } &&
+                    params.any { it == BluetoothDevice::class.java }
+            }
         }.getOrDefault(false)
 
     fun createBrEdrL2capSocket(

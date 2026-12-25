@@ -35,7 +35,7 @@ data class ControlsConfig(
     val volumeSwipe: Boolean = true,
     val volumeSwipeSpeed: Int = 0,
     val crownRotationReversed: Boolean = false,
-    val micMode: Int = 0, // 0 auto, 1 always left, 2 always right
+    val micMode: Int = 0, // 0 auto, 1 always right, 2 always left
     val answerCallAction: Int = 0, // 0 press once, 1 press twice
     val muteCallAction: Int = 0,
     val endCallAction: Int = 1,

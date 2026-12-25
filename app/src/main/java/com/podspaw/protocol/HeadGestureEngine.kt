@@ -35,6 +35,7 @@ class HeadGestureEngine(
     private var windowStartMs = 0L
     private var lastGestureMs = 0L
 
+    @Synchronized
     fun processPacket(packet: ByteArray, nowMs: Long = System.currentTimeMillis()): HeadOrientationSample? {
         if (packet.size < 55 || packet[4] != AacpOpcodes.HEAD_TRACKING) return null
 
@@ -99,12 +100,14 @@ class HeadGestureEngine(
         }
     }
 
+    @Synchronized
     fun reset() {
         calibrationSamples.clear()
         calibrated = false
         verticalReversals = 0
         horizontalReversals = 0
         windowStartMs = 0L
+        lastGestureMs = 0L
         lastVertical = 0f
         lastHorizontal = 0f
     }

@@ -90,22 +90,29 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
         return when (data[4]) {
             AacpOpcodes.BATTERY_INFO -> {
                 if (data.size < 7) return null
-                val count = (data[6].toInt() and 0xFF).coerceIn(1, 3)
+                val count = (data[6].toInt() and 0xFF).coerceIn(0, 3)
                 7 + count * 5
             }
             AacpOpcodes.EAR_DETECTION -> 8
+            AacpOpcodes.AUDIO_SOURCE -> 13
             AacpOpcodes.STEM_PRESS -> 8
             AacpOpcodes.CONTROL_COMMAND -> 11
             AacpOpcodes.CONVERSATION_AWARENESS -> 10
             AacpOpcodes.CUSTOM_EQ -> 13
             AacpOpcodes.HEADPHONE_ACCOMMODATION -> 140
+            AacpOpcodes.CONNECTED_DEVICES -> {
+                if (data.size < 9) return null
+                val count = (data[8].toInt() and 0xFF).coerceAtMost(8)
+                9 + count * 8
+            }
             AacpOpcodes.PROXIMITY_KEYS_RSP -> {
                 if (data.size < 7) return null
                 val keyCount = data[6].toInt() and 0xFF
                 var off = 7
                 repeat(keyCount) {
                     if (off + 3 >= data.size) return null
-                    val len = data[off + 2].toInt() and 0xFF
+                    val len = (data[off + 2].toInt() and 0xFF) or
+                        ((data[off + 3].toInt() and 0xFF) shl 8)
                     off += 4 + len
                 }
                 off

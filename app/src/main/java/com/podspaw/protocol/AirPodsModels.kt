@@ -90,6 +90,43 @@ object AirPodsModels {
         ),
     )
 
+    val AirPods5 = AirPodsModelSpec(
+        id = "airpods_5",
+        modelNumbers = listOf("A3531", "A3532", "A3533"),
+        name = "AirPods 5",
+        shortName = "AirPods 5",
+        formFactor = AirPodsFormFactor.STANDARD,
+        eqModelKey = "airpods_4_anc",
+        capabilities = setOf(
+            Capability.LISTENING_MODE,
+            Capability.CONVERSATION_AWARENESS,
+            Capability.HEAD_GESTURES,
+            Capability.ADAPTIVE_AUDIO,
+            Capability.SLEEP_DETECTION,
+            Capability.ADAPTIVE_VOLUME,
+            Capability.STEM_CONFIG,
+        ),
+    )
+
+    val AirPods5WCC = AirPodsModelSpec(
+        id = "airpods_5_wcc",
+        modelNumbers = listOf("A3439", "A3440", "A3441"),
+        name = "AirPods 5 (Wireless Charging Case)",
+        shortName = "AirPods 5 WCC",
+        formFactor = AirPodsFormFactor.STANDARD,
+        eqModelKey = "airpods_4_anc",
+        capabilities = setOf(
+            Capability.LISTENING_MODE,
+            Capability.CONVERSATION_AWARENESS,
+            Capability.HEAD_GESTURES,
+            Capability.ADAPTIVE_AUDIO,
+            Capability.SLEEP_DETECTION,
+            Capability.ADAPTIVE_VOLUME,
+            Capability.STEM_CONFIG,
+            Capability.SWIPE_FOR_VOLUME,
+        ),
+    )
+
     val AirPodsPro1 = AirPodsModelSpec(
         id = "airpods_pro_1",
         modelNumbers = listOf("A2084", "A2083"),
@@ -180,7 +217,7 @@ object AirPodsModels {
     )
 
     val all: List<AirPodsModelSpec> = listOf(
-        AirPods1, AirPods2, AirPods3, AirPods4, AirPods4ANC,
+        AirPods1, AirPods2, AirPods3, AirPods4, AirPods4ANC, AirPods5, AirPods5WCC,
         AirPodsPro1, AirPodsPro2Lightning, AirPodsPro2USBC, AirPodsPro3, AirPodsMax,
     )
 
