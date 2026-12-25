@@ -129,18 +129,32 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            val isEqOn = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = eqState.activeProfile.targetCurve.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
+                                Column {
+                                    Text(
+                                        text = eqState.activeProfile.targetCurve.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    if (eqState.inCallBypass) {
+                                        Text(
+                                            text = eqState.backendStatus,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                                 Switch(
-                                    checked = eqState.enabled && !eqState.bypassed,
-                                    onCheckedChange = { PodsRepository.autoEq.toggleBypass() },
+                                    checked = isEqOn,
+                                    enabled = !eqState.inCallBypass,
+                                    onCheckedChange = { enabled ->
+                                        PodsRepository.autoEq.setQuickEnabled(enabled)
+                                        PodsRepository.notifySettingsChanged()
+                                    },
                                 )
                             }
                         }

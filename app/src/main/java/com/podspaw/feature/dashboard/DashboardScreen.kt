@@ -90,13 +90,9 @@ fun DashboardScreen(
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
 
-    val toggleEq: () -> Unit = {
-        if (!eqState.enabled) {
-            PodsRepository.autoEq.setEnabled(true)
-            PodsRepository.autoEq.setBypassed(false)
-        } else {
-            PodsRepository.autoEq.toggleBypass()
-        }
+    val setQuickEqEnabled: (Boolean) -> Unit = { enabled ->
+        PodsRepository.autoEq.setQuickEnabled(enabled)
+        PodsRepository.notifySettingsChanged()
     }
 
     if (wc == WidthClass.Expanded || shortWindow) {
@@ -136,7 +132,7 @@ fun DashboardScreen(
                     QuickAutoEqCard(
                         eqState = eqState,
                         onOpenEq = onOpenEq,
-                        onToggleBypass = toggleEq,
+                        onSetQuickEnabled = setQuickEqEnabled,
                     )
                 }
                 item { SmartAudioSection(state = state) }
@@ -174,7 +170,7 @@ fun DashboardScreen(
                 QuickAutoEqCard(
                     eqState = eqState,
                     onOpenEq = onOpenEq,
-                    onToggleBypass = toggleEq,
+                    onSetQuickEnabled = setQuickEqEnabled,
                 )
             }
             item { SmartAudioSection(state = state) }
@@ -252,7 +248,7 @@ private fun HeroStageCard(
             Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
             AirPodsHeroArtwork(
                 formFactor = state.model.formFactor,
-                auraMode = if (state.isConnected) auraMode else ListeningAuraMode.OFF,
+                auraMode = if (state.isConnected && auraTintEnabled) auraMode else ListeningAuraMode.OFF,
                 leftInEar = state.earDetection.leftInEar || !state.isConnected,
                 rightInEar = state.earDetection.rightInEar || !state.isConnected,
                 chargingCaseOpen = state.bleLidOpen || state.caseBattery.isCharging,
@@ -560,7 +556,7 @@ private fun InlineBatteryMeter(
 private fun QuickAutoEqCard(
     eqState: AutoEqUiState,
     onOpenEq: () -> Unit,
-    onToggleBypass: () -> Unit,
+    onSetQuickEnabled: (Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val isOn = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
@@ -610,15 +606,19 @@ private fun QuickAutoEqCard(
                                 color = scheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "${eqState.intensityPercent}%",
+                                text = if (eqState.inCallBypass) eqState.backendStatus else "${eqState.intensityPercent}%",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = scheme.primary,
+                                color = if (eqState.inCallBypass) scheme.onSurfaceVariant else scheme.primary,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
                     }
                 }
-                Switch(checked = isOn, onCheckedChange = { onToggleBypass() })
+                Switch(
+                    checked = isOn,
+                    enabled = !eqState.inCallBypass,
+                    onCheckedChange = onSetQuickEnabled,
+                )
             }
             Box(
                 modifier = Modifier
