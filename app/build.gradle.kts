@@ -136,19 +136,12 @@ dependencies {
     debugImplementation(libs.compose.ui.tooling)
 
     implementation(libs.material3.expressive)
-    implementation(libs.material3.adaptive)
 
-    implementation(libs.androidx.navigation3.runtime)
-    implementation(libs.androidx.navigation3.ui)
-    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)
-    implementation(libs.lifecycle.viewmodel.compose)
-    implementation(libs.lifecycle.process)
 
     implementation(libs.core.ktx)
     implementation(libs.core.splashscreen)
-    implementation(libs.androidx.datastore.preferences)
     implementation(libs.graphics.shapes)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
