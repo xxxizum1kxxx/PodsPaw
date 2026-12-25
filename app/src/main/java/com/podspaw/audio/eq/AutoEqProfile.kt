@@ -3,10 +3,14 @@ package com.podspaw.audio.eq
 import kotlinx.serialization.Serializable
 
 @Serializable
-enum class FilterType(val apoCode: String, val label: String) {
-    PEAKING("PK", "Peaking"),
-    LOW_SHELF("LSC", "Low Shelf"),
-    HIGH_SHELF("HSC", "High Shelf"),
+enum class FilterType(
+    val apoCode: String,
+    val label: String,
+    val simpleLabel: String,
+) {
+    PEAKING("PK", "Peaking", "Bell"),
+    LOW_SHELF("LSC", "Low Shelf", "Bass Shelf"),
+    HIGH_SHELF("HSC", "High Shelf", "Treble Shelf"),
 }
 
 @Serializable
@@ -25,14 +29,18 @@ data class PeqBand(
 }
 
 @Serializable
-enum class TargetCurve(val displayName: String, val shortName: String) {
-    JM1_TILT("JM-1 (5128 Tilt)", "JM-1"),
-    JM1_NEUTRAL("JM-1 Neutral", "JM-1 Flat"),
-    HARMAN_2019("Harman IE 2019v2", "Harman"),
-    REFERENCE_FLAT("Reference Flat", "Flat"),
-    WARM_VOCAL("Warm Vocal", "Warm"),
-    SMOOTH_TREBLE("Smooth Treble", "Smooth"),
-    CUSTOM("Custom", "Custom"),
+enum class TargetCurve(
+    val displayName: String,
+    val shortName: String,
+    val simpleName: String,
+) {
+    JM1_TILT("JM-1 (5128 Tilt)", "JM-1", "Balanced"),
+    JM1_NEUTRAL("JM-1 Neutral", "JM-1 Flat", "Neutral"),
+    HARMAN_2019("Harman IE 2019v2", "Harman", "Harman"),
+    REFERENCE_FLAT("Reference Flat", "Flat", "Flat"),
+    WARM_VOCAL("Warm Vocal", "Warm", "Warm"),
+    SMOOTH_TREBLE("Smooth Treble", "Smooth", "Smooth"),
+    CUSTOM("Custom", "Custom", "Custom"),
 }
 
 @Serializable
