@@ -1,0 +1,785 @@
+package com.podspaw.feature.dashboard
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.symbols.YoinSymbols
+import com.podspaw.R
+import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
+import com.podspaw.feature.eq.FrCurveCanvas
+import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.ListeningMode
+import com.podspaw.ui.components.AirPodsHeroArtwork
+import com.podspaw.ui.components.ListeningAuraMode
+import com.podspaw.ui.components.LocalBottomBarInset
+import com.podspaw.ui.components.WidthClass
+import com.podspaw.ui.components.readingWidth
+import com.podspaw.ui.components.widthClass
+import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.YoinMotion
+
+@Composable
+fun DashboardScreen(
+    onOpenEq: () -> Unit,
+    onOpenControls: () -> Unit,
+    onOpenHearing: () -> Unit,
+) {
+    val state by PodsRepository.state.collectAsState()
+    val eqState by PodsRepository.autoEq.state.collectAsState()
+    val wc = widthClass()
+    val bottomInset = LocalBottomBarInset.current
+
+    if (wc == WidthClass.Expanded) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            LazyColumn(
+                modifier = Modifier.weight(1.05f).fillMaxHeight(),
+                contentPadding = PaddingValues(top = 16.dp, bottom = bottomInset + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item {
+                    HeroStageCard(
+                        state = state,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                item {
+                    ListeningModeSection(state = state)
+                }
+                item {
+                    BatteryBentoSection(state = state)
+                }
+            }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                contentPadding = PaddingValues(top = 16.dp, bottom = bottomInset + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item {
+                    QuickAutoEqCard(
+                        eqState = eqState,
+                        onOpenEq = onOpenEq,
+                        onToggleBypass = { PodsRepository.autoEq.toggleBypass() },
+                    )
+                }
+                item {
+                    SmartAudioSection(state = state)
+                }
+                item {
+                    FeatureEntriesSection(
+                        onOpenControls = onOpenControls,
+                        onOpenHearing = onOpenHearing,
+                    )
+                }
+            }
+        }
+    } else {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .readingWidth(max = 720.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 12.dp,
+                bottom = bottomInset + 24.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            item { HeroStageCard(state = state) }
+            item { ListeningModeSection(state = state) }
+            item { BatteryBentoSection(state = state) }
+            item {
+                QuickAutoEqCard(
+                    eqState = eqState,
+                    onOpenEq = onOpenEq,
+                    onToggleBypass = { PodsRepository.autoEq.toggleBypass() },
+                )
+            }
+            item { SmartAudioSection(state = state) }
+            item {
+                FeatureEntriesSection(
+                    onOpenControls = onOpenControls,
+                    onOpenHearing = onOpenHearing,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroStageCard(
+    state: PodsUiState,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val auraMode = when (state.listeningMode) {
+        ListeningMode.OFF -> ListeningAuraMode.OFF
+        ListeningMode.TRANSPARENCY -> ListeningAuraMode.TRANSPARENCY
+        ListeningMode.ADAPTIVE -> ListeningAuraMode.ADAPTIVE
+        ListeningMode.ANC -> ListeningAuraMode.ANC
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = ContinuousRoundedCornerShape(32.dp),
+        color = scheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StatusPill(
+                    text = when {
+                        state.previewDemoMode -> stringResource(R.string.status_demo)
+                        state.isConnected -> stringResource(R.string.status_connected)
+                        else -> stringResource(R.string.status_disconnected)
+                    },
+                    active = state.isConnected,
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHighest,
+                    modifier = Modifier.clip(CircleShape).clickable {
+                        PodsRepository.toggleDemoPreview()
+                    },
+                ) {
+                    Text(
+                        text = if (state.previewDemoMode) {
+                            stringResource(R.string.action_exit_demo)
+                        } else {
+                            stringResource(R.string.action_preview_demo)
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            AirPodsHeroArtwork(
+                formFactor = state.model.formFactor,
+                auraMode = if (state.isConnected) auraMode else ListeningAuraMode.OFF,
+                leftInEar = state.earDetection.leftInEar || !state.isConnected,
+                rightInEar = state.earDetection.rightInEar || !state.isConnected,
+                chargingCaseOpen = state.caseBattery.isCharging,
+                size = 196.dp,
+            )
+            Spacer(Modifier.height(10.dp))
+
+            Text(
+                text = state.deviceName,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = state.model.shortName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                if (state.isConnected) {
+                    val wearing = state.earDetection.leftInEar || state.earDetection.rightInEar
+                    Text(
+                        text = if (wearing) {
+                            stringResource(R.string.status_in_ear)
+                        } else {
+                            stringResource(R.string.status_out_of_ear)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (wearing) scheme.primary else scheme.onSurfaceVariant,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(text: String, active: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val bg by animateColorAsState(
+        targetValue = if (active) scheme.primaryContainer else scheme.surfaceContainerHighest,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "statusBg",
+    )
+    val dot by animateColorAsState(
+        targetValue = if (active) scheme.primary else scheme.outline,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "statusDot",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "statusFg",
+    )
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dot),
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+        )
+    }
+}
+
+@Composable
+private fun ListeningModeSection(state: PodsUiState) {
+    val haptic = LocalHapticFeedback.current
+    val scheme = MaterialTheme.colorScheme
+    val modes = listOf(
+        ListeningMode.OFF to stringResource(R.string.mode_off),
+        ListeningMode.TRANSPARENCY to stringResource(R.string.mode_transparency_short),
+        ListeningMode.ADAPTIVE to stringResource(R.string.mode_adaptive),
+        ListeningMode.ANC to stringResource(R.string.mode_anc_short),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.section_listening))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
+            modes.forEachIndexed { index, (mode, label) ->
+                val checked = state.listeningMode == mode
+                val shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                }
+                ToggleButton(
+                    checked = checked,
+                    onCheckedChange = {
+                        haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                        PodsRepository.setListeningMode(mode)
+                    },
+                    shapes = shapes,
+                    colors = ToggleButtonDefaults.toggleButtonColors(
+                        containerColor = scheme.surfaceContainer,
+                        contentColor = scheme.onSurfaceVariant,
+                        checkedContainerColor = scheme.primaryContainer,
+                        checkedContentColor = scheme.onPrimaryContainer,
+                    ),
+                    modifier = Modifier.weight(1f).height(52.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = state.listeningMode == ListeningMode.ADAPTIVE,
+            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                shape = ContinuousRoundedCornerShape(22.dp),
+                color = scheme.surfaceContainer,
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.adaptive_strength),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = "${state.adaptiveStrength}%",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.primary,
+                        )
+                    }
+                    Slider(
+                        value = state.adaptiveStrength.toFloat(),
+                        onValueChange = { PodsRepository.setAdaptiveStrength(it.toInt()) },
+                        valueRange = 0f..100f,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BatteryBentoSection(state: PodsUiState) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.section_battery))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BatteryTile(
+                label = stringResource(R.string.battery_left),
+                reading = state.leftBattery,
+                inEar = state.earDetection.leftInEar,
+                modifier = Modifier.weight(1f),
+            )
+            BatteryTile(
+                label = stringResource(R.string.battery_right),
+                reading = state.rightBattery,
+                inEar = state.earDetection.rightInEar,
+                modifier = Modifier.weight(1f),
+            )
+            BatteryTile(
+                label = stringResource(R.string.battery_case),
+                reading = state.caseBattery,
+                inEar = false,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BatteryTile(
+    label: String,
+    reading: BatteryReading,
+    inEar: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val level = if (reading.isAvailable) reading.level else 0
+    val progress by animateFloatAsState(
+        targetValue = (level / 100f).coerceIn(0f, 1f),
+        animationSpec = YoinMotion.defaultSpatialSpec(),
+        label = "batteryLevel",
+    )
+    val fillColor = when {
+        !reading.isAvailable -> scheme.surfaceContainerHighest
+        reading.isCharging -> scheme.tertiary
+        level <= 15 -> scheme.error
+        else -> scheme.primary
+    }
+    Surface(
+        modifier = modifier,
+        shape = ContinuousRoundedCornerShape(22.dp),
+        color = scheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                if (reading.isCharging) {
+                    Icon(
+                        imageVector = YoinSymbols.SparkleFilled,
+                        contentDescription = stringResource(R.string.status_charging),
+                        tint = scheme.tertiary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                } else if (inEar) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(scheme.primary),
+                    )
+                }
+            }
+            Text(
+                text = if (reading.isAvailable) "$level%" else "—",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHighest),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(fillColor),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickAutoEqCard(
+    eqState: AutoEqUiState,
+    onOpenEq: () -> Unit,
+    onToggleBypass: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val isOn = eqState.enabled && !eqState.bypassed
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ContinuousRoundedCornerShape(26.dp))
+            .clickable { onOpenEq() },
+        shape = ContinuousRoundedCornerShape(26.dp),
+        color = if (isOn) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(ContinuousRoundedCornerShape(12.dp))
+                            .background(if (isOn) scheme.primary else scheme.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = YoinSymbols.Equalizer,
+                            contentDescription = null,
+                            tint = if (isOn) scheme.onPrimary else scheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = eqState.activeProfile.targetCurve.displayName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = "${eqState.activeProfile.modelDisplayName}  ${eqState.intensityPercent}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Switch(
+                    checked = isOn,
+                    onCheckedChange = { onToggleBypass() },
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clip(ContinuousRoundedCornerShape(16.dp))
+                    .background(scheme.surface.copy(alpha = 0.65f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                FrCurveCanvas(
+                    bands = eqState.activeProfile.bands,
+                    intensityPercent = eqState.intensityPercent,
+                    preampDb = eqState.projectedPreampDb,
+                    compact = true,
+                    active = isOn,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartAudioSection(state: PodsUiState) {
+    val haptic = LocalHapticFeedback.current
+    val scheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.section_smart_audio))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SmartChipTile(
+                icon = YoinSymbols.Mic,
+                label = stringResource(R.string.toggle_conversation_awareness),
+                checked = state.conversationalAwareness,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    PodsRepository.setConversationalAwareness(!state.conversationalAwareness)
+                },
+                modifier = Modifier.weight(1f),
+            )
+            SmartChipTile(
+                icon = YoinSymbols.VolumeUp,
+                label = stringResource(R.string.toggle_personalized_volume),
+                checked = state.personalizedVolume,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    PodsRepository.setPersonalizedVolume(!state.personalizedVolume)
+                },
+                modifier = Modifier.weight(1f),
+            )
+            SmartChipTile(
+                icon = YoinSymbols.Waves,
+                label = stringResource(R.string.toggle_loud_sound),
+                checked = state.loudSoundReduction,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    PodsRepository.setLoudSoundReduction(!state.loudSoundReduction)
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SmartChipTile(
+    icon: ImageVector,
+    label: String,
+    checked: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val bg by animateColorAsState(
+        targetValue = if (checked) scheme.secondaryContainer else scheme.surfaceContainer,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "smartBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (checked) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "smartFg",
+    )
+    Surface(
+        modifier = modifier
+            .height(78.dp)
+            .clip(ContinuousRoundedCornerShape(22.dp))
+            .clickable { onClick() },
+        shape = ContinuousRoundedCornerShape(22.dp),
+        color = bg,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeatureEntriesSection(
+    onOpenControls: () -> Unit,
+    onOpenHearing: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.section_more))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            EntryRow(
+                icon = YoinSymbols.Headphones,
+                title = stringResource(R.string.entry_controls),
+                subtitle = stringResource(R.string.entry_controls_sub),
+                topRounded = true,
+                bottomRounded = false,
+                onClick = onOpenControls,
+            )
+            EntryRow(
+                icon = YoinSymbols.Sparkle,
+                title = stringResource(R.string.entry_hearing),
+                subtitle = stringResource(R.string.entry_hearing_sub),
+                topRounded = false,
+                bottomRounded = true,
+                onClick = onOpenHearing,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun EntryRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    topRounded: Boolean,
+    bottomRounded: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = when {
+        topRounded && bottomRounded -> ContinuousRoundedCornerShape(22.dp)
+        topRounded -> androidx.compose.foundation.shape.RoundedCornerShape(
+            topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp,
+        )
+        bottomRounded -> androidx.compose.foundation.shape.RoundedCornerShape(
+            topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp,
+        )
+        else -> ContinuousRoundedCornerShape(6.dp)
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable { onClick() },
+        shape = shape,
+        color = scheme.surfaceContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(ContinuousRoundedCornerShape(14.dp))
+                    .background(scheme.surfaceContainerHighest),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = scheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = YoinSymbols.ChevronRight,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(horizontal = 6.dp),
+    )
+}

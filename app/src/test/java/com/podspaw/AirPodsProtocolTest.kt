@@ -1,0 +1,63 @@
+package com.podspaw
+
+import com.podspaw.protocol.AacpOpcodes
+import com.podspaw.protocol.AacpPacketCodec
+import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryStatus
+import com.podspaw.protocol.ControlCommandId
+import com.podspaw.protocol.HardwareCustomEq
+import com.podspaw.protocol.ListeningMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AirPodsProtocolTest {
+
+    @Test
+    fun decodesBatteryPayloadCorrectly() {
+        val payload = byteArrayOf(
+            0x02,
+            BatteryComponent.LEFT.code, 0x01, 85, BatteryStatus.NOT_CHARGING.code, 0x01,
+            BatteryComponent.CASE.code, 0x01, 60, BatteryStatus.CHARGING.code, 0x01,
+        )
+        val decoded = AacpPacketCodec.decodeBattery(payload)
+        assertEquals(2, decoded.size)
+        assertEquals(BatteryComponent.LEFT, decoded[0].component)
+        assertEquals(85, decoded[0].level)
+        assertEquals(BatteryStatus.CHARGING, decoded[1].status)
+    }
+
+    @Test
+    fun decodesEarDetectionCorrectly() {
+        val payload = byteArrayOf(0x00, 0x02) // Left in ear, right in case
+        val ear = AacpPacketCodec.decodeEarDetection(payload)
+        assertNotNull(ear)
+        assertTrue(ear!!.leftInEar)
+        assertTrue(ear.rightInCase)
+    }
+
+    @Test
+    fun encodesListeningModeControlPacket() {
+        val packet = AacpPacketCodec.encodeListeningMode(ListeningMode.ANC)
+        assertEquals(AacpOpcodes.CONTROL_COMMAND, packet[4])
+        assertEquals(ControlCommandId.LISTENING_MODE.code, packet[6])
+        assertEquals(ListeningMode.ANC.code, packet[7])
+    }
+
+    @Test
+    fun hardwareEqPacketRoundTrip() {
+        val eq = HardwareCustomEq(enabled = true, low = 45, mid = 52, high = 60)
+        val packet = eq.toPacket()
+        val parsed = HardwareCustomEq.fromPacket(packet)
+        assertEquals(eq, parsed)
+    }
+
+    @Test
+    fun modelLookupRecognizesPro2AndPro3() {
+        assertEquals("airpods_pro_2", AirPodsModels.findByModelNumber("A3047")?.eqModelKey)
+        assertEquals("airpods_pro_3", AirPodsModels.findByModelNumber("A3063")?.eqModelKey)
+        assertEquals("airpods_max", AirPodsModels.findByModelNumber("A2096")?.eqModelKey)
+    }
+}

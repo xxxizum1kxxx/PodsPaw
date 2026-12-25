@@ -1,0 +1,103 @@
+package com.podspaw.core.settings
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Lightweight, synchronous-read, reactive-flow settings store backed by SharedPreferences.
+ * Mirrors the PiliPaw `AppSettings` contract so ported UI kit components work unmodified.
+ */
+object AppSettings {
+    class Key<T>(
+        val name: String,
+        val default: T,
+        internal val flow: MutableStateFlow<T>,
+    ) {
+        val state: StateFlow<T> = flow.asStateFlow()
+        val value: T get() = flow.value
+    }
+
+    private var prefs: SharedPreferences? = null
+    private val keys = LinkedHashMap<String, Key<*>>()
+
+    // Theme & appearance
+    val themeMode: Key<Int> = register("theme_mode", 0) // 0 system, 1 light, 2 dark
+    val dynamicColor: Key<Boolean> = register("dynamic_color", true)
+    val seedColor: Key<Int> = register("seed_color", 0xFF5B6BC0.toInt()) // Calm periwinkle indigo
+    val ancAuraTint: Key<Boolean> = register("anc_aura_tint", true)
+
+    // Notifications
+    val liveNotificationEnabled: Key<Boolean> = register("live_notification_enabled", true)
+    val liveNotificationActions: Key<Boolean> = register("live_notification_actions", true)
+    val lowBatteryAlertEnabled: Key<Boolean> = register("low_battery_alert_enabled", true)
+    val lowBatteryThreshold: Key<Int> = register("low_battery_threshold", 15)
+    val silentStandbyMonitor: Key<Boolean> = register("silent_standby_monitor", false)
+
+    // Auto-EQ
+    val autoEqEnabled: Key<Boolean> = register("auto_eq_enabled", true)
+    val autoEqAutoMatch: Key<Boolean> = register("auto_eq_auto_match", true)
+    val autoEqSelectedProfileId: Key<String> = register("auto_eq_profile_id", "pro2_jm1_tilt")
+    val autoEqIntensityPercent: Key<Int> = register("auto_eq_intensity", 100)
+    val autoEqEngineMode: Key<String> = register("auto_eq_engine_mode", "GLOBAL") // GLOBAL | SESSION
+    val autoEqCustomProfilesJson: Key<String> = register("auto_eq_custom_profiles_json", "[]")
+
+    // Device & onboarding
+    val onboardingCompleted: Key<Boolean> = register("onboarding_completed", false)
+    val autoConnectEnabled: Key<Boolean> = register("auto_connect_enabled", true)
+    val earDetectionAutoPlayPause: Key<Boolean> = register("ear_detection_play_pause", true)
+    val lastDeviceName: Key<String> = register("last_device_name", "")
+    val lastDeviceAddress: Key<String> = register("last_device_address", "")
+    val lastDeviceModel: Key<String> = register("last_device_model", "")
+    val widgetMobileBatteryEnabled: Key<Boolean> = register("widget_mobile_battery", false)
+
+    @Synchronized
+    fun init(context: Context) {
+        if (prefs != null) return
+        val sp = context.applicationContext.getSharedPreferences("podspaw_settings", Context.MODE_PRIVATE)
+        prefs = sp
+        keys.values.forEach { loadInto(sp, it) }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    @Synchronized
+    fun <T> register(name: String, default: T): Key<T> {
+        keys[name]?.let { return it as Key<T> }
+        val key = Key(name, default, MutableStateFlow(default))
+        keys[name] = key
+        prefs?.let { loadInto(it, key) }
+        return key
+    }
+
+    fun <T> set(key: Key<T>, value: T) {
+        key.flow.value = value
+        val editor = prefs?.edit() ?: return
+        when (value) {
+            is Boolean -> editor.putBoolean(key.name, value)
+            is Int -> editor.putInt(key.name, value)
+            is Long -> editor.putLong(key.name, value)
+            is Float -> editor.putFloat(key.name, value)
+            is String -> editor.putString(key.name, value)
+            else -> throw IllegalArgumentException("Unsupported setting type: ${value?.let { it::class }}")
+        }
+        editor.apply()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> loadInto(sp: SharedPreferences, key: Key<T>) {
+        if (!sp.contains(key.name)) return
+        val loaded: Any? = when (key.default) {
+            is Boolean -> sp.getBoolean(key.name, key.default)
+            is Int -> sp.getInt(key.name, key.default)
+            is Long -> sp.getLong(key.name, key.default)
+            is Float -> sp.getFloat(key.name, key.default)
+            is String -> sp.getString(key.name, key.default) ?: key.default
+            else -> key.default
+        }
+        if (loaded != null) {
+            key.flow.value = loaded as T
+        }
+    }
+}

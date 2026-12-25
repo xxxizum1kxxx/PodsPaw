@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Fresh airy periwinkle-lavender base with soft tonal harmony -->
+    <path
+        android:fillColor="#4A5BB5"
+        android:pathData="M0,0h108v108h-108z" />
+    <!-- Subtle angled acoustic pill glow (flat, zero shadow) -->
+    <path
+        android:fillColor="#5B6CC6"
+        android:pathData="M54,14C76.1,14 94,31.9 94,54C94,76.1 76.1,94 54,94C31.9,94 14,76.1 14,54C14,31.9 31.9,14 54,14Z" />
+</vector>

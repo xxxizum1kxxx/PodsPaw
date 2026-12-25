@@ -1,0 +1,44 @@
+package com.podspaw.data
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * In-memory ring buffer for diagnostics & crash snapshots (Pawify rule A4).
+ * Replaces noisy socket-failure notification spam with a clean, copyable log viewer.
+ */
+object DiagnosticsLog {
+    private const val MAX_ENTRIES = 200
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val entries = ArrayDeque<String>(MAX_ENTRIES)
+    private val _lines = MutableStateFlow<List<String>>(emptyList())
+    val lines: StateFlow<List<String>> = _lines.asStateFlow()
+
+    @Synchronized
+    fun log(tag: String, message: String) {
+        val stamp = timeFormat.format(Date())
+        val line = "[$stamp] $tag: $message"
+        if (entries.size >= MAX_ENTRIES) entries.removeFirst()
+        entries.addLast(line)
+        _lines.value = entries.toList()
+    }
+
+    @Synchronized
+    fun dumpText(header: String = ""): String = buildString {
+        if (header.isNotBlank()) {
+            appendLine(header)
+            appendLine("---")
+        }
+        entries.forEach { appendLine(it) }
+    }
+
+    @Synchronized
+    fun clear() {
+        entries.clear()
+        _lines.value = emptyList()
+    }
+}

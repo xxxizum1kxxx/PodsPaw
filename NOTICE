@@ -1,0 +1,34 @@
+PodsPaw — Third-Party Notices & Attributions
+=============================================
+
+PodsPaw is licensed under the GNU General Public License v3.0 (GPL-3.0).
+See LICENSE for the full license text.
+
+Upstream References & Derived Components
+----------------------------------------
+
+1. LibrePods (https://github.com/librepods-org/librepods)
+   License: GNU General Public License v3.0 (GPL-3.0)
+   Used for: AirPods Bluetooth AACP/ATT/BLE protocol implementation, native
+   L2CAP/FCR hook (C++), xz decompression, model definitions, control commands,
+   hearing aid/transparency models, head gesture detection, and Xposed helpers.
+
+2. Yoin (https://github.com/p2o51/Yoin)
+   Author: p2o51
+   Used as: Design language inspiration and motion/color/typography philosophy.
+
+3. PiliPaw (https://github.com/p2o51/PiliPaw)
+   Author: p2o51
+   Used for: Material 3 Expressive Paw UI kit adapted into com.podspaw.ui.*
+   (dual-seed ExpressiveColorSchemeFactory, YoinMotion, SeamTide dissolve,
+   ContinuousRoundedCornerShape, FloatingNavBar/SideRail shell, predictive-back
+   navigation transitions, Google Sans Flex font family).
+
+4. Yoin Symbols (https://github.com/p2o51/yoin-symbols)
+   License: MIT License
+   Included as a source composite build under third_party/yoin-symbols/.
+
+5. Auto-EQ Acoustic Reference Data
+   Target curves and compensation presets are informed by publicly documented
+   B&K 5128 diffuse-field / JM-1 and Harman IE 2019v2 targets and community
+   measurements (Squiglink / AutoEQ methodology).

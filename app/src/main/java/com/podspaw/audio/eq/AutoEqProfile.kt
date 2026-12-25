@@ -1,0 +1,49 @@
+package com.podspaw.audio.eq
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class FilterType(val apoCode: String, val label: String) {
+    PEAKING("PK", "Peaking"),
+    LOW_SHELF("LSC", "Low Shelf"),
+    HIGH_SHELF("HSC", "High Shelf"),
+}
+
+@Serializable
+data class PeqBand(
+    val type: FilterType = FilterType.PEAKING,
+    val freqHz: Double,
+    val gainDb: Double,
+    val q: Double = 1.0,
+    val enabled: Boolean = true,
+) {
+    init {
+        require(freqHz in 10.0..24000.0) { "freqHz out of range: $freqHz" }
+        require(gainDb in -24.0..24.0) { "gainDb out of range: $gainDb" }
+        require(q in 0.1..20.0) { "q out of range: $q" }
+    }
+}
+
+@Serializable
+enum class TargetCurve(val displayName: String, val shortName: String) {
+    JM1_TILT("JM-1 (5128 Tilt)", "JM-1"),
+    JM1_NEUTRAL("JM-1 Neutral", "JM-1 Flat"),
+    HARMAN_2019("Harman IE 2019v2", "Harman"),
+    REFERENCE_FLAT("Reference Flat", "Flat"),
+    WARM_VOCAL("Warm Vocal", "Warm"),
+    SMOOTH_TREBLE("Smooth Treble", "Smooth"),
+    CUSTOM("Custom", "Custom"),
+}
+
+@Serializable
+data class AutoEqProfile(
+    val id: String,
+    val name: String,
+    val modelKey: String,
+    val modelDisplayName: String,
+    val targetCurve: TargetCurve,
+    val preampDb: Double,
+    val bands: List<PeqBand>,
+    val sourceNote: String = "B&K 5128 / AutoEQ reference",
+    val isBuiltIn: Boolean = true,
+)

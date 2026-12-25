@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PodsPaw</string>
+
+    <!-- Tabs -->
+    <string name="tab_pods">耳机</string>
+    <string name="tab_eq">自动 EQ</string>
+    <string name="tab_settings">设置</string>
+
+    <!-- Status -->
+    <string name="status_connected">已连接</string>
+    <string name="status_connecting">连接中</string>
+    <string name="status_disconnected">未连接</string>
+    <string name="status_in_ear">佩戴中</string>
+    <string name="status_out_of_ear">未佩戴</string>
+    <string name="status_charging">充电中</string>
+    <string name="status_demo">预览</string>
+    <string name="action_preview_demo">预览模式</string>
+    <string name="action_exit_demo">退出预览</string>
+
+    <!-- Listening modes -->
+    <string name="mode_off">关闭</string>
+    <string name="mode_transparency">通透</string>
+    <string name="mode_transparency_short">通透</string>
+    <string name="mode_adaptive">自适应</string>
+    <string name="mode_anc">降噪</string>
+    <string name="mode_anc_short">降噪</string>
+    <string name="adaptive_strength">自适应强度</string>
+
+    <!-- Battery -->
+    <string name="battery_left">左耳</string>
+    <string name="battery_right">右耳</string>
+    <string name="battery_case">充电盒</string>
+
+    <!-- Smart Audio -->
+    <string name="section_listening">聆听模式</string>
+    <string name="section_battery">电量</string>
+    <string name="section_smart_audio">智能音频</string>
+    <string name="section_more">控制与听力</string>
+    <string name="toggle_conversation_awareness">对话感知</string>
+    <string name="toggle_personalized_volume">个性化音量</string>
+    <string name="toggle_loud_sound">高音量降低</string>
+
+    <!-- Feature entries -->
+    <string name="entry_controls">控制与手势</string>
+    <string name="entry_controls_sub">按住耳机柄、通话、头部手势</string>
+    <string name="entry_hearing">听力与通透</string>
+    <string name="entry_hearing_sub">放大、平衡、听力保护</string>
+    <string name="entry_hardware">设备信息与重命名</string>
+    <string name="entry_hardware_sub">型号、固件、蓝牙名称</string>
+
+    <!-- Auto-EQ -->
+    <string name="eq_title">自动 EQ 工坊</string>
+    <string name="eq_active">已生效</string>
+    <string name="eq_bypassed">已旁通</string>
+    <string name="eq_standby">待机</string>
+    <string name="eq_toggle_bypass">A/B 对比</string>
+    <string name="eq_target_curve">目标曲线</string>
+    <string name="eq_intensity">补偿强度</string>
+    <string name="eq_preamp">前级增益</string>
+    <string name="eq_auto_match">自动匹配型号</string>
+    <string name="eq_engine_mode">引擎模式</string>
+    <string name="eq_engine_global">全局混音</string>
+    <string name="eq_engine_session">按会话</string>
+    <string name="eq_bands_title">参量频段</string>
+    <string name="eq_add_band">添加频段</string>
+    <string name="eq_import_apo">导入 .txt</string>
+    <string name="eq_export_apo">复制 .txt</string>
+    <string name="eq_hardware_title">耳机内置三段 EQ</string>
+    <string name="eq_hardware_low">低频</string>
+    <string name="eq_hardware_mid">中频</string>
+    <string name="eq_hardware_high">高频</string>
+    <string name="eq_copied">已复制</string>
+    <string name="eq_imported">已导入</string>
+    <string name="eq_import_hint">Equalizer APO 格式</string>
+    <string name="eq_apply">应用</string>
+    <string name="eq_cancel">取消</string>
+    <string name="eq_delete">删除</string>
+
+    <!-- Controls & Hearing -->
+    <string name="controls_press_hold">按住操作</string>
+    <string name="controls_press_speed">按压速度</string>
+    <string name="controls_hold_duration">按住时长</string>
+    <string name="controls_anc_one_bud">单耳降噪</string>
+    <string name="controls_volume_swipe">滑动调音量</string>
+    <string name="controls_mic_mode">麦克风</string>
+    <string name="controls_head_gestures">头部手势</string>
+    <string name="controls_head_tracking">头部追踪</string>
+    <string name="controls_sleep_pause">入睡暂停</string>
+    <string name="controls_allow_off">允许关闭模式</string>
+    <string name="controls_camera">相机控制</string>
+    <string name="controls_calls">通话控制</string>
+    <string name="controls_rename">重命名</string>
+    <string name="controls_save">保存</string>
+    <string name="hearing_transparency_custom">自定义通透</string>
+    <string name="hearing_amplification">声音放大</string>
+    <string name="hearing_balance">左右平衡</string>
+    <string name="hearing_tone">音色</string>
+    <string name="hearing_ambient_nr">环境降噪</string>
+    <string name="hearing_conv_boost">对话增强</string>
+    <string name="hearing_aid">助听器</string>
+    <string name="hearing_own_voice">本人声音</string>
+    <string name="hearing_media_assist">媒体辅助</string>
+    <string name="hearing_protection">听力保护</string>
+
+    <!-- Settings -->
+    <string name="settings_appearance">外观</string>
+    <string name="settings_theme_mode">主题</string>
+    <string name="settings_theme_system">跟随系统</string>
+    <string name="settings_theme_light">浅色</string>
+    <string name="settings_theme_dark">深色</string>
+    <string name="settings_dynamic_color">动态取色</string>
+    <string name="settings_color_style">配色风格</string>
+    <string name="settings_style_expressive">表现力</string>
+    <string name="settings_style_system">系统</string>
+    <string name="settings_anc_aura">降噪光晕配色</string>
+    <string name="settings_rail_right">侧栏居右</string>
+    <string name="settings_notifications">通知</string>
+    <string name="settings_notif_live">实时状态</string>
+    <string name="settings_notif_actions">快捷按钮</string>
+    <string name="settings_notif_low_battery">低电量提醒</string>
+    <string name="settings_notif_standby">静默待机</string>
+    <string name="settings_connection">连接</string>
+    <string name="settings_auto_connect">自动连接</string>
+    <string name="settings_ear_play_pause">入耳检测播放</string>
+    <string name="settings_diagnostics">诊断</string>
+    <string name="settings_copy_diag">复制诊断信息</string>
+    <string name="settings_clear_logs">清空日志</string>
+    <string name="settings_about">关于</string>
+    <string name="settings_version">版本</string>
+    <string name="settings_licenses">开源许可</string>
+    <string name="settings_onboarding">设置向导</string>
+
+    <!-- Notifications & QS -->
+    <string name="notif_channel_live_name">实时状态</string>
+    <string name="notif_channel_live_desc">耳机连接时显示电量与聆听模式</string>
+    <string name="notif_channel_battery_name">低电量提醒</string>
+    <string name="notif_channel_battery_desc">单次放电周期内低电量仅提醒一次</string>
+    <string name="notif_action_anc">模式</string>
+    <string name="notif_action_eq">EQ</string>
+    <string name="qs_tile_anc_label">AirPods 模式</string>
+
+    <!-- Common -->
+    <string name="back">返回</string>
+    <string name="close">关闭</string>
+    <string name="done">完成</string>
+    <string name="speed_default">默认</string>
+    <string name="speed_slower">较慢</string>
+    <string name="speed_slowest">最慢</string>
+    <string name="mic_auto">自动</string>
+    <string name="mic_left">左耳</string>
+    <string name="mic_right">右耳</string>
+    <string name="stem_nc">噪声控制</string>
+    <string name="stem_assistant">语音助手</string>
+    <string name="stem_off">关闭</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_title">PodsPaw</string>
+    <string name="onboarding_bt">蓝牙权限</string>
+    <string name="onboarding_notif">通知权限</string>
+    <string name="onboarding_grant">允许</string>
+    <string name="onboarding_granted">已允许</string>
+    <string name="onboarding_start">开始使用</string>
+</resources>
