@@ -42,6 +42,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,7 +71,9 @@ import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.PeqBand
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.feature.dashboard.SectionLabel
+import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.SheetInsets
 import com.podspaw.ui.components.WidthClass
@@ -870,7 +873,19 @@ private fun ParametricBandsSection(
 @Composable
 private fun HardwareEqCard() {
     val state by PodsRepository.state.collectAsState()
-    val hw = state.hardwareEq
+    val scope = rememberCoroutineScope()
+    var localHw by remember { mutableStateOf(state.hardwareEq) }
+    var isDraggingHw by remember { mutableStateOf(false) }
+    LaunchedEffect(state.hardwareEq) {
+        if (!isDraggingHw) {
+            localHw = state.hardwareEq
+        }
+    }
+    val hwCoalescer = remember(scope) {
+        SliderWriteCoalescer<HardwareCustomEq>(scope = scope) { eq ->
+            PodsRepository.updateHardwareEq(eq)
+        }
+    }
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -892,31 +907,67 @@ private fun HardwareEqCard() {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Switch(
-                    checked = hw.enabled,
-                    onCheckedChange = { PodsRepository.updateHardwareEq(hw.copy(enabled = it)) },
+                    checked = localHw.enabled,
+                    onCheckedChange = { enabled ->
+                        val updated = localHw.copy(enabled = enabled)
+                        localHw = updated
+                        hwCoalescer.commitNow(updated)
+                    },
                 )
             }
             LabeledSlider(
                 label = stringResource(R.string.eq_hardware_low),
-                value = hw.low,
-                onValueChange = { PodsRepository.updateHardwareEq(hw.copy(low = it)) },
+                value = localHw.low,
+                onValueChange = { v ->
+                    isDraggingHw = true
+                    val updated = localHw.copy(low = v)
+                    localHw = updated
+                    hwCoalescer.onValueChanged(updated)
+                },
+                onValueChangeFinished = {
+                    isDraggingHw = false
+                    hwCoalescer.onValueChangeFinished(localHw)
+                },
             )
             LabeledSlider(
                 label = stringResource(R.string.eq_hardware_mid),
-                value = hw.mid,
-                onValueChange = { PodsRepository.updateHardwareEq(hw.copy(mid = it)) },
+                value = localHw.mid,
+                onValueChange = { v ->
+                    isDraggingHw = true
+                    val updated = localHw.copy(mid = v)
+                    localHw = updated
+                    hwCoalescer.onValueChanged(updated)
+                },
+                onValueChangeFinished = {
+                    isDraggingHw = false
+                    hwCoalescer.onValueChangeFinished(localHw)
+                },
             )
             LabeledSlider(
                 label = stringResource(R.string.eq_hardware_high),
-                value = hw.high,
-                onValueChange = { PodsRepository.updateHardwareEq(hw.copy(high = it)) },
+                value = localHw.high,
+                onValueChange = { v ->
+                    isDraggingHw = true
+                    val updated = localHw.copy(high = v)
+                    localHw = updated
+                    hwCoalescer.onValueChanged(updated)
+                },
+                onValueChangeFinished = {
+                    isDraggingHw = false
+                    hwCoalescer.onValueChangeFinished(localHw)
+                },
             )
         }
     }
 }
 
 @Composable
-private fun LabeledSlider(label: String, value: Int, onValueChange: (Int) -> Unit) {
+private fun LabeledSlider(
+    label: String,
+    value: Int,
+    onValueChange: (Int) -> Unit,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
     Column {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -925,6 +976,7 @@ private fun LabeledSlider(label: String, value: Int, onValueChange: (Int) -> Uni
         Slider(
             value = value.toFloat(),
             onValueChange = { onValueChange(it.toInt()) },
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = 0f..100f,
         )
     }
