@@ -46,11 +46,12 @@ class BiquadAndAutoEqTest {
     }
 
     @Test
-    fun projectorMapsTo31BandsWithSafePreampHeadroom() {
+    fun projectorMapsTo127BandsWithSafePreampHeadroom() {
         val pro2 = BuiltInEqCatalog.defaultForModel("airpods_pro_2")
         val projected = GraphicEqProjector.project(pro2, intensityPercent = 100)
-        assertEquals(31, projected.frequenciesHz.size)
-        assertEquals(31, projected.bandGainsDb.size)
+        assertEquals(127, projected.centerFrequenciesHz.size)
+        assertEquals(127, projected.upperCutoffFrequenciesHz.size)
+        assertEquals(127, projected.bandGainsDb.size)
 
         val maxGain = projected.bandGainsDb.maxOrNull() ?: 0.0
         assertTrue("Preamp must keep peak <= -0.5 dB", projected.preampDb + maxGain <= -0.49)

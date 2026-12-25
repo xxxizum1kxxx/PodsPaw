@@ -76,6 +76,14 @@
     <string name="eq_apply">应用</string>
     <string name="eq_cancel">取消</string>
     <string name="eq_delete">删除</string>
+    <string name="eq_layer_raw">原始</string>
+    <string name="eq_layer_target">目标</string>
+    <string name="eq_layer_delta">补偿</string>
+    <string name="eq_layer_result">结果</string>
+    <string name="eq_tilt_section">JM-1 个性微调</string>
+    <string name="eq_bass_shelf">低频量感</string>
+    <string name="eq_spectral_tilt">频谱倾斜</string>
+    <string name="eq_treble_guard">8 kHz 以上保护</string>
 
     <!-- Controls & Hearing -->
     <string name="controls_press_hold">按住操作</string>
@@ -91,6 +99,8 @@
     <string name="controls_camera">相机控制</string>
     <string name="controls_calls">通话控制</string>
     <string name="controls_rename">重命名</string>
+    <string name="controls_rename_note">修改后请在系统蓝牙中重新配对生效。</string>
+    <string name="controls_cycle_modes">按住切换循环</string>
     <string name="controls_save">保存</string>
     <string name="hearing_transparency_custom">自定义通透</string>
     <string name="hearing_amplification">声音放大</string>
@@ -101,6 +111,7 @@
     <string name="hearing_aid">助听器</string>
     <string name="hearing_own_voice">本人声音</string>
     <string name="hearing_media_assist">媒体辅助</string>
+    <string name="hearing_phone_assist">通话辅助</string>
     <string name="hearing_protection">听力保护</string>
 
     <!-- Settings -->
@@ -113,6 +124,12 @@
     <string name="settings_color_style">配色风格</string>
     <string name="settings_style_expressive">表现力</string>
     <string name="settings_style_system">系统</string>
+    <string name="settings_seed_palette">种子色板</string>
+    <string name="settings_seam_style">顶栏接缝样式</string>
+    <string name="seam_tide">潮线</string>
+    <string name="seam_dots">网点</string>
+    <string name="seam_cookie">曲奇</string>
+    <string name="eq_ready">就绪</string>
     <string name="settings_anc_aura">降噪光晕配色</string>
     <string name="settings_rail_right">侧栏居右</string>
     <string name="settings_notifications">通知</string>
@@ -121,10 +138,14 @@
     <string name="settings_notif_low_battery">低电量提醒</string>
     <string name="settings_notif_standby">静默待机</string>
     <string name="settings_connection">连接</string>
+    <string name="health_rom">ROM 兼容性</string>
+    <string name="health_hidden_api">L2CAP 隐藏接口</string>
+    <string name="health_xposed">Xposed 钩子</string>
     <string name="settings_auto_connect">自动连接</string>
     <string name="settings_ear_play_pause">入耳检测播放</string>
     <string name="settings_diagnostics">诊断</string>
-    <string name="settings_copy_diag">复制诊断信息</string>
+    <string name="settings_copy_diag">复制</string>
+    <string name="settings_share_diag">分享</string>
     <string name="settings_clear_logs">清空日志</string>
     <string name="settings_about">关于</string>
     <string name="settings_version">版本</string>

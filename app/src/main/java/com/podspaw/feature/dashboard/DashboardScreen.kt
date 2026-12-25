@@ -22,8 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
@@ -60,6 +60,7 @@ import com.podspaw.ui.components.ListeningAuraMode
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.readingWidth
+import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.YoinMotion
@@ -74,6 +75,9 @@ fun DashboardScreen(
     val eqState by PodsRepository.autoEq.state.collectAsState()
     val wc = widthClass()
     val bottomInset = LocalBottomBarInset.current
+    val leftState = rememberLazyListState()
+    val rightState = rememberLazyListState()
+    val singleState = rememberLazyListState()
 
     if (wc == WidthClass.Expanded) {
         Row(
@@ -84,25 +88,18 @@ fun DashboardScreen(
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             LazyColumn(
-                modifier = Modifier.weight(1.05f).fillMaxHeight(),
+                state = leftState,
+                modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState, underStatusBar = true),
                 contentPadding = PaddingValues(top = 16.dp, bottom = bottomInset + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                item {
-                    HeroStageCard(
-                        state = state,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                item {
-                    ListeningModeSection(state = state)
-                }
-                item {
-                    BatteryBentoSection(state = state)
-                }
+                item { HeroStageCard(state = state) }
+                item { ListeningModeSection(state = state) }
+                item { BatteryBentoSection(state = state) }
             }
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                state = rightState,
+                modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState, underStatusBar = true),
                 contentPadding = PaddingValues(top = 16.dp, bottom = bottomInset + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
@@ -113,11 +110,10 @@ fun DashboardScreen(
                         onToggleBypass = { PodsRepository.autoEq.toggleBypass() },
                     )
                 }
+                item { SmartAudioSection(state = state) }
                 item {
-                    SmartAudioSection(state = state)
-                }
-                item {
-                    FeatureEntriesSection(
+                    FeatureBentoSection(
+                        state = state,
                         onOpenControls = onOpenControls,
                         onOpenHearing = onOpenHearing,
                     )
@@ -126,15 +122,14 @@ fun DashboardScreen(
         }
     } else {
         LazyColumn(
+            state = singleState,
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .readingWidth(max = 720.dp),
+                .readingWidth(max = 720.dp)
+                .seamViewport(singleState, underStatusBar = true),
             contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 12.dp,
-                bottom = bottomInset + 24.dp,
+                start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomInset + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
@@ -150,7 +145,8 @@ fun DashboardScreen(
             }
             item { SmartAudioSection(state = state) }
             item {
-                FeatureEntriesSection(
+                FeatureBentoSection(
+                    state = state,
                     onOpenControls = onOpenControls,
                     onOpenHearing = onOpenHearing,
                 )
@@ -160,10 +156,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun HeroStageCard(
-    state: PodsUiState,
-    modifier: Modifier = Modifier,
-) {
+private fun HeroStageCard(state: PodsUiState, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val auraMode = when (state.listeningMode) {
         ListeningMode.OFF -> ListeningAuraMode.OFF
@@ -178,9 +171,7 @@ private fun HeroStageCard(
         tonalElevation = 0.dp,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
@@ -199,9 +190,7 @@ private fun HeroStageCard(
                 Surface(
                     shape = CircleShape,
                     color = scheme.surfaceContainerHighest,
-                    modifier = Modifier.clip(CircleShape).clickable {
-                        PodsRepository.toggleDemoPreview()
-                    },
+                    modifier = Modifier.clip(CircleShape).clickable { PodsRepository.toggleDemoPreview() },
                 ) {
                     Text(
                         text = if (state.previewDemoMode) {
@@ -222,8 +211,8 @@ private fun HeroStageCard(
                 auraMode = if (state.isConnected) auraMode else ListeningAuraMode.OFF,
                 leftInEar = state.earDetection.leftInEar || !state.isConnected,
                 rightInEar = state.earDetection.rightInEar || !state.isConnected,
-                chargingCaseOpen = state.caseBattery.isCharging,
-                size = 196.dp,
+                chargingCaseOpen = state.bleLidOpen || state.caseBattery.isCharging,
+                size = 192.dp,
             )
             Spacer(Modifier.height(10.dp))
 
@@ -235,28 +224,65 @@ private fun HeroStageCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = state.model.shortName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!state.deviceName.equals(state.model.shortName, ignoreCase = true)) {
+                    Text(
+                        text = state.model.shortName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                if (state.firmwareVersion != null) {
+                    Surface(shape = CircleShape, color = scheme.surfaceContainerHighest) {
+                        Text(
+                            text = state.firmwareVersion,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
                 if (state.isConnected) {
                     val wearing = state.earDetection.leftInEar || state.earDetection.rightInEar
                     Text(
-                        text = if (wearing) {
-                            stringResource(R.string.status_in_ear)
-                        } else {
-                            stringResource(R.string.status_out_of_ear)
-                        },
+                        text = if (wearing) stringResource(R.string.status_in_ear) else stringResource(R.string.status_out_of_ear),
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (wearing) scheme.primary else scheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium,
                     )
                 }
             }
+
+            if (state.connectedPeers.isNotEmpty() || state.aacpConnected || state.attConnected) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (state.aacpConnected) MiniTag("AACP", true)
+                    if (state.attConnected) MiniTag("ATT", true)
+                    if (state.bleExactPrecision) MiniTag("BLE 1%", false)
+                    state.connectedPeers.firstOrNull()?.type?.let { peer -> MiniTag(peer, false) }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun MiniTag(label: String, highlight: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = CircleShape,
+        color = if (highlight) scheme.primaryContainer else scheme.surfaceContainerHighest,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (highlight) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
     }
 }
 
@@ -279,25 +305,12 @@ private fun StatusPill(text: String, active: Boolean) {
         label = "statusFg",
     )
     Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(bg)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(dot),
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = fg,
-        )
+        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dot))
+        Text(text = text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = fg)
     }
 }
 
@@ -361,21 +374,9 @@ private fun ListeningModeSection(state: PodsUiState) {
                 color = scheme.surfaceContainer,
             ) {
                 Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.adaptive_strength),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = "${state.adaptiveStrength}%",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.primary,
-                        )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(stringResource(R.string.adaptive_strength), style = MaterialTheme.typography.labelLarge)
+                        Text("${state.adaptiveStrength}%", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = scheme.primary)
                     }
                     Slider(
                         value = state.adaptiveStrength.toFloat(),
@@ -392,34 +393,54 @@ private fun ListeningModeSection(state: PodsUiState) {
 private fun BatteryBentoSection(state: PodsUiState) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.section_battery))
+        // Asymmetric bento: Buds paired together (wider), Case distinct on the right
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            BatteryTile(
-                label = stringResource(R.string.battery_left),
-                reading = state.leftBattery,
-                inEar = state.earDetection.leftInEar,
+            Surface(
+                modifier = Modifier.weight(1.45f),
+                shape = ContinuousRoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    InlineBatteryMeter(
+                        label = stringResource(R.string.battery_left),
+                        reading = state.leftBattery,
+                        inEar = state.earDetection.leftInEar,
+                        modifier = Modifier.weight(1f),
+                    )
+                    InlineBatteryMeter(
+                        label = stringResource(R.string.battery_right),
+                        reading = state.rightBattery,
+                        inEar = state.earDetection.rightInEar,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            Surface(
                 modifier = Modifier.weight(1f),
-            )
-            BatteryTile(
-                label = stringResource(R.string.battery_right),
-                reading = state.rightBattery,
-                inEar = state.earDetection.rightInEar,
-                modifier = Modifier.weight(1f),
-            )
-            BatteryTile(
-                label = stringResource(R.string.battery_case),
-                reading = state.caseBattery,
-                inEar = false,
-                modifier = Modifier.weight(1f),
-            )
+                shape = ContinuousRoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Box(modifier = Modifier.padding(14.dp)) {
+                    InlineBatteryMeter(
+                        label = stringResource(R.string.battery_case),
+                        reading = state.caseBattery,
+                        inEar = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun BatteryTile(
+private fun InlineBatteryMeter(
     label: String,
     reading: BatteryReading,
     inEar: Boolean,
@@ -438,62 +459,36 @@ private fun BatteryTile(
         level <= 15 -> scheme.error
         else -> scheme.primary
     }
-    Surface(
-        modifier = modifier,
-        shape = ContinuousRoundedCornerShape(22.dp),
-        color = scheme.surfaceContainer,
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
+            Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+            if (reading.isCharging) {
+                Icon(
+                    imageVector = YoinSymbols.SparkleFilled,
+                    contentDescription = stringResource(R.string.status_charging),
+                    tint = scheme.tertiary,
+                    modifier = Modifier.size(13.dp),
                 )
-                if (reading.isCharging) {
-                    Icon(
-                        imageVector = YoinSymbols.SparkleFilled,
-                        contentDescription = stringResource(R.string.status_charging),
-                        tint = scheme.tertiary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                } else if (inEar) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primary),
-                    )
-                }
+            } else if (inEar) {
+                Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(scheme.primary))
             }
-            Text(
-                text = if (reading.isAvailable) "$level%" else "—",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-            )
+        }
+        Text(
+            text = if (reading.isAvailable) "$level%" else "—",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = scheme.onSurface,
+        )
+        Box(
+            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(scheme.surfaceContainerHighest),
+        ) {
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape)
-                    .background(scheme.surfaceContainerHighest),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .background(fillColor),
-                )
-            }
+                modifier = Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape).background(fillColor),
+            )
         }
     }
 }
@@ -505,7 +500,7 @@ private fun QuickAutoEqCard(
     onToggleBypass: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val isOn = eqState.enabled && !eqState.bypassed
+    val isOn = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -514,10 +509,7 @@ private fun QuickAutoEqCard(
         shape = ContinuousRoundedCornerShape(26.dp),
         color = if (isOn) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceContainer,
     ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -548,17 +540,22 @@ private fun QuickAutoEqCard(
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurface,
                         )
-                        Text(
-                            text = "${eqState.activeProfile.modelDisplayName}  ${eqState.intensityPercent}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = eqState.activeProfile.modelDisplayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = "${eqState.intensityPercent}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.primary,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
                 }
-                Switch(
-                    checked = isOn,
-                    onCheckedChange = { onToggleBypass() },
-                )
+                Switch(checked = isOn, onCheckedChange = { onToggleBypass() })
             }
             Box(
                 modifier = Modifier
@@ -572,6 +569,7 @@ private fun QuickAutoEqCard(
                     bands = eqState.activeProfile.bands,
                     intensityPercent = eqState.intensityPercent,
                     preampDb = eqState.projectedPreampDb,
+                    tilt = eqState.tilt,
                     compact = true,
                     active = isOn,
                 )
@@ -583,13 +581,9 @@ private fun QuickAutoEqCard(
 @Composable
 private fun SmartAudioSection(state: PodsUiState) {
     val haptic = LocalHapticFeedback.current
-    val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.section_smart_audio))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SmartChipTile(
                 icon = YoinSymbols.Mic,
                 label = stringResource(R.string.toggle_conversation_awareness),
@@ -634,33 +628,22 @@ private fun SmartChipTile(
 ) {
     val scheme = MaterialTheme.colorScheme
     val bg by animateColorAsState(
-        targetValue = if (checked) scheme.secondaryContainer else scheme.surfaceContainer,
+        targetValue = if (checked) scheme.primaryContainer else scheme.surfaceContainer,
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "smartBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (checked) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+        targetValue = if (checked) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "smartFg",
     )
     Surface(
-        modifier = modifier
-            .height(78.dp)
-            .clip(ContinuousRoundedCornerShape(22.dp))
-            .clickable { onClick() },
+        modifier = modifier.height(78.dp).clip(ContinuousRoundedCornerShape(22.dp)).clickable { onClick() },
         shape = ContinuousRoundedCornerShape(22.dp),
         color = bg,
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = fg,
-                modifier = Modifier.size(20.dp),
-            )
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
@@ -674,29 +657,85 @@ private fun SmartChipTile(
 }
 
 @Composable
-private fun FeatureEntriesSection(
+private fun FeatureBentoSection(
+    state: PodsUiState,
     onOpenControls: () -> Unit,
     onOpenHearing: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.section_more))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            EntryRow(
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BentoSquareCard(
                 icon = YoinSymbols.Headphones,
                 title = stringResource(R.string.entry_controls),
                 subtitle = stringResource(R.string.entry_controls_sub),
-                topRounded = true,
-                bottomRounded = false,
                 onClick = onOpenControls,
+                modifier = Modifier.weight(1f),
             )
-            EntryRow(
+            BentoSquareCard(
                 icon = YoinSymbols.Sparkle,
                 title = stringResource(R.string.entry_hearing),
                 subtitle = stringResource(R.string.entry_hearing_sub),
-                topRounded = false,
-                bottomRounded = true,
                 onClick = onOpenHearing,
+                modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+@Composable
+private fun BentoSquareCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier
+            .height(124.dp)
+            .clip(ContinuousRoundedCornerShape(24.dp))
+            .clickable { onClick() },
+        shape = ContinuousRoundedCornerShape(24.dp),
+        color = scheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(ContinuousRoundedCornerShape(13.dp))
+                        .background(scheme.surfaceContainerHighest),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(imageVector = icon, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(20.dp))
+                }
+                Icon(imageVector = YoinSymbols.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -722,10 +761,7 @@ internal fun EntryRow(
         else -> ContinuousRoundedCornerShape(6.dp)
     }
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .clickable { onClick() },
+        modifier = Modifier.fillMaxWidth().clip(shape).clickable { onClick() },
         shape = shape,
         color = scheme.surfaceContainer,
     ) {
@@ -735,40 +771,16 @@ internal fun EntryRow(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(ContinuousRoundedCornerShape(14.dp))
-                    .background(scheme.surfaceContainerHighest),
+                modifier = Modifier.size(40.dp).clip(ContinuousRoundedCornerShape(14.dp)).background(scheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = scheme.onSurface,
-                    modifier = Modifier.size(20.dp),
-                )
+                Icon(imageVector = icon, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(20.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
+                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Icon(
-                imageVector = YoinSymbols.ChevronRight,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
+            Icon(imageVector = YoinSymbols.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
         }
     }
 }

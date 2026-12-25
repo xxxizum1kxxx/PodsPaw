@@ -76,6 +76,14 @@
     <string name="eq_apply">Apply</string>
     <string name="eq_cancel">Cancel</string>
     <string name="eq_delete">Delete</string>
+    <string name="eq_layer_raw">Raw</string>
+    <string name="eq_layer_target">Target</string>
+    <string name="eq_layer_delta">Delta</string>
+    <string name="eq_layer_result">Result</string>
+    <string name="eq_tilt_section">Personal JM-1 tilt</string>
+    <string name="eq_bass_shelf">Bass shelf</string>
+    <string name="eq_spectral_tilt">Spectral tilt</string>
+    <string name="eq_treble_guard">Guard above 8 kHz</string>
 
     <!-- Controls & Hearing -->
     <string name="controls_press_hold">Press and hold</string>
@@ -91,6 +99,8 @@
     <string name="controls_camera">Camera control</string>
     <string name="controls_calls">Call controls</string>
     <string name="controls_rename">Rename</string>
+    <string name="controls_rename_note">Re-pair AirPods in Bluetooth settings to apply.</string>
+    <string name="controls_cycle_modes">Stem cycle modes</string>
     <string name="controls_save">Save</string>
     <string name="hearing_transparency_custom">Custom transparency</string>
     <string name="hearing_amplification">Amplification</string>
@@ -101,6 +111,7 @@
     <string name="hearing_aid">Hearing aid</string>
     <string name="hearing_own_voice">Own voice</string>
     <string name="hearing_media_assist">Media assist</string>
+    <string name="hearing_phone_assist">Phone assist</string>
     <string name="hearing_protection">Hearing protection</string>
 
     <!-- Settings -->
@@ -113,6 +124,12 @@
     <string name="settings_color_style">Color style</string>
     <string name="settings_style_expressive">Expressive</string>
     <string name="settings_style_system">System</string>
+    <string name="settings_seed_palette">Seed palette</string>
+    <string name="settings_seam_style">Top-bar seam</string>
+    <string name="seam_tide">Tide</string>
+    <string name="seam_dots">Dots</string>
+    <string name="seam_cookie">Cookie</string>
+    <string name="eq_ready">Ready</string>
     <string name="settings_anc_aura">Mode aura tint</string>
     <string name="settings_rail_right">Side rail on right</string>
     <string name="settings_notifications">Notifications</string>
@@ -121,10 +138,14 @@
     <string name="settings_notif_low_battery">Low battery alert</string>
     <string name="settings_notif_standby">Silent standby</string>
     <string name="settings_connection">Connection</string>
+    <string name="health_rom">ROM compatibility</string>
+    <string name="health_hidden_api">L2CAP hidden API</string>
+    <string name="health_xposed">Xposed hook</string>
     <string name="settings_auto_connect">Auto-connect</string>
     <string name="settings_ear_play_pause">Ear detection playback</string>
     <string name="settings_diagnostics">Diagnostics</string>
-    <string name="settings_copy_diag">Copy diagnostics</string>
+    <string name="settings_copy_diag">Copy</string>
+    <string name="settings_share_diag">Share</string>
     <string name="settings_clear_logs">Clear logs</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Version</string>

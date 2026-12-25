@@ -1,6 +1,7 @@
 package com.podspaw.service
 
 import android.annotation.SuppressLint
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Service
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
@@ -14,24 +15,30 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
+import com.podspaw.R
+import com.podspaw.audio.engine.ActiveMediaSessionTracker
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
+import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
-import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.BluetoothAacpClient
+import com.podspaw.protocol.ListeningMode
 
 /**
- * Lightweight companion service for AirPods connection events, inline notification
- * actions, and automatic audio-route detection for Auto-EQ (bypassing on phone speakers).
- *
- * Unlike LibrePods, PodsService does NOT post a permanent "Useless notification" when
- * disconnected; it only enters foreground with the clean live status card while AirPods
- * are connected (or if the user explicitly enables Silent Standby Monitor).
+ * Companion service uniting:
+ * - Dual-transport [BluetoothAacpClient] (BR/EDR L2CAP AACP + ATT + BLE Proximity)
+ * - [ActiveMediaSessionTracker] (auto-yield EQ during calls/VoIP)
+ * - [EarDetectionMediaController] (in-ear play/resume & out-of-ear pause)
+ * - Localized 2-channel [PodsNotificationManager] (with API 31+ FGS safety guard)
+ * - Material You Home Screen Widget updates
  */
 class PodsService : Service() {
     private lateinit var notificationManager: PodsNotificationManager
     private lateinit var audioManager: AudioManager
     private lateinit var aacpClient: BluetoothAacpClient
+    private lateinit var mediaController: EarDetectionMediaController
+    private lateinit var sessionTracker: ActiveMediaSessionTracker
     private var isForeground = false
 
     private val actionReceiver = object : BroadcastReceiver() {
@@ -39,25 +46,29 @@ class PodsService : Service() {
             when (intent?.action) {
                 PodsNotificationManager.ACTION_CYCLE_ANC -> {
                     PodsRepository.cycleListeningMode()
-                    syncNotification()
+                    syncSurface()
                 }
-
                 PodsNotificationManager.ACTION_TOGGLE_EQ -> {
                     PodsRepository.autoEq.toggleBypass()
-                    syncNotification()
+                    syncSurface()
                 }
-
+                ACTION_SET_MODE -> {
+                    val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
+                    if (code in 1..4) {
+                        PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
+                        syncSurface()
+                    }
+                }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     DiagnosticsLog.log("Service", "Bluetooth ACL disconnected")
                     PodsRepository.onDisconnected()
-                    syncNotification()
+                    mediaController.reset()
+                    syncSurface()
                 }
-
                 "android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION" -> {
                     val sessionId = intent.getIntExtra("android.media.extra.AUDIO_SESSION", -1)
                     if (sessionId > 0) PodsRepository.autoEq.onSessionOpened(sessionId)
                 }
-
                 "android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION" -> {
                     val sessionId = intent.getIntExtra("android.media.extra.AUDIO_SESSION", -1)
                     if (sessionId > 0) PodsRepository.autoEq.onSessionClosed(sessionId)
@@ -67,23 +78,23 @@ class PodsService : Service() {
     }
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
-            evaluateAudioRoute()
-        }
-
-        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
-            evaluateAudioRoute()
-        }
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = evaluateAudioRoute()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = evaluateAudioRoute()
     }
 
     override fun onCreate() {
         super.onCreate()
         notificationManager = PodsNotificationManager(this)
         audioManager = getSystemService(AudioManager::class.java)
+        mediaController = EarDetectionMediaController(this)
+        sessionTracker = ActiveMediaSessionTracker(audioManager) { playing, inCall ->
+            PodsRepository.autoEq.onPlaybackStateChanged(playing, inCall)
+        }
 
         val filter = IntentFilter().apply {
             addAction(PodsNotificationManager.ACTION_CYCLE_ANC)
             addAction(PodsNotificationManager.ACTION_TOGGLE_EQ)
+            addAction(ACTION_SET_MODE)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction("android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION")
             addAction("android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION")
@@ -91,39 +102,45 @@ class PodsService : Service() {
         ContextCompat.registerReceiver(this, actionReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
 
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
+        sessionTracker.start()
+
         aacpClient = BluetoothAacpClient(this)
-        PodsRepository.onListeningModeCommand = { aacpClient.send(AacpPacketCodec.encodeListeningMode(it)) }
-        PodsRepository.onConversationalAwarenessCommand = {
-            aacpClient.send(AacpPacketCodec.encodeConversationalAwareness(it))
-        }
-        PodsRepository.onAdaptiveStrengthCommand = {
-            aacpClient.send(AacpPacketCodec.encodeAdaptiveStrength(it))
-        }
-        PodsRepository.onHardwareEqCommand = { aacpClient.send(it.toPacket()) }
-        PodsRepository.onRenameCommand = { aacpClient.send(AacpPacketCodec.encodeRenamePacket(it)) }
-        PodsRepository.onStateUpdatedForNotification = { syncNotification() }
+        PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
+        PodsRepository.onSendAttWrite = { handle, data -> aacpClient.writeAtt(handle, data) }
+        PodsRepository.onEarDetectionEvent = { ear -> mediaController.onEarStateChanged(ear) }
+        PodsRepository.onStateUpdatedForNotification = { syncSurface() }
         aacpClient.start()
+
         evaluateAudioRoute()
-        syncNotification()
+        syncSurface()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        syncNotification()
+        syncSurface()
         return START_STICKY
     }
 
     @SuppressLint("InlinedApi")
-    private fun syncNotification() {
+    private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqTag = PodsRepository.activeEqTag()
+        val localizedMode = when (state.listeningMode) {
+            ListeningMode.OFF -> getString(R.string.mode_off)
+            ListeningMode.TRANSPARENCY -> getString(R.string.mode_transparency)
+            ListeningMode.ADAPTIVE -> getString(R.string.mode_adaptive)
+            ListeningMode.ANC -> getString(R.string.mode_anc)
+        }
+        val title = "${state.deviceName}  $localizedMode"
+        val body = buildList {
+            if (state.batterySummary.isNotBlank()) add(state.batterySummary)
+            if (!eqTag.isNullOrBlank()) add(eqTag)
+        }.joinToString("   ").ifBlank { getString(R.string.status_connected) }
+
         if (state.isConnected) {
             val notification = notificationManager.buildLiveNotification(
-                title = "${state.deviceName}  ${state.listeningMode.name}",
-                body = buildList {
-                    if (state.batterySummary.isNotBlank()) add(state.batterySummary)
-                    if (!eqTag.isNullOrBlank()) add(eqTag)
-                }.joinToString("   ").ifBlank { "Connected" },
-                showActions = com.podspaw.core.settings.AppSettings.liveNotificationActions.value,
+                title = title,
+                body = body,
+                showActions = AppSettings.liveNotificationActions.value,
             )
             if (!isForeground) {
                 try {
@@ -137,15 +154,18 @@ class PodsService : Service() {
                         startForeground(PodsNotificationManager.NOTIF_ID_LIVE_STATUS, notification)
                     }
                     isForeground = true
+                } catch (e: ForegroundServiceStartNotAllowedException) {
+                    DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
                 } catch (t: Throwable) {
                     DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
                 }
             }
-        } else if (isForeground && !com.podspaw.core.settings.AppSettings.silentStandbyMonitor.value) {
+        } else if (isForeground && !AppSettings.silentStandbyMonitor.value) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
         }
         notificationManager.update(state, eqTag)
+        PodsWidgetUpdater.updateAll(this, state)
     }
 
     private fun evaluateAudioRoute() {
@@ -153,27 +173,20 @@ class PodsService : Service() {
         val routedToBt = outputs.any { info ->
             info.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 info.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    (info.type == AudioDeviceInfo.TYPE_BLE_HEADSET || info.type == AudioDeviceInfo.TYPE_BLE_SPEAKER))
+                info.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                info.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
         }
         PodsRepository.autoEq.onAudioRouteChanged(routedToBt)
     }
 
     override fun onDestroy() {
-        try {
-            unregisterReceiver(actionReceiver)
-        } catch (_: Throwable) {
-        }
-        try {
-            audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
-        } catch (_: Throwable) {
-        }
+        runCatching { unregisterReceiver(actionReceiver) }
+        runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        if (::sessionTracker.isInitialized) sessionTracker.stop()
         if (::aacpClient.isInitialized) aacpClient.stop()
-        PodsRepository.onListeningModeCommand = null
-        PodsRepository.onConversationalAwarenessCommand = null
-        PodsRepository.onAdaptiveStrengthCommand = null
-        PodsRepository.onHardwareEqCommand = null
-        PodsRepository.onRenameCommand = null
+        PodsRepository.onSendAacpPacket = null
+        PodsRepository.onSendAttWrite = null
+        PodsRepository.onEarDetectionEvent = null
         PodsRepository.onStateUpdatedForNotification = null
         PodsRepository.autoEq.releaseAllBackends()
         super.onDestroy()
@@ -182,11 +195,13 @@ class PodsService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
+        const val EXTRA_MODE_CODE = "mode_code"
+
         fun startIfNeeded(context: Context) {
-            val intent = Intent(context, PodsService::class.java)
-            try {
-                context.startService(intent)
-            } catch (t: Throwable) {
+            runCatching {
+                context.startService(Intent(context, PodsService::class.java))
+            }.onFailure { t ->
                 DiagnosticsLog.log("Service", "startService skipped: ${t.message}")
             }
         }

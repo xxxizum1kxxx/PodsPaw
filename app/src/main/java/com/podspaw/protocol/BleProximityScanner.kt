@@ -1,0 +1,211 @@
+package com.podspaw.protocol
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import com.podspaw.data.DiagnosticsLog
+import java.util.Base64
+
+data class BleProximityStatus(
+    val address: String,
+    val modelName: String,
+    val leftBattery: Int?,
+    val rightBattery: Int?,
+    val caseBattery: Int?,
+    val leftCharging: Boolean,
+    val rightCharging: Boolean,
+    val caseCharging: Boolean,
+    val leftInEar: Boolean,
+    val rightInEar: Boolean,
+    val lidOpen: Boolean,
+    val exactPrecision: Boolean,
+    val lastSeenMs: Long = System.currentTimeMillis(),
+)
+
+/**
+ * Pure-Kotlin decoder for Apple Continuity Proximity Pairing BLE advertisements
+ * (`Manufacturer ID 0x004C`, header `0x07 0x19`).
+ */
+object AppleProximityDecoder {
+    const val APPLE_MANUFACTURER_ID = 0x004C
+
+    private val modelNames = mapOf(
+        0x0E20 to "AirPods Pro 1",
+        0x1420 to "AirPods Pro 2",
+        0x2420 to "AirPods Pro 2 (USB-C)",
+        0x2720 to "AirPods Pro 3",
+        0x0220 to "AirPods 1",
+        0x0F20 to "AirPods 2",
+        0x1320 to "AirPods 3",
+        0x1920 to "AirPods 4",
+        0x1B20 to "AirPods 4 (ANC)",
+        0x0A20 to "AirPods Max",
+        0x1F20 to "AirPods Max (USB-C)",
+    )
+
+    fun decode(
+        address: String,
+        data: ByteArray,
+        encKey: ByteArray? = null,
+    ): BleProximityStatus? {
+        if (data.size < 11) return null
+        if (data[0] != 0x07.toByte() || data[1] != 0x19.toByte()) return null
+
+        val modelId = ((data[3].toInt() and 0xFF) shl 8) or (data[4].toInt() and 0xFF)
+        val modelName = modelNames[modelId] ?: "AirPods"
+
+        val status = data[5].toInt() and 0xFF
+        val lid = data[8].toInt() and 0xFF
+        val lidOpen = ((lid shr 3) and 0x01) == 0
+
+        val primaryLeft = ((status shr 5) and 0x01) == 1
+        val thisInCase = ((status shr 6) and 0x01) == 1
+        val xorFactor = primaryLeft xor thisInCase
+        val leftInEar = if (xorFactor) (status and 0x08) != 0 else (status and 0x02) != 0
+        val rightInEar = if (xorFactor) (status and 0x02) != 0 else (status and 0x08) != 0
+        val flipped = !primaryLeft
+
+        val decrypted = encKey?.let { BluetoothCryptography.decryptProximityTail(data, it) }
+        if (decrypted != null && decrypted.size == 16) {
+            val lByte = decrypted[if (flipped) 2 else 1].toInt() and 0xFF
+            val rByte = decrypted[if (flipped) 1 else 2].toInt() and 0xFF
+            val cByte = decrypted[3].toInt() and 0xFF
+            return BleProximityStatus(
+                address = address,
+                modelName = modelName,
+                leftBattery = (lByte and 0x7F).takeIf { it in 0..100 },
+                rightBattery = (rByte and 0x7F).takeIf { it in 0..100 },
+                caseBattery = (cByte and 0x7F).takeIf { it in 0..100 && cByte != 0xFF },
+                leftCharging = (lByte and 0x80) != 0,
+                rightCharging = (rByte and 0x80) != 0,
+                caseCharging = (cByte and 0x80) != 0,
+                leftInEar = leftInEar,
+                rightInEar = rightInEar,
+                lidOpen = lidOpen,
+                exactPrecision = true,
+            )
+        }
+
+        // Unencrypted 10%-step fallback nibbles
+        val podsBattery = data[6].toInt() and 0xFF
+        val flagsCase = data[7].toInt() and 0xFF
+        val leftNib = if (flipped) (podsBattery shr 4) and 0x0F else podsBattery and 0x0F
+        val rightNib = if (flipped) podsBattery and 0x0F else (podsBattery shr 4) and 0x0F
+        val caseNib = flagsCase and 0x0F
+        val flags = (flagsCase shr 4) and 0x0F
+
+        fun nibToPct(n: Int): Int? = when (n) {
+            in 0x0..0x9 -> n * 10
+            in 0xA..0xE -> 100
+            else -> null
+        }
+
+        return BleProximityStatus(
+            address = address,
+            modelName = modelName,
+            leftBattery = nibToPct(leftNib),
+            rightBattery = nibToPct(rightNib),
+            caseBattery = nibToPct(caseNib),
+            leftCharging = if (flipped) (flags and 0x02) != 0 else (flags and 0x01) != 0,
+            rightCharging = if (flipped) (flags and 0x01) != 0 else (flags and 0x02) != 0,
+            caseCharging = (flags and 0x04) != 0,
+            leftInEar = leftInEar,
+            rightInEar = rightInEar,
+            lidOpen = lidOpen,
+            exactPrecision = false,
+        )
+    }
+}
+
+/**
+ * Low-overhead BLE proximity scanner for AirPods lid-open and pre-L2CAP battery updates.
+ * Automatically verifies RPA against the stored IRK when available and decrypts 1%-resolution
+ * battery bytes using ENC_KEY.
+ */
+class BleProximityScanner(
+    private val context: Context,
+    private val onStatus: (BleProximityStatus) -> Unit,
+) {
+    private var scanner: BluetoothLeScanner? = null
+    private var callback: ScanCallback? = null
+    private val trustedAddresses = mutableSetOf<String>()
+    private var irk: ByteArray? = null
+    private var encKey: ByteArray? = null
+
+    fun setProximityKeys(irkBytes: ByteArray?, encKeyBytes: ByteArray?) {
+        irk = irkBytes
+        encKey = encKeyBytes
+        trustedAddresses.clear()
+        val sp = context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE).edit()
+        if (irkBytes != null) sp.putString("IRK", Base64.getEncoder().encodeToString(irkBytes))
+        if (encKeyBytes != null) sp.putString("ENC_KEY", Base64.getEncoder().encodeToString(encKeyBytes))
+        sp.apply()
+    }
+
+    private fun loadKeysIfNeeded() {
+        val sp = context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE)
+        if (irk == null) {
+            sp.getString("IRK", null)?.let { runCatching { irk = Base64.getDecoder().decode(it) } }
+        }
+        if (encKey == null) {
+            sp.getString("ENC_KEY", null)?.let { runCatching { encKey = Base64.getDecoder().decode(it) } }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun start() {
+        if (callback != null) return
+        loadKeysIfNeeded()
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        if (!adapter.isEnabled) return
+        scanner = adapter.bluetoothLeScanner ?: return
+
+        val mfg = ByteArray(27).also { it[0] = 0x07; it[1] = 0x19 }
+        val mask = ByteArray(27).also { it[0] = -1; it[1] = -1 }
+        val filter = ScanFilter.Builder()
+            .setManufacturerData(AppleProximityDecoder.APPLE_MANUFACTURER_ID, mfg, mask)
+            .build()
+        val settings = ScanSettings.Builder()
+            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+            .setReportDelay(0L)
+            .build()
+
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val data = result.scanRecord?.getManufacturerSpecificData(AppleProximityDecoder.APPLE_MANUFACTURER_ID)
+                    ?: return
+                val addr = result.device.address ?: return
+                val storedIrk = irk
+                if (storedIrk != null && addr !in trustedAddresses) {
+                    if (!BluetoothCryptography.verifyRpa(addr, storedIrk)) return
+                    trustedAddresses += addr
+                }
+                AppleProximityDecoder.decode(addr, data, encKey)?.let(onStatus)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                DiagnosticsLog.log("BLE", "Scan failed: error=$errorCode")
+            }
+        }
+        callback = cb
+        runCatching {
+            scanner?.startScan(listOf(filter), settings, cb)
+            DiagnosticsLog.log("BLE", "Proximity scanner started")
+        }.onFailure { t ->
+            DiagnosticsLog.log("BLE", "Scan start skipped: ${t.message}")
+            callback = null
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun stop() {
+        val cb = callback ?: return
+        runCatching { scanner?.stopScan(cb) }
+        callback = null
+    }
+}

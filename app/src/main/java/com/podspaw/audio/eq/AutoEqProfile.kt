@@ -46,4 +46,8 @@ data class AutoEqProfile(
     val bands: List<PeqBand>,
     val sourceNote: String = "B&K 5128 / AutoEQ reference",
     val isBuiltIn: Boolean = true,
+    /** Optional 64-point log-spaced (20 Hz–20 kHz) raw measurement normalized near 500–1000 Hz. */
+    val rawResponsePointsDb: List<Float> = emptyList(),
+    /** Optional 64-point log-spaced (20 Hz–20 kHz) target curve normalized near 500–1000 Hz. */
+    val targetResponsePointsDb: List<Float> = emptyList(),
 )

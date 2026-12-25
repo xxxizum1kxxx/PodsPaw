@@ -30,7 +30,7 @@ class AutoEqControllerTest {
     @Test
     fun autoMatchesModelOnConnectAndBypassesOnDisconnect() {
         val created = mutableListOf<FakeBackend>()
-        val controller = AutoEqController { FakeBackend(it).also(created::add) }
+        val controller = AutoEqController(backendFactory = { FakeBackend(it).also(created::add) })
 
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_3")
         assertEquals("pro3_jm1_tilt", controller.state.value.activeProfile.id)
@@ -46,7 +46,7 @@ class AutoEqControllerTest {
     @Test
     fun sessionModeAttachesOnlyToOpenSessions() {
         val created = mutableMapOf<Int, FakeBackend>()
-        val controller = AutoEqController { FakeBackend(it).also { b -> created[it] = b } }
+        val controller = AutoEqController(backendFactory = { FakeBackend(it).also { b -> created[it] = b } })
 
         controller.setEngineMode(EqEngineMode.SESSION)
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
@@ -63,7 +63,7 @@ class AutoEqControllerTest {
 
     @Test
     fun bypassAndIntensityScaleSafely() {
-        val controller = AutoEqController { FakeBackend(it) }
+        val controller = AutoEqController(backendFactory = { FakeBackend(it) })
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
         assertTrue(controller.state.value.isEffectivelyActive)
 

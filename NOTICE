@@ -28,7 +28,11 @@ Upstream References & Derived Components
    License: MIT License
    Included as a source composite build under third_party/yoin-symbols/.
 
-5. Auto-EQ Acoustic Reference Data
-   Target curves and compensation presets are informed by publicly documented
-   B&K 5128 diffuse-field / JM-1 and Harman IE 2019v2 targets and community
-   measurements (Squiglink / AutoEQ methodology).
+5. Auto-EQ Acoustic Reference Data (https://github.com/jaakkopasanen/AutoEq)
+   License: MIT License
+   Built-in presets for AirPods Pro 2, AirPods Pro 1, AirPods 4 (ANC), and
+   AirPods Max are fitted against public B&K 5128 frequency-response CSVs and
+   target curves (`JM-1 with Harman filters`, `Diffuse field 5128 -1dB per
+   octave`, `Harman in-ear 2019`) from the AutoEq project (rtings /
+   HypetheSonics measurements). AirPods Pro 3 presets remain clearly marked
+   literature-grounded estimates pending published 5128 CSV measurements.

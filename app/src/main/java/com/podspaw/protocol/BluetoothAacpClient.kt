@@ -1,6 +1,7 @@
 package com.podspaw.protocol
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
@@ -8,6 +9,7 @@ import android.content.Context
 import android.os.ParcelUuid
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.StemPressAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -19,50 +21,72 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 
+object StemPressActionWire {
+    fun toCode(action: StemPressAction): Int = when (action) {
+        StemPressAction.NOISE_CONTROL -> 1
+        StemPressAction.DIGITAL_ASSISTANT -> 2
+        StemPressAction.OFF -> 3
+    }
+}
+
 /**
- * Clean, API 31-safe Bluetooth L2CAP/AACP client for Apple AirPods.
- *
- * - Discovers paired AirPods via `bondedDevices` (checking Apple's AAP service UUID).
- * - Connects over L2CAP (PSM 0x1001) using public API or hidden reflection fallback where needed.
- * - Retries silently with exponential backoff (never spamming heads-up notifications).
- * - Feeds decoded Battery, Ear Detection, Listening Mode, and Custom EQ frames into [PodsRepository].
+ * Dual-transport Classic BR/EDR L2CAP AirPods client:
+ * - **AACP (`PSM 0x1001`)** framed via [AacpStreamFramer] for battery, ear detection, listening mode,
+ *   device info (`0x1D`), multipoint (`0x2E`), proximity keys (`0x31`), head tracking (`0x17`),
+ *   custom EQ (`0x63`), and rename (`0x1A`).
+ * - **ATT (`PSM 0x001F`)** via [AttEngine] for 100/104-byte Custom Transparency (`0x18`),
+ *   Hearing Aid (`0x2A`), and Loud Sound Reduction (`0x1B`).
+ * - **BLE Proximity** via [BleProximityScanner] for lid-open & pre-connection battery telemetry.
  */
 class BluetoothAacpClient(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val framer = AacpStreamFramer()
+    private val headEngine = HeadGestureEngine { gesture -> PodsRepository.onHeadGesture(gesture) }
+    private val bleScanner = BleProximityScanner(context) { status -> PodsRepository.onBleProximityUpdate(status) }
+
+    val attEngine = AttEngine { handle, value ->
+        when (handle) {
+            AttHandle.TRANSPARENCY -> {
+                AttStructs.decodeTransparency(value)?.let {
+                    PodsRepository.updateTransparency(it, fromRemote = true)
+                }
+            }
+            AttHandle.HEARING_AID -> {
+                AttStructs.decodeHearingAid(value)?.let {
+                    PodsRepository.updateHearingAid(it, rawTemplate = value, fromRemote = true)
+                }
+            }
+            AttHandle.LOUD_SOUND_REDUCTION -> {
+                if (value.isNotEmpty()) {
+                    PodsRepository.setLoudSoundReduction(value[0] == 0x01.toByte(), fromRemote = true)
+                }
+            }
+        }
+    }
+
     private var connectJob: Job? = null
-    private var socket: BluetoothSocket? = null
-    private var outputStream: OutputStream? = null
+    private var aacpSocket: BluetoothSocket? = null
+    private var aacpOut: OutputStream? = null
 
     companion object {
         val APPLE_AAP_UUID: UUID = UUID.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a")
-        const val AACP_PSM = 0x1001
-
-        private val HANDSHAKE_PACKET = byteArrayOf(
-            0x00, 0x00, 0x04, 0x00, 0x01, 0x00, 0x02, 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        )
-        private val SET_SPECIFIC_FEATURES = byteArrayOf(
-            0x04, 0x00, 0x04, 0x00, 0x4D, 0x00, 0xFF.toByte(), 0x00,
-            0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        )
-        private val REQUEST_NOTIFICATIONS = byteArrayOf(
-            0x04, 0x00, 0x04, 0x00, 0x0F, 0x00, 0xFF.toByte(), 0xFF.toByte(),
-            0xFF.toByte(), 0xFF.toByte(),
-        )
+        val APPLE_ATT_UUID: UUID = UUID.fromString("00001800-0000-1000-8000-00805f9b34fb")
     }
 
-    @SuppressLint("MissingPermission")
     fun start() {
         if (connectJob?.isActive == true) return
+        bleScanner.start()
         connectJob = scope.launch {
             var backoffMs = 1500L
             while (isActive) {
-                val device = findPairedAirPods()
-                if (device == null) {
+                val manager = context.getSystemService(BluetoothManager::class.java)
+                val adapter = manager?.adapter
+                val device = adapter?.let { findPairedAirPods(it) }
+                if (adapter == null || device == null) {
                     delay(5000L)
                     continue
                 }
-                val connected = tryConnectAndPump(device)
+                val connected = tryConnectAndPump(adapter, device)
                 if (connected) {
                     backoffMs = 1500L
                 } else {
@@ -76,11 +100,14 @@ class BluetoothAacpClient(private val context: Context) {
     fun stop() {
         connectJob?.cancel()
         connectJob = null
-        closeSocket()
+        bleScanner.stop()
+        attEngine.detach()
+        PodsRepository.onAttStateChanged(false)
+        closeAacp()
     }
 
     fun send(packet: ByteArray): Boolean {
-        val out = outputStream ?: return false
+        val out = aacpOut ?: return false
         return try {
             synchronized(this) {
                 out.write(packet)
@@ -93,52 +120,67 @@ class BluetoothAacpClient(private val context: Context) {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun findPairedAirPods(): BluetoothDevice? {
-        val manager = context.getSystemService(BluetoothManager::class.java) ?: return null
-        val adapter = manager.adapter ?: return null
-        if (!adapter.isEnabled) return null
-        return try {
-            adapter.bondedDevices?.firstOrNull { device ->
-                val uuids: Array<ParcelUuid>? = device.uuids
-                val hasAap = uuids?.any { it.uuid == APPLE_AAP_UUID } == true
-                val nameHit = device.name?.contains("AirPods", ignoreCase = true) == true
-                hasAap || nameHit
-            }
-        } catch (t: Throwable) {
-            DiagnosticsLog.log("AACP", "Bonded device scan failed: ${t.message}")
-            null
-        }
+    fun writeAtt(handle: AttHandle, data: ByteArray) {
+        if (!attEngine.isConnected) return
+        attEngine.writeDebounced(handle, data)
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun tryConnectAndPump(device: BluetoothDevice): Boolean {
+    private fun findPairedAirPods(adapter: BluetoothAdapter): BluetoothDevice? {
+        if (!adapter.isEnabled) return null
+        return runCatching {
+            adapter.bondedDevices?.firstOrNull { device ->
+                val hasAap = device.uuids?.any { it.uuid == APPLE_AAP_UUID } == true
+                val nameHit = device.name?.contains("AirPods", ignoreCase = true) == true
+                hasAap || nameHit
+            }
+        }.onFailure { t ->
+            DiagnosticsLog.log("AACP", "Bonded device scan failed: ${t.message}")
+        }.getOrNull()
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun tryConnectAndPump(adapter: BluetoothAdapter, device: BluetoothDevice): Boolean {
         val sock = try {
-            createL2capSocket(device)
+            ClassicL2capSocketFactory.createBrEdrL2capSocket(
+                adapter = adapter,
+                device = device,
+                psm = ClassicL2capSocketFactory.PSM_AACP,
+                uuid = ParcelUuid(APPLE_AAP_UUID),
+            )
         } catch (t: Throwable) {
-            DiagnosticsLog.log("AACP", "L2CAP create failed for ${device.address}: ${t.message}")
+            DiagnosticsLog.log("AACP", "BR/EDR L2CAP create failed: ${t.message}")
             return false
-        } ?: return false
+        }
 
         return try {
             sock.connect()
-            socket = sock
-            outputStream = sock.outputStream
-            val model = AirPodsModels.guessByName(device.name)
-            PodsRepository.onConnected(device.name ?: model.shortName, device.address, model)
+            aacpSocket = sock
+            aacpOut = sock.outputStream
+            framer.reset()
+            headEngine.reset()
 
-            // Send Apple AAP handshake & enable status notifications
-            send(HANDSHAKE_PACKET)
-            send(SET_SPECIFIC_FEATURES)
-            send(REQUEST_NOTIFICATIONS)
+            val guessed = AirPodsModels.guessByName(device.name)
+            PodsRepository.onConnected(device.name ?: guessed.shortName, device.address, guessed)
+
+            // Real Apple AAP initialization sequence
+            send(AacpPacketCodec.handshakePacket())
+            send(AacpPacketCodec.setFeatureFlagsPacket())
+            send(AacpPacketCodec.requestNotificationsPacket())
+            send(AacpPacketCodec.requestProximityKeysPacket())
+
+            // Attach companion ATT channel on PSM 0x001F (best-effort)
+            scope.launch { attachAttBestEffort(adapter, device) }
 
             readLoop(sock.inputStream)
             true
         } catch (t: Throwable) {
-            DiagnosticsLog.log("AACP", "Connection dropped (${device.name}): ${t.message}")
+            DiagnosticsLog.log("AACP", "Session dropped (${device.name}): ${t.message}")
             false
         } finally {
-            closeSocket()
+            attEngine.detach()
+            PodsRepository.onAttStateChanged(false)
+            closeAacp()
             if (PodsRepository.state.value.isConnected && !PodsRepository.state.value.previewDemoMode) {
                 PodsRepository.onDisconnected()
             }
@@ -146,88 +188,125 @@ class BluetoothAacpClient(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun createL2capSocket(device: BluetoothDevice): BluetoothSocket? {
-        return try {
-            device.createInsecureL2capChannel(AACP_PSM)
-        } catch (_: Throwable) {
-            // Fallback via RFCOMM-style reflection for devices where L2CAP needs explicit socket type
-            try {
-                val method = device.javaClass.getMethod("createInsecureRfcommSocketToServiceRecord", UUID::class.java)
-                method.invoke(device, APPLE_AAP_UUID) as? BluetoothSocket
-            } catch (t: Throwable) {
-                DiagnosticsLog.log("AACP", "Socket fallback unavailable: ${t.message}")
-                null
+    private suspend fun attachAttBestEffort(adapter: BluetoothAdapter, device: BluetoothDevice) {
+        try {
+            val attSock = ClassicL2capSocketFactory.createBrEdrL2capSocket(
+                adapter = adapter,
+                device = device,
+                psm = ClassicL2capSocketFactory.PSM_ATT,
+                uuid = ParcelUuid(APPLE_ATT_UUID),
+            )
+            attSock.connect()
+            attEngine.attach(attSock)
+            PodsRepository.onAttStateChanged(true)
+            attEngine.enableNotifications()
+            attEngine.read(AttHandle.TRANSPARENCY)?.let { data ->
+                AttStructs.decodeTransparency(data)?.let {
+                    PodsRepository.updateTransparency(it, fromRemote = true)
+                }
             }
+            attEngine.read(AttHandle.HEARING_AID)?.let { data ->
+                AttStructs.decodeHearingAid(data)?.let {
+                    PodsRepository.updateHearingAid(it, rawTemplate = data, fromRemote = true)
+                }
+            }
+        } catch (t: Throwable) {
+            DiagnosticsLog.log("ATT", "Optional PSM 0x001F unavailable: ${t.message}")
+            PodsRepository.onAttStateChanged(false)
         }
     }
 
     private fun readLoop(input: InputStream) {
-        val buffer = ByteArray(1024)
-        while (socket?.isConnected == true) {
-            val read = input.read(buffer)
+        val chunk = ByteArray(1024)
+        while (aacpSocket?.isConnected == true) {
+            val read = input.read(chunk)
             if (read <= 0) break
-            handleIncomingFrame(buffer.copyOf(read))
+            val frames = framer.feed(chunk, read)
+            for (frame in frames) {
+                handleFrame(frame)
+            }
         }
     }
 
-    private fun handleIncomingFrame(frame: ByteArray) {
-        if (frame.size < 6 || frame[0] != AacpOpcodes.HEADER_BYTES) return
-        val opcode = frame[4]
-        val payload = frame.copyOfRange(6, frame.size)
-        when (opcode) {
+    private fun handleFrame(frame: ByteArray) {
+        if (frame.size < 6 || frame[0] != AacpOpcodes.HEADER_BYTE_0) return
+        when (val opcode = frame[4]) {
             AacpOpcodes.BATTERY_INFO -> {
+                val payload = frame.copyOfRange(6, frame.size)
                 val readings = AacpPacketCodec.decodeBattery(payload)
-                if (readings.isNotEmpty()) {
-                    PodsRepository.updateBatteries(readings)
-                }
+                if (readings.isNotEmpty()) PodsRepository.updateBatteries(readings)
             }
 
             AacpOpcodes.EAR_DETECTION -> {
-                AacpPacketCodec.decodeEarDetection(payload)?.let {
-                    PodsRepository.updateEarDetection(it)
-                }
+                val payload = frame.copyOfRange(6, frame.size)
+                AacpPacketCodec.decodeEarDetection(payload)?.let { PodsRepository.updateEarDetection(it) }
             }
 
             AacpOpcodes.CONTROL_COMMAND -> {
-                if (payload.size >= 2) {
-                    val id = payload[0]
-                    val value = payload.copyOfRange(1, payload.size)
-                    when (id) {
-                        ControlCommandId.LISTENING_MODE.code -> {
-                            AacpPacketCodec.decodeListeningMode(value)?.let {
-                                PodsRepository.setListeningMode(it)
-                            }
-                        }
-
-                        ControlCommandId.CONVERSATION_AWARENESS_CONFIG.code -> {
-                            if (value.isNotEmpty()) {
-                                PodsRepository.setConversationalAwareness(value[0] == 0x01.toByte())
-                            }
-                        }
+                val cmd = AacpPacketCodec.decodeControlCommand(frame) ?: return
+                val first = cmd.value.firstOrNull() ?: return
+                when (cmd.identifier) {
+                    ControlCommandId.LISTENING_MODE -> {
+                        PodsRepository.setListeningMode(ListeningMode.fromCode(first), fromRemote = true)
                     }
+                    ControlCommandId.AUTO_ANC_STRENGTH -> {
+                        PodsRepository.setAdaptiveStrength(first.toInt() and 0xFF, fromRemote = true)
+                    }
+                    ControlCommandId.CONVERSATION_DETECT_CONFIG -> {
+                        PodsRepository.setConversationalAwareness(first == 0x01.toByte(), fromRemote = true)
+                    }
+                    ControlCommandId.ADAPTIVE_VOLUME_CONFIG -> {
+                        PodsRepository.setPersonalizedVolume(first == 0x01.toByte(), fromRemote = true)
+                    }
+                    ControlCommandId.PPE_TOGGLE_CONFIG -> {
+                        PodsRepository.setLoudSoundReduction(first == 0x01.toByte(), fromRemote = true)
+                    }
+                    else -> Unit
+                }
+            }
+
+            AacpOpcodes.INFORMATION -> {
+                AacpPacketCodec.decodeInformationPacket(frame)?.let { info ->
+                    PodsRepository.onDeviceInfoReceived(info)
+                }
+            }
+
+            AacpOpcodes.PROXIMITY_KEYS_RSP -> {
+                val keys = AacpPacketCodec.decodeProximityKeysResponse(frame)
+                if (keys.isNotEmpty()) {
+                    bleScanner.setProximityKeys(
+                        irkBytes = keys[ProximityKeyType.IRK],
+                        encKeyBytes = keys[ProximityKeyType.ENC_KEY],
+                    )
+                    DiagnosticsLog.log("BLE", "Stored proximity keys: ${keys.keys}")
+                }
+            }
+
+            AacpOpcodes.CONNECTED_DEVICES -> {
+                val peers = AacpPacketCodec.decodeConnectedDevices(frame)
+                PodsRepository.onConnectedPeersUpdated(peers)
+            }
+
+            AacpOpcodes.HEAD_TRACKING -> {
+                headEngine.processPacket(frame)?.let { sample ->
+                    PodsRepository.onHeadOrientation(sample)
                 }
             }
 
             AacpOpcodes.CUSTOM_EQ -> {
-                HardwareCustomEq.fromPacket(frame.copyOfRange(4, frame.size))?.let {
-                    PodsRepository.updateHardwareEq(it)
+                HardwareCustomEq.fromPacket(frame)?.let {
+                    PodsRepository.updateHardwareEq(it, fromRemote = true)
                 }
             }
+
+            else -> DiagnosticsLog.log("AACP", "Unhandled opcode 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B)")
         }
     }
 
-    private fun closeSocket() {
-        try {
-            outputStream?.close()
-        } catch (_: Throwable) {
-        } finally {
-            outputStream = null
-        }
-        try {
-            socket?.close()
-        } catch (_: Throwable) {
-        } finally {
-            socket = null
-        }
+    private fun closeAacp() {
+        runCatching { aacpOut?.close() }
+        runCatching { aacpSocket?.close() }
+        aacpOut = null
+        aacpSocket = null
     }
 }
