@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
+import com.podspaw.audio.engine.AutoEqEngineStatus
 import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.audio.eq.AutoEqParser
@@ -167,6 +168,15 @@ fun AutoEqScreen() {
                     )
                 },
                 onToggleBypass = toggleBypass,
+                onRetryEngine = {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    PodsRepository.autoEq.retryEngine()
+                },
+                onSwitchToGlobal = {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    PodsRepository.autoEq.setEngineMode(EqEngineMode.GLOBAL)
+                    AppSettings.set(AppSettings.autoEqEngineMode, EqEngineMode.GLOBAL.key)
+                },
             )
             TargetCurveCarousel(
                 profiles = availableProfiles,
@@ -435,9 +445,70 @@ private fun EqHeroCard(
     onSelectBand: (Int) -> Unit,
     onDragBand: (Int, Double, Double) -> Unit,
     onToggleBypass: () -> Unit,
+    onRetryEngine: () -> Unit,
+    onSwitchToGlobal: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val active = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
+    val status = eqState.engineStatus
+    val isProcessing = eqState.isEffectivelyActive &&
+        (status is AutoEqEngineStatus.Active127Band || status is AutoEqEngineStatus.DegradedLegacyFallback)
+
+    val statusLabel = when (status) {
+        AutoEqEngineStatus.Active127Band -> stringResource(R.string.eq_status_active_127)
+        AutoEqEngineStatus.DegradedLegacyFallback -> stringResource(R.string.eq_status_degraded_legacy)
+        is AutoEqEngineStatus.Standby -> if (status.otherOutput) {
+            stringResource(R.string.eq_status_standby_other_output)
+        } else {
+            stringResource(R.string.eq_standby)
+        }
+        AutoEqEngineStatus.WaitingForPlayer -> stringResource(R.string.eq_status_waiting_player)
+        AutoEqEngineStatus.YieldedForCall -> stringResource(R.string.eq_status_yielded_call)
+        AutoEqEngineStatus.Bypassed -> stringResource(R.string.eq_bypassed)
+        AutoEqEngineStatus.Disabled -> stringResource(R.string.eq_status_disabled)
+        is AutoEqEngineStatus.EngineFailed -> stringResource(R.string.eq_status_failed)
+    }
+
+    val statusColor = when (status) {
+        AutoEqEngineStatus.Active127Band -> if (eqState.isEffectivelyActive) scheme.primary else scheme.onSurfaceVariant
+        AutoEqEngineStatus.DegradedLegacyFallback -> scheme.tertiary
+        is AutoEqEngineStatus.EngineFailed -> scheme.error
+        AutoEqEngineStatus.WaitingForPlayer -> scheme.secondary
+        is AutoEqEngineStatus.Standby,
+        AutoEqEngineStatus.YieldedForCall,
+        AutoEqEngineStatus.Bypassed,
+        AutoEqEngineStatus.Disabled,
+        -> scheme.onSurfaceVariant
+    }
+
+    val badgeLabel = when {
+        status is AutoEqEngineStatus.EngineFailed -> stringResource(R.string.eq_badge_error)
+        status is AutoEqEngineStatus.DegradedLegacyFallback && eqState.isEffectivelyActive ->
+            stringResource(R.string.eq_badge_degraded)
+        status is AutoEqEngineStatus.Active127Band && eqState.isEffectivelyActive ->
+            stringResource(R.string.eq_active)
+        status is AutoEqEngineStatus.WaitingForPlayer -> stringResource(R.string.eq_badge_waiting)
+        status is AutoEqEngineStatus.Standby -> stringResource(R.string.eq_standby)
+        status is AutoEqEngineStatus.YieldedForCall -> stringResource(R.string.eq_status_yielded_call)
+        status is AutoEqEngineStatus.Disabled -> stringResource(R.string.eq_status_disabled)
+        else -> stringResource(R.string.eq_bypassed)
+    }
+
+    val badgeContainerColor = when {
+        status is AutoEqEngineStatus.EngineFailed -> scheme.errorContainer
+        status is AutoEqEngineStatus.DegradedLegacyFallback && eqState.isEffectivelyActive -> scheme.tertiaryContainer
+        status is AutoEqEngineStatus.Active127Band && eqState.isEffectivelyActive -> scheme.primaryContainer
+        status is AutoEqEngineStatus.WaitingForPlayer -> scheme.secondaryContainer
+        else -> scheme.surfaceContainerHighest
+    }
+
+    val badgeContentColor = when {
+        status is AutoEqEngineStatus.EngineFailed -> scheme.onErrorContainer
+        status is AutoEqEngineStatus.DegradedLegacyFallback && eqState.isEffectivelyActive -> scheme.onTertiaryContainer
+        status is AutoEqEngineStatus.Active127Band && eqState.isEffectivelyActive -> scheme.onPrimaryContainer
+        status is AutoEqEngineStatus.WaitingForPlayer -> scheme.onSecondaryContainer
+        else -> scheme.onSurfaceVariant
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth().seamGraphic(),
         shape = ContinuousRoundedCornerShape(if (compact) 24.dp else 28.dp),
@@ -465,32 +536,34 @@ private fun EqHeroCard(
                             style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                             color = scheme.onSurfaceVariant,
                         )
-                        val statusLabel = if (active && eqState.backendStatus.equals("Inactive", ignoreCase = true)) {
-                            stringResource(R.string.eq_ready)
-                        } else {
-                            eqState.backendStatus
-                        }
                         Text(
                             text = statusLabel,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (active) scheme.primary else scheme.onSurfaceVariant,
+                            color = statusColor,
                         )
                     }
                 }
                 Surface(
                     shape = CircleShape,
-                    color = if (active) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                    color = badgeContainerColor,
                     modifier = Modifier.clip(CircleShape).clickable { onToggleBypass() },
                 ) {
                     Text(
-                        text = if (active) stringResource(R.string.eq_active) else stringResource(R.string.eq_bypassed),
+                        text = badgeLabel,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        color = badgeContentColor,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                     )
                 }
             }
+
+            EqInlineStatusBanner(
+                status = status,
+                engineMode = eqState.engineMode,
+                onRetryEngine = onRetryEngine,
+                onSwitchToGlobal = onSwitchToGlobal,
+            )
 
             Box(
                 modifier = Modifier
@@ -514,7 +587,7 @@ private fun EqHeroCard(
                     selectedBandIndex = selectedBandIndex,
                     onSelectBand = onSelectBand,
                     onDragBand = onDragBand,
-                    active = active,
+                    active = isProcessing,
                 )
             }
 
@@ -543,6 +616,118 @@ private fun EqHeroCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EqInlineStatusBanner(
+    status: AutoEqEngineStatus,
+    engineMode: EqEngineMode,
+    onRetryEngine: () -> Unit,
+    onSwitchToGlobal: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    when (status) {
+        is AutoEqEngineStatus.EngineFailed -> {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = ContinuousRoundedCornerShape(16.dp),
+                color = scheme.errorContainer,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.eq_banner_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onErrorContainer,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilledTonalButton(
+                            onClick = onRetryEngine,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = scheme.error,
+                                contentColor = scheme.onError,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.eq_action_retry_engine),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        if (engineMode == EqEngineMode.SESSION) {
+                            TextButton(
+                                onClick = onSwitchToGlobal,
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = scheme.onErrorContainer,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.eq_action_switch_global),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        AutoEqEngineStatus.DegradedLegacyFallback -> {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = ContinuousRoundedCornerShape(16.dp),
+                color = scheme.tertiaryContainer,
+            ) {
+                Text(
+                    text = stringResource(R.string.eq_banner_degraded_legacy),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onTertiaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            }
+        }
+        AutoEqEngineStatus.WaitingForPlayer -> {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = ContinuousRoundedCornerShape(16.dp),
+                color = scheme.secondaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.eq_banner_waiting_player),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onSwitchToGlobal,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = scheme.onSecondaryContainer,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.eq_action_switch_global),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+        else -> Unit
     }
 }
 
