@@ -42,6 +42,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -88,8 +89,11 @@ import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.UUID
 
 @Composable
 fun AutoEqScreen() {
@@ -105,17 +109,48 @@ fun AutoEqScreen() {
     val richHaptics = rememberRichHaptics()
 
     var selectedBandIndex by remember { mutableStateOf<Int?>(null) }
+    var managingCustomProfileId by remember { mutableStateOf<String?>(null) }
     var showImportSheet by remember { mutableStateOf(false) }
+    var importName by remember { mutableStateOf("") }
     var importText by remember { mutableStateOf("") }
-    var importError by remember { mutableStateOf(false) }
+    var importErrorRes by remember { mutableStateOf<Int?>(null) }
     var showRaw by remember { mutableStateOf(eqState.activeProfile.rawResponsePointsDb.isNotEmpty()) }
     var showTarget by remember { mutableStateOf(eqState.activeProfile.targetResponsePointsDb.isNotEmpty()) }
     var showDelta by remember { mutableStateOf(true) }
     var showResult by remember { mutableStateOf(false) }
 
+    val persistScope = rememberCoroutineScope()
+    var pendingPersistJob by remember { mutableStateOf<Job?>(null) }
+    var hasPendingPersist by remember { mutableStateOf(false) }
+
+    val scheduleCoalescedPersist: () -> Unit = {
+        hasPendingPersist = true
+        pendingPersistJob?.cancel()
+        pendingPersistJob = persistScope.launch {
+            delay(200L)
+            hasPendingPersist = false
+            PodsRepository.autoEq.flushPersist()
+        }
+    }
+
+    val flushCoalescedPersist: () -> Unit = {
+        pendingPersistJob?.cancel()
+        pendingPersistJob = null
+        if (hasPendingPersist) {
+            hasPendingPersist = false
+            PodsRepository.autoEq.flushPersist()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { flushCoalescedPersist() }
+    }
+
     val copiedLabel = stringResource(R.string.eq_copied)
     val importedLabel = stringResource(R.string.eq_imported)
     val appliedLabel = stringResource(R.string.done)
+    val renamedLabel = stringResource(R.string.eq_preset_renamed)
+    val deletedLabel = stringResource(R.string.eq_preset_deleted)
 
     val availableProfiles = remember(podsState.model.eqModelKey, eqState.customProfiles) {
         BuiltInEqCatalog.forModel(podsState.model.eqModelKey) + eqState.customProfiles
@@ -151,21 +186,17 @@ fun AutoEqScreen() {
                 selectedBandIndex = selectedBandIndex,
                 onSelectBand = { selectedBandIndex = it },
                 onDragBand = { idx, newFreq, newGain ->
-                    val updated = eqState.activeProfile.bands.mapIndexed { i, b ->
-                        if (i == idx) b.copy(freqHz = newFreq, gainDb = newGain) else b
+                    val liveActive = PodsRepository.autoEq.state.value.activeProfile
+                    if (idx in liveActive.bands.indices) {
+                        val updated = liveActive.bands.mapIndexed { i, b ->
+                            if (i == idx) b.copy(freqHz = newFreq, gainDb = newGain) else b
+                        }
+                        val editable = PodsRepository.autoEq.createEditableCopy(liveActive, updated)
+                        PodsRepository.autoEq.updateActiveProfileBands(editable, persistNow = false)
+                        scheduleCoalescedPersist()
                     }
-                    PodsRepository.autoEq.updateActiveProfileBands(
-                        eqState.activeProfile.copy(
-                            id = if (eqState.activeProfile.isBuiltIn) {
-                                "custom_${eqState.activeProfile.modelKey}"
-                            } else {
-                                eqState.activeProfile.id
-                            },
-                            bands = updated,
-                            isBuiltIn = false,
-                        ),
-                    )
                 },
+                onDragEnd = flushCoalescedPersist,
                 onToggleBypass = toggleBypass,
             )
             TargetCurveCarousel(
@@ -175,8 +206,16 @@ fun AutoEqScreen() {
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     PodsRepository.selectProfile(it)
                 },
+                onManageCustom = { profile ->
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    managingCustomProfileId = profile.id
+                },
             )
-            PersonalTiltCard(eqState = eqState)
+            PersonalTiltCard(
+                eqState = eqState,
+                onCoalescedTiltChange = scheduleCoalescedPersist,
+                onTiltGestureFinished = flushCoalescedPersist,
+            )
             IntensityAndEngineCard(eqState = eqState)
         }
     }
@@ -190,24 +229,21 @@ fun AutoEqScreen() {
                 onAddBand = {
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     val newBands = eqState.activeProfile.bands + PeqBand(FilterType.PEAKING, 1000.0, 0.0, 1.4)
-                    val custom = eqState.activeProfile.copy(
-                        id = if (eqState.activeProfile.isBuiltIn) {
-                            "custom_${eqState.activeProfile.modelKey}"
-                        } else {
-                            eqState.activeProfile.id
-                        },
-                        bands = newBands,
-                        isBuiltIn = false,
-                    )
+                    val custom = PodsRepository.autoEq.createEditableCopy(eqState.activeProfile, newBands)
                     PodsRepository.autoEq.updateActiveProfileBands(custom)
                     selectedBandIndex = newBands.lastIndex
                 },
                 onImport = {
-                    importError = false
+                    importErrorRes = null
                     showImportSheet = true
                 },
                 onExport = {
-                    val text = AutoEqParser.export(eqState.activeProfile)
+                    val text = AutoEqParser.export(
+                        profile = eqState.activeProfile,
+                        preampDb = eqState.projectedPreampDb,
+                        tilt = eqState.tilt,
+                        intensityPercent = eqState.intensityPercent,
+                    )
                     val cm = context.getSystemService(ClipboardManager::class.java)
                     cm?.setPrimaryClip(ClipData.newPlainText("PodsPaw Auto-EQ", text))
                     richHaptics.liftOff()
@@ -218,32 +254,14 @@ fun AutoEqScreen() {
                     val updated = eqState.activeProfile.bands.mapIndexed { i, b ->
                         if (i == idx) b.copy(enabled = !b.enabled) else b
                     }
-                    PodsRepository.autoEq.updateActiveProfileBands(
-                        eqState.activeProfile.copy(
-                            id = if (eqState.activeProfile.isBuiltIn) {
-                                "custom_${eqState.activeProfile.modelKey}"
-                            } else {
-                                eqState.activeProfile.id
-                            },
-                            bands = updated,
-                            isBuiltIn = false,
-                        ),
-                    )
+                    val custom = PodsRepository.autoEq.createEditableCopy(eqState.activeProfile, updated)
+                    PodsRepository.autoEq.updateActiveProfileBands(custom)
                 },
                 onDeleteBand = { idx ->
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     val updated = eqState.activeProfile.bands.filterIndexed { i, _ -> i != idx }
-                    PodsRepository.autoEq.updateActiveProfileBands(
-                        eqState.activeProfile.copy(
-                            id = if (eqState.activeProfile.isBuiltIn) {
-                                "custom_${eqState.activeProfile.modelKey}"
-                            } else {
-                                eqState.activeProfile.id
-                            },
-                            bands = updated,
-                            isBuiltIn = false,
-                        ),
-                    )
+                    val custom = PodsRepository.autoEq.createEditableCopy(eqState.activeProfile, updated)
+                    PodsRepository.autoEq.updateActiveProfileBands(custom)
                     selectedBandIndex = null
                 },
             )
@@ -321,10 +339,13 @@ fun AutoEqScreen() {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val finisher = rememberSheetFinisher(sheetState) {
             showImportSheet = false
-            importError = false
+            importErrorRes = null
         }
         ModalBottomSheet(
-            onDismissRequest = { showImportSheet = false },
+            onDismissRequest = {
+                showImportSheet = false
+                importErrorRes = null
+            },
             sheetState = sheetState,
             contentWindowInsets = SheetInsets,
             properties = rememberSheetProperties(),
@@ -343,16 +364,22 @@ fun AutoEqScreen() {
                     fontWeight = FontWeight.SemiBold,
                 )
                 OutlinedTextField(
+                    value = importName,
+                    onValueChange = { importName = it.take(48) },
+                    label = { Text(stringResource(R.string.eq_import_name_label)) },
+                    placeholder = { Text(stringResource(R.string.eq_import_name_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
                     value = importText,
                     onValueChange = {
                         importText = it
-                        importError = false
+                        importErrorRes = null
                     },
-                    isError = importError,
-                    supportingText = if (importError) {
-                        { Text(stringResource(R.string.eq_import_empty)) }
-                    } else {
-                        null
+                    isError = importErrorRes != null,
+                    supportingText = importErrorRes?.let { resId ->
+                        { Text(stringResource(resId)) }
                     },
                     placeholder = { Text(stringResource(R.string.eq_import_hint)) },
                     minLines = 5,
@@ -371,13 +398,29 @@ fun AutoEqScreen() {
                     FilledTonalButton(
                         enabled = !finisher.finishing,
                         onClick = {
-                            val parsed = AutoEqParser.parse(importText, name = "Custom PEQ")
+                            if (importText.isBlank()) {
+                                importErrorRes = R.string.eq_import_blank
+                                return@FilledTonalButton
+                            }
+                            val modelKey = podsState.model.eqModelKey
+                            val resolvedName = importName.trim().ifEmpty {
+                                PodsRepository.autoEq.uniqueCustomName("Imported PEQ")
+                            }
+                            val parsed = AutoEqParser.parse(
+                                text = importText,
+                                id = "custom_${modelKey}_${UUID.randomUUID().toString().take(8)}",
+                                name = resolvedName,
+                                modelKey = modelKey,
+                                modelDisplayName = podsState.model.shortName,
+                            )
                             if (parsed.bands.isNotEmpty()) {
                                 PodsRepository.autoEq.addCustomProfile(parsed)
+                                importName = ""
                                 importText = ""
+                                importErrorRes = null
                                 finisher.finish("import", importedLabel)
                             } else {
-                                importError = true
+                                importErrorRes = R.string.eq_import_empty
                             }
                         },
                     ) {
@@ -389,6 +432,28 @@ fun AutoEqScreen() {
                 }
             }
         }
+    }
+
+    // Animated ModalBottomSheet for renaming or deleting a custom preset
+    val managedProfile = managingCustomProfileId?.let { targetId ->
+        eqState.customProfiles.find { it.id == targetId && !it.isBuiltIn }
+    }
+    if (managedProfile != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        CustomPresetSheet(
+            profile = managedProfile,
+            renamedLabel = renamedLabel,
+            deletedLabel = deletedLabel,
+            sheetState = sheetState,
+            onDismiss = { managingCustomProfileId = null },
+            onRename = { newName ->
+                PodsRepository.autoEq.renameCustomProfile(managedProfile.id, newName)
+            },
+            onDelete = {
+                selectedBandIndex = null
+                PodsRepository.autoEq.deleteCustomProfile(managedProfile.id)
+            },
+        )
     }
 
     // Animated ModalBottomSheet for editing a PEQ band with 820ms SheetFinisher
@@ -403,17 +468,8 @@ fun AutoEqScreen() {
             onDismiss = { selectedBandIndex = null },
             onSave = { newBand ->
                 val updated = eqState.activeProfile.bands.mapIndexed { i, b -> if (i == editIdx) newBand else b }
-                PodsRepository.autoEq.updateActiveProfileBands(
-                    eqState.activeProfile.copy(
-                        id = if (eqState.activeProfile.isBuiltIn) {
-                            "custom_${eqState.activeProfile.modelKey}"
-                        } else {
-                            eqState.activeProfile.id
-                        },
-                        bands = updated,
-                        isBuiltIn = false,
-                    ),
-                )
+                val custom = PodsRepository.autoEq.createEditableCopy(eqState.activeProfile, updated)
+                PodsRepository.autoEq.updateActiveProfileBands(custom)
             },
         )
     }
@@ -434,6 +490,7 @@ private fun EqHeroCard(
     selectedBandIndex: Int?,
     onSelectBand: (Int) -> Unit,
     onDragBand: (Int, Double, Double) -> Unit,
+    onDragEnd: () -> Unit,
     onToggleBypass: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -514,6 +571,7 @@ private fun EqHeroCard(
                     selectedBandIndex = selectedBandIndex,
                     onSelectBand = onSelectBand,
                     onDragBand = onDragBand,
+                    onDragEnd = onDragEnd,
                     active = active,
                 )
             }
@@ -570,6 +628,7 @@ private fun TargetCurveCarousel(
     profiles: List<AutoEqProfile>,
     activeId: String,
     onSelect: (AutoEqProfile) -> Unit,
+    onManageCustom: (AutoEqProfile) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -580,18 +639,50 @@ private fun TargetCurveCarousel(
         ) {
             items(profiles, key = { it.id }) { profile ->
                 val selected = profile.id == activeId
+                val chipLabel = if (profile.isBuiltIn) {
+                    profile.targetCurve.displayName
+                } else {
+                    profile.name
+                }
+                val contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
                 Surface(
                     shape = CircleShape,
                     color = if (selected) scheme.primaryContainer else scheme.surfaceContainer,
                     modifier = Modifier.clip(CircleShape).clickable { onSelect(profile) },
                 ) {
-                    Text(
-                        text = profile.targetCurve.displayName,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(
+                            start = 16.dp,
+                            end = if (profile.isBuiltIn) 16.dp else 10.dp,
+                            top = 10.dp,
+                            bottom = 10.dp,
+                        ),
+                    ) {
+                        Text(
+                            text = chipLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = contentColor,
+                        )
+                        if (!profile.isBuiltIn) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .clickable { onManageCustom(profile) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = YoinSymbols.Edit,
+                                    contentDescription = stringResource(R.string.eq_edit_preset),
+                                    tint = contentColor,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -599,7 +690,11 @@ private fun TargetCurveCarousel(
 }
 
 @Composable
-private fun PersonalTiltCard(eqState: AutoEqUiState) {
+private fun PersonalTiltCard(
+    eqState: AutoEqUiState,
+    onCoalescedTiltChange: () -> Unit,
+    onTiltGestureFinished: () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val tilt = eqState.tilt
     Surface(
@@ -623,7 +718,11 @@ private fun PersonalTiltCard(eqState: AutoEqUiState) {
                 }
                 Slider(
                     value = tilt.bassShelfDb,
-                    onValueChange = { v -> PodsRepository.autoEq.updateTilt { it.copy(bassShelfDb = v) } },
+                    onValueChange = { v ->
+                        PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(bassShelfDb = v) }
+                        onCoalescedTiltChange()
+                    },
+                    onValueChangeFinished = onTiltGestureFinished,
                     valueRange = -6f..6f,
                     colors = SliderDefaults.colors(inactiveTrackColor = scheme.surfaceContainerHighest),
                 )
@@ -635,7 +734,11 @@ private fun PersonalTiltCard(eqState: AutoEqUiState) {
                 }
                 Slider(
                     value = tilt.spectralTiltDbPerOct,
-                    onValueChange = { v -> PodsRepository.autoEq.updateTilt { it.copy(spectralTiltDbPerOct = v) } },
+                    onValueChange = { v ->
+                        PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(spectralTiltDbPerOct = v) }
+                        onCoalescedTiltChange()
+                    },
+                    onValueChangeFinished = onTiltGestureFinished,
                     valueRange = -1.2f..1.2f,
                     colors = SliderDefaults.colors(inactiveTrackColor = scheme.surfaceContainerHighest),
                 )
@@ -927,6 +1030,109 @@ private fun LabeledSlider(label: String, value: Int, onValueChange: (Int) -> Uni
             onValueChange = { onValueChange(it.toInt()) },
             valueRange = 0f..100f,
         )
+    }
+}
+
+@Composable
+private fun CustomPresetSheet(
+    profile: AutoEqProfile,
+    renamedLabel: String,
+    deletedLabel: String,
+    sheetState: androidx.compose.material3.SheetState,
+    onDismiss: () -> Unit,
+    onRename: (String) -> Boolean,
+    onDelete: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var presetName by remember(profile.id) { mutableStateOf(profile.name) }
+    var nameError by remember(profile.id) { mutableStateOf(false) }
+    val finisher = rememberSheetFinisher(sheetState, onDismiss)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        contentWindowInsets = SheetInsets,
+        properties = rememberSheetProperties(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.eq_manage_preset),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            OutlinedTextField(
+                value = presetName,
+                onValueChange = {
+                    presetName = it.take(48)
+                    nameError = false
+                },
+                label = { Text(stringResource(R.string.eq_preset_name_label)) },
+                isError = nameError,
+                supportingText = if (nameError) {
+                    { Text(stringResource(R.string.eq_preset_name_empty)) }
+                } else {
+                    null
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(
+                    enabled = !finisher.finishing,
+                    colors = ButtonDefaults.textButtonColors(contentColor = scheme.error),
+                    onClick = {
+                        onDelete()
+                        finisher.finish("delete", deletedLabel)
+                    },
+                ) {
+                    Icon(
+                        imageVector = YoinSymbols.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    com.podspaw.ui.components.SheetButtonLabel(
+                        text = stringResource(R.string.eq_delete),
+                        done = finisher.doneLabel("delete"),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    enabled = !finisher.finishing,
+                    onClick = { finisher.close() },
+                ) { Text(stringResource(R.string.eq_cancel)) }
+                FilledTonalButton(
+                    enabled = !finisher.finishing,
+                    onClick = {
+                        if (presetName.isBlank()) {
+                            nameError = true
+                            return@FilledTonalButton
+                        }
+                        if (onRename(presetName)) {
+                            finisher.finish("rename", renamedLabel)
+                        } else {
+                            nameError = true
+                        }
+                    },
+                ) {
+                    com.podspaw.ui.components.SheetButtonLabel(
+                        text = stringResource(R.string.controls_save),
+                        done = finisher.doneLabel("rename"),
+                    )
+                }
+            }
+        }
     }
 }
 

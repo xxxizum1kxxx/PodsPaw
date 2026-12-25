@@ -4,10 +4,14 @@ import com.podspaw.audio.engine.AutoEqController
 import com.podspaw.audio.engine.EqBackend
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.GraphicEqProjector
+import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersonalTiltConfig
+import com.podspaw.audio.eq.TargetCurve
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -141,5 +145,124 @@ class AutoEqControllerTest {
         assertEquals(150, controller.state.value.intensityPercent)
         controller.setIntensityPercent(-50) // clamped to 0
         assertEquals(0, controller.state.value.intensityPercent)
+    }
+
+    @Test
+    fun forkingMultipleBuiltInPresetsCreatesUniqueCustomIdsAndNames() {
+        val controller = AutoEqController(backendFactory = { FakeBackend(it) })
+        val jm1 = BuiltInEqCatalog.byId("pro2_jm1_tilt")!!
+        val harman = BuiltInEqCatalog.byId("pro2_harman_2019")!!
+
+        val fork1 = controller.createEditableCopy(jm1, jm1.bands + PeqBand(FilterType.PEAKING, 1000.0, 1.5, 1.4))
+        controller.updateActiveProfileBands(fork1)
+
+        val fork2 = controller.createEditableCopy(harman, harman.bands + PeqBand(FilterType.PEAKING, 2000.0, -1.0, 1.2))
+        controller.updateActiveProfileBands(fork2)
+
+        val fork3 = controller.createEditableCopy(jm1, jm1.bands)
+        controller.updateActiveProfileBands(fork3)
+
+        assertNotEquals(fork1.id, fork2.id)
+        assertNotEquals(fork1.id, fork3.id)
+        assertEquals(TargetCurve.CUSTOM, fork1.targetCurve)
+        assertEquals(TargetCurve.CUSTOM, fork2.targetCurve)
+        assertFalse(fork1.isBuiltIn)
+        assertEquals("JM-1 Custom", fork1.name)
+        assertEquals("Harman Custom", fork2.name)
+        assertEquals("JM-1 Custom 2", fork3.name)
+        assertEquals(3, controller.state.value.customProfiles.size)
+
+        // Editing an existing custom profile updates it in place without creating duplicates
+        val editedFork1 = controller.createEditableCopy(fork1, fork1.bands.dropLast(1))
+        controller.updateActiveProfileBands(editedFork1)
+        assertEquals(fork1.id, editedFork1.id)
+        assertEquals(fork1.name, editedFork1.name)
+        assertEquals(3, controller.state.value.customProfiles.size)
+        assertEquals(fork1.id, controller.state.value.customProfiles.first().id)
+    }
+
+    @Test
+    fun renameAndDeleteRespectImmutabilityAndModelKeyFallback() {
+        var persistCount = 0
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = { persistCount++ },
+        )
+        val pro3BuiltIn = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+        val forkedPro3 = controller.createEditableCopy(pro3BuiltIn, pro3BuiltIn.bands)
+        controller.updateActiveProfileBands(forkedPro3)
+
+        // Built-in presets cannot be renamed or deleted
+        val persistBeforeBuiltIn = persistCount
+        assertFalse(controller.renameCustomProfile(pro3BuiltIn.id, "Hacked Name"))
+        controller.deleteCustomProfile(pro3BuiltIn.id)
+        assertEquals(persistBeforeBuiltIn, persistCount)
+
+        // Blank rename rejected
+        assertFalse(controller.renameCustomProfile(forkedPro3.id, "   "))
+
+        // Valid rename updates custom list, activeProfile, and persists
+        assertTrue(controller.renameCustomProfile(forkedPro3.id, "Late Night Pro 3"))
+        assertEquals("Late Night Pro 3", controller.state.value.activeProfile.name)
+        assertEquals("Late Night Pro 3", controller.state.value.customProfiles.single().name)
+
+        // Deleting active Pro 3 custom preset falls back to Pro 3 default (not hardcoded Pro 2)
+        controller.deleteCustomProfile(forkedPro3.id)
+        assertTrue(controller.state.value.customProfiles.isEmpty())
+        assertEquals("pro3_jm1_tilt", controller.state.value.activeProfile.id)
+        assertEquals("airpods_pro_3", controller.state.value.activeProfile.modelKey)
+    }
+
+    @Test
+    fun findProfileByIdSearchesCustomProfilesBeforeBuiltInCatalog() {
+        var savedJson: String? = null
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = { savedJson = it },
+        )
+        val custom = BuiltInEqCatalog.defaultForModel("airpods_pro_2").copy(
+            id = "custom_cold_start_1",
+            name = "Studio Neutral",
+            targetCurve = TargetCurve.CUSTOM,
+            isBuiltIn = false,
+        )
+        controller.addCustomProfile(custom)
+        controller.updateTilt { PersonalTiltConfig(bassShelfDb = 3.0f, spectralTiltDbPerOct = -0.6f) }
+
+        val coldStart = AutoEqController(backendFactory = { FakeBackend(it) })
+        coldStart.hydrate(savedJson)
+        val restored = coldStart.findProfileById("custom_cold_start_1")
+        assertEquals("custom_cold_start_1", restored?.id)
+        assertEquals("Studio Neutral", restored?.name)
+        coldStart.selectProfile(restored!!)
+        assertEquals("custom_cold_start_1", coldStart.state.value.activeProfile.id)
+        assertEquals(3.0f, coldStart.state.value.tilt.bassShelfDb, 0.01f)
+        assertEquals(-0.6f, coldStart.state.value.tilt.spectralTiltDbPerOct, 0.01f)
+
+        // Falls back to built-in catalog when ID is not in customProfiles
+        assertEquals("pro2_harman_2019", coldStart.findProfileById("pro2_harman_2019")?.id)
+    }
+
+    @Test
+    fun deferredPersistCoalescesContinuousGesturesUntilFlush() {
+        var persistCount = 0
+        var lastJson: String? = null
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = {
+                persistCount++
+                lastJson = it
+            },
+        )
+        repeat(10) { step ->
+            controller.updateTilt(persistNow = false) { it.copy(bassShelfDb = step * 0.5f) }
+        }
+        assertEquals(0, persistCount)
+        controller.flushPersist()
+        assertEquals(1, persistCount)
+
+        val restored = AutoEqController(backendFactory = { FakeBackend(it) })
+        restored.hydrate(lastJson)
+        assertEquals(4.5f, restored.state.value.tilt.bassShelfDb, 0.01f)
     }
 }

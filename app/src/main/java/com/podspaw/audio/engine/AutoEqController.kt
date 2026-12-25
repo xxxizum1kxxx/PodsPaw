@@ -4,13 +4,16 @@ import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.EqProfileStore
 import com.podspaw.audio.eq.GraphicEqProjector
+import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersistedEqState
 import com.podspaw.audio.eq.PersonalTiltConfig
+import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.DiagnosticsLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.UUID
 
 data class AutoEqUiState(
     val enabled: Boolean = true,
@@ -108,6 +111,59 @@ class AutoEqController(
         onPersist?.invoke(exportPersistedJson())
     }
 
+    /** Flushes pending EQ state to persistence (used after coalesced continuous drag/slider gestures). */
+    fun flushPersist() {
+        persist()
+    }
+
+    /** Searches hydrated custom profiles first before falling back to [BuiltInEqCatalog.byId]. */
+    fun findProfileById(id: String): AutoEqProfile? {
+        if (id.isBlank()) return null
+        return _state.value.customProfiles.find { it.id == id } ?: BuiltInEqCatalog.byId(id)
+    }
+
+    /** Generates a unique display name for a custom preset that does not collide with existing custom profiles. */
+    fun uniqueCustomName(baseName: String, excludeId: String? = null): String {
+        val cleanBase = baseName.trim().ifEmpty { "Custom PEQ" }
+        val existing = _state.value.customProfiles
+            .asSequence()
+            .filter { it.id != excludeId }
+            .map { it.name.trim().lowercase() }
+            .toSet()
+        if (cleanBase.lowercase() !in existing) return cleanBase
+        var suffix = 2
+        while ("$cleanBase $suffix".lowercase() in existing) {
+            suffix++
+        }
+        return "$cleanBase $suffix"
+    }
+
+    /**
+     * Produces an editable custom profile from [source] with [updatedBands].
+     * Built-in profiles are forked into a new custom preset with a unique ID, descriptive default
+     * name derived from the source curve, and [TargetCurve.CUSTOM]; existing custom profiles are
+     * updated in place with their ID and name preserved.
+     */
+    fun createEditableCopy(source: AutoEqProfile, updatedBands: List<PeqBand>): AutoEqProfile {
+        val safePreamp = GraphicEqProjector.computeSafePreamp(updatedBands)
+        if (!source.isBuiltIn) {
+            return source.copy(
+                bands = updatedBands,
+                preampDb = safePreamp,
+            )
+        }
+        val uniqueId = "custom_${source.modelKey}_${UUID.randomUUID().toString().take(8)}"
+        val derivedName = uniqueCustomName("${source.targetCurve.shortName} Custom")
+        return source.copy(
+            id = uniqueId,
+            name = derivedName,
+            targetCurve = TargetCurve.CUSTOM,
+            preampDb = safePreamp,
+            bands = updatedBands,
+            isBuiltIn = false,
+        )
+    }
+
     fun setEnabled(enabled: Boolean) {
         synchronized(lock) {
             _state.update { it.copy(enabled = enabled) }
@@ -143,12 +199,15 @@ class AutoEqController(
         }
     }
 
-    fun updateTilt(transform: (PersonalTiltConfig) -> PersonalTiltConfig) {
+    fun updateTilt(
+        persistNow: Boolean = true,
+        transform: (PersonalTiltConfig) -> PersonalTiltConfig,
+    ) {
         synchronized(lock) {
             _state.update { it.copy(tilt = transform(it.tilt).sanitized()) }
             reapplyLocked(immediateDisable = false)
         }
-        persist()
+        if (persistNow) persist()
     }
 
     fun setEngineMode(mode: EqEngineMode) {
@@ -171,13 +230,15 @@ class AutoEqController(
         persist()
     }
 
-    fun updateActiveProfileBands(profile: AutoEqProfile) {
+    fun updateActiveProfileBands(profile: AutoEqProfile, persistNow: Boolean = true) {
         synchronized(lock) {
             _state.update { current ->
                 val updatedCustom = if (profile.isBuiltIn) {
                     current.customProfiles
+                } else if (current.customProfiles.any { it.id == profile.id }) {
+                    current.customProfiles.map { if (it.id == profile.id) profile else it }
                 } else {
-                    current.customProfiles.filterNot { it.id == profile.id } + profile
+                    current.customProfiles + profile
                 }
                 val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
                 current.copy(
@@ -188,16 +249,22 @@ class AutoEqController(
             }
             reapplyLocked(immediateDisable = false)
         }
-        persist()
+        if (persistNow) persist()
     }
 
     fun addCustomProfile(profile: AutoEqProfile) {
         synchronized(lock) {
+            val normalized = profile.copy(isBuiltIn = false, targetCurve = TargetCurve.CUSTOM)
             _state.update { current ->
-                val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
+                val updatedCustom = if (current.customProfiles.any { it.id == normalized.id }) {
+                    current.customProfiles.map { if (it.id == normalized.id) normalized else it }
+                } else {
+                    current.customProfiles + normalized
+                }
+                val updatedMap = current.modelProfileSelection + (normalized.modelKey to normalized.id)
                 current.copy(
-                    customProfiles = current.customProfiles.filterNot { it.id == profile.id } + profile,
-                    activeProfile = profile,
+                    customProfiles = updatedCustom,
+                    activeProfile = normalized,
                     modelProfileSelection = updatedMap,
                 )
             }
@@ -206,12 +273,38 @@ class AutoEqController(
         persist()
     }
 
-    fun deleteCustomProfile(id: String) {
+    /** Renames a user custom preset. Built-in presets are immutable and cannot be renamed. */
+    fun renameCustomProfile(id: String, newName: String): Boolean {
+        val trimmed = newName.trim().take(48)
+        if (trimmed.isEmpty()) return false
+        var renamed = false
         synchronized(lock) {
             _state.update { current ->
+                val target = current.customProfiles.find { it.id == id }
+                if (target == null || target.isBuiltIn) return@update current
+                val updatedProfile = target.copy(name = trimmed)
+                renamed = true
+                current.copy(
+                    customProfiles = current.customProfiles.map { if (it.id == id) updatedProfile else it },
+                    activeProfile = if (current.activeProfile.id == id) updatedProfile else current.activeProfile,
+                )
+            }
+        }
+        if (renamed) persist()
+        return renamed
+    }
+
+    /** Deletes a user custom preset and falls back to its [AutoEqProfile.modelKey] default if active. */
+    fun deleteCustomProfile(id: String) {
+        var deleted = false
+        synchronized(lock) {
+            _state.update { current ->
+                val target = current.customProfiles.find { it.id == id }
+                if (target == null || target.isBuiltIn) return@update current
+                deleted = true
                 val remaining = current.customProfiles.filterNot { it.id == id }
                 val nextActive = if (current.activeProfile.id == id) {
-                    BuiltInEqCatalog.defaultForModel("airpods_pro_2")
+                    BuiltInEqCatalog.defaultForModel(target.modelKey)
                 } else {
                     current.activeProfile
                 }
@@ -222,9 +315,11 @@ class AutoEqController(
                     modelProfileSelection = cleanedMap,
                 )
             }
-            reapplyLocked(immediateDisable = false)
+            if (deleted) {
+                reapplyLocked(immediateDisable = false)
+            }
         }
-        persist()
+        if (deleted) persist()
     }
 
     fun onAirPodsConnectionChanged(connected: Boolean, eqModelKey: String?) {

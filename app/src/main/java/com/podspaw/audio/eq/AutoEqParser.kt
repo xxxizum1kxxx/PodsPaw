@@ -1,6 +1,7 @@
 package com.podspaw.audio.eq
 
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
@@ -34,7 +35,7 @@ object AutoEqParser {
 
     fun parse(
         text: String,
-        id: String = "custom_${System.currentTimeMillis()}",
+        id: String = "custom_${UUID.randomUUID().toString().take(8)}",
         name: String = "Imported PEQ",
         modelKey: String = "custom",
         modelDisplayName: String = "Custom",
@@ -217,9 +218,28 @@ object AutoEqParser {
         return b
     }
 
-    fun export(profile: AutoEqProfile): String = buildString {
-        appendLine("Preamp: ${String.format(Locale.US, "%.1f", profile.preampDb)} dB")
-        profile.bands.forEachIndexed { idx, band ->
+    fun export(
+        profile: AutoEqProfile,
+        preampDb: Double = profile.preampDb,
+        tilt: PersonalTiltConfig = PersonalTiltConfig(),
+        intensityPercent: Int = 100,
+    ): String = buildString {
+        val safeTilt = tilt.sanitized()
+        val safeIntensity = intensityPercent.coerceIn(0, 150)
+        val safePreamp = if (preampDb.isFinite()) preampDb else profile.preampDb
+        appendLine("# PodsPaw Auto-EQ: ${profile.name}")
+        appendLine(
+            String.format(
+                Locale.US,
+                "# Intensity: %d%%, Spectral tilt: %+.2f dB/oct, Treble guard (>8 kHz): %s",
+                safeIntensity,
+                safeTilt.spectralTiltDbPerOct,
+                if (safeTilt.trebleSmoothAbove8kHz) "ON" else "OFF",
+            ),
+        )
+        appendLine("Preamp: ${String.format(Locale.US, "%.1f", safePreamp)} dB")
+        val exportedBands = profile.bands + safeTilt.toExtraBands()
+        exportedBands.forEachIndexed { idx, band ->
             val state = if (band.enabled) "ON" else "OFF"
             val freqStr = if (abs(band.freqHz - kotlin.math.round(band.freqHz)) < 0.05) {
                 String.format(Locale.US, "%.0f", band.freqHz)

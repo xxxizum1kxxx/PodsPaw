@@ -2,7 +2,6 @@ package com.podspaw
 
 import android.app.Application
 import com.podspaw.audio.engine.EqEngineMode
-import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
@@ -41,9 +40,7 @@ class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener 
         val mode = EqEngineMode.entries.find { it.key == AppSettings.autoEqEngineMode.value } ?: EqEngineMode.GLOBAL
         eq.setEngineMode(mode)
         val savedId = AppSettings.autoEqSelectedProfileId.value
-        val savedProfile = eq.state.value.customProfiles.find { it.id == savedId }
-            ?: BuiltInEqCatalog.byId(savedId)
-        savedProfile?.let { eq.selectProfile(it) }
+        eq.findProfileById(savedId)?.let { eq.selectProfile(it) }
 
         // Hydrate persisted local controls
         PodsRepository.hydrateLocalControls(
