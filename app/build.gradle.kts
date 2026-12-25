@@ -62,7 +62,6 @@ android {
     }
 
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -122,7 +121,6 @@ kotlin {
 
 dependencies {
     implementation(libs.yoin.symbols)
-    coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     val composeBom = platform(libs.compose.bom)
     implementation(composeBom)
