@@ -82,6 +82,8 @@ cd PodsPaw
 
 Outputs are written to `app/build/outputs/apk/debug/` and `app/build/outputs/apk/release/`.
 
+For contributors and AI coding agents, see [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md) for the atomic Git commit standard, swarm workspace isolation rules, and serialized `./scripts/verify.sh` checks (run `./scripts/install-hooks.sh` once after cloning).
+
 ---
 
 ## Repository Layout

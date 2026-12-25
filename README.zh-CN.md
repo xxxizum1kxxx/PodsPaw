@@ -82,6 +82,8 @@ cd PodsPaw
 
 构建产物位于 `app/build/outputs/apk/debug/` 与 `app/build/outputs/apk/release/`。
 
+开发者与 AI 代理集群请遵循 [`AGENTS.md`](AGENTS.md) 与 [`CONTRIBUTING.md`](CONTRIBUTING.md) 中的 Git 原子化提交、并发文件所有权及串行验证规范（克隆后请执行 `./scripts/install-hooks.sh` 启用仓库 Git Hooks，并使用 `./scripts/verify.sh` 进行校验）。
+
 ---
 
 ## 仓库结构
