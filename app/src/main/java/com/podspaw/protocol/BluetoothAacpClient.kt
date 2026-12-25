@@ -1,12 +1,15 @@
 package com.podspaw.protocol
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.ParcelUuid
+import androidx.core.content.ContextCompat
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.StemPressAction
@@ -14,8 +17,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.InputStream
 import java.io.OutputStream
@@ -67,49 +68,99 @@ class BluetoothAacpClient(
         }
     }
 
-    private var connectJob: Job? = null
+    private val connectionRunner = BoundedConnectionRunner(
+        scope = scope,
+        maxAttempts = MAX_CONNECT_ATTEMPTS,
+        initialBackoffMs = INITIAL_RETRY_BACKOFF_MS,
+        maxBackoffMs = MAX_RETRY_BACKOFF_MS,
+        onExhausted = { address, attempts ->
+            DiagnosticsLog.log("AACP", "Bounded retries exhausted ($attempts/$MAX_CONNECT_ATTEMPTS) for $address; staying idle")
+        },
+    )
     private var attConnectJob: Job? = null
     @Volatile private var aacpSocket: BluetoothSocket? = null
     @Volatile private var aacpOut: OutputStream? = null
 
+    val activeDeviceAddress: String?
+        get() = connectionRunner.currentAddress
+
     companion object {
         val APPLE_AAP_UUID: UUID = UUID.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a")
         val APPLE_ATT_UUID: UUID = UUID.fromString("00001800-0000-1000-8000-00805f9b34fb")
+        const val MAX_CONNECT_ATTEMPTS = BoundedConnectionRunner.DEFAULT_MAX_ATTEMPTS
+        const val INITIAL_RETRY_BACKOFF_MS = BoundedConnectionRunner.DEFAULT_INITIAL_BACKOFF_MS
+        const val MAX_RETRY_BACKOFF_MS = BoundedConnectionRunner.DEFAULT_MAX_BACKOFF_MS
+
+        fun hasBluetoothConnectPermission(context: Context): Boolean {
+            return ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        fun isAirPodsCandidate(name: String?, uuids: Collection<UUID>?): Boolean {
+            val hasAap = uuids?.any { it == APPLE_AAP_UUID } == true
+            val nameHit = name?.contains("AirPods", ignoreCase = true) == true
+            return hasAap || nameHit
+        }
+
+        @SuppressLint("MissingPermission")
+        fun isAirPodsDevice(device: BluetoothDevice): Boolean {
+            val uuids = runCatching { device.uuids?.mapNotNull { it.uuid } }.getOrNull()
+            val name = runCatching { device.name }.getOrNull()
+            return isAirPodsCandidate(name = name, uuids = uuids)
+        }
     }
 
-    fun start() {
-        if (connectJob?.isActive == true) return
-        bleScanner.start()
-        connectJob = scope.launch {
-            var backoffMs = 1500L
-            while (isActive) {
-                val manager = context.getSystemService(BluetoothManager::class.java)
-                val adapter = manager?.adapter
-                val device = adapter?.let { findPairedAirPods(it) }
-                if (adapter == null || device == null) {
-                    delay(5000L)
-                    continue
-                }
-                val connected = tryConnectAndPump(adapter, device)
-                if (connected) {
-                    backoffMs = 1500L
-                } else {
-                    delay(backoffMs)
-                    backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
-                }
-            }
+    /**
+     * Triggers a bounded, deduplicated L2CAP connection sequence for [device].
+     * Returns `true` if a new connection sequence started, or `false` if filtered out,
+     * missing permission/adapter, or deduplicated against an already-active attempt/session.
+     */
+    @SuppressLint("MissingPermission")
+    fun connect(device: BluetoothDevice): Boolean {
+        if (!hasBluetoothConnectPermission(context)) {
+            DiagnosticsLog.log("AACP", "Connect skipped: BLUETOOTH_CONNECT not granted")
+            return false
+        }
+        if (!isAirPodsDevice(device)) return false
+        val manager = context.getSystemService(BluetoothManager::class.java)
+        val adapter = manager?.adapter ?: return false
+        if (!adapter.isEnabled) return false
+
+        val address = device.address ?: return false
+        val started = connectionRunner.triggerConnect(address) { attempt ->
+            DiagnosticsLog.log("AACP", "Connect attempt $attempt/$MAX_CONNECT_ATTEMPTS ($address)")
+            tryConnectAndPump(adapter, device)
+        }
+        if (!started) {
+            DiagnosticsLog.log("AACP", "Deduplicated concurrent connect trigger for $address")
+        }
+        return started
+    }
+
+    /**
+     * Cancels any active retry window or live session (optionally scoped to [deviceAddress])
+     * and stays idle without restarting polling.
+     */
+    fun cancel(deviceAddress: String? = null) {
+        val currentAddr = connectionRunner.currentAddress
+        val matchesScope = deviceAddress == null ||
+            currentAddr == null ||
+            currentAddr.equals(deviceAddress, ignoreCase = true)
+        connectionRunner.cancel(deviceAddress)
+        if (matchesScope) {
+            attConnectJob?.cancel()
+            attConnectJob = null
+            bleScanner.stop()
+            attEngine.detach()
+            PodsRepository.onAttStateChanged(false)
+            closeAacp()
         }
     }
 
     fun stop() {
-        connectJob?.cancel()
-        connectJob = null
-        attConnectJob?.cancel()
-        attConnectJob = null
-        bleScanner.stop()
-        attEngine.detach()
-        PodsRepository.onAttStateChanged(false)
-        closeAacp()
+        cancel(null)
     }
 
     fun send(packet: ByteArray): Boolean {
@@ -132,20 +183,6 @@ class BluetoothAacpClient(
     }
 
     @SuppressLint("MissingPermission")
-    private fun findPairedAirPods(adapter: BluetoothAdapter): BluetoothDevice? {
-        if (!adapter.isEnabled) return null
-        return runCatching {
-            adapter.bondedDevices?.firstOrNull { device ->
-                val hasAap = device.uuids?.any { it.uuid == APPLE_AAP_UUID } == true
-                val nameHit = device.name?.contains("AirPods", ignoreCase = true) == true
-                hasAap || nameHit
-            }
-        }.onFailure { t ->
-            DiagnosticsLog.log("AACP", "Bonded device scan failed: ${t.message}")
-        }.getOrNull()
-    }
-
-    @SuppressLint("MissingPermission")
     private suspend fun tryConnectAndPump(adapter: BluetoothAdapter, device: BluetoothDevice): Boolean {
         val sock = try {
             ClassicL2capSocketFactory.createBrEdrL2capSocket(
@@ -159,15 +196,18 @@ class BluetoothAacpClient(
             return false
         }
 
+        var established = false
         return try {
-            sock.connect()
             aacpSocket = sock
+            sock.connect()
+            established = true
             aacpOut = sock.outputStream
             framer.reset()
             headEngine.reset()
 
             val guessed = AirPodsModels.guessByName(device.name)
             PodsRepository.onConnected(device.name ?: guessed.shortName, device.address, guessed)
+            bleScanner.start()
 
             // Real Apple AAP initialization sequence (matches LibrePods AirPodsService)
             send(AacpPacketCodec.handshakePacket())
@@ -184,10 +224,11 @@ class BluetoothAacpClient(
             true
         } catch (t: Throwable) {
             DiagnosticsLog.log("AACP", "Session dropped (${device.name}): ${t.message}")
-            false
+            established
         } finally {
             attConnectJob?.cancel()
             attConnectJob = null
+            bleScanner.stop()
             attEngine.detach()
             PodsRepository.onAttStateChanged(false)
             closeAacp()
