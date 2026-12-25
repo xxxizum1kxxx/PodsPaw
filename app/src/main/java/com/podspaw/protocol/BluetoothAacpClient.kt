@@ -27,6 +27,13 @@ object StemPressActionWire {
         StemPressAction.DIGITAL_ASSISTANT -> 2
         StemPressAction.OFF -> 3
     }
+
+    fun fromCode(code: Int): StemPressAction? = when (code) {
+        1 -> StemPressAction.NOISE_CONTROL
+        2, 5 -> StemPressAction.DIGITAL_ASSISTANT
+        3 -> StemPressAction.OFF
+        else -> null
+    }
 }
 
 /**
@@ -44,7 +51,10 @@ class BluetoothAacpClient(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val framer = AacpStreamFramer()
-    private val headEngine = HeadGestureEngine { gesture -> PodsRepository.onHeadGesture(gesture) }
+    private val headEngine = HeadGestureEngine(
+        isGestureDetectionEnabled = { PodsRepository.state.value.controls.headGesturesEnabled },
+        onGesture = { gesture -> PodsRepository.onHeadGesture(gesture) },
+    )
     private val bleScanner = BleProximityScanner(context) { status -> PodsRepository.onBleProximityUpdate(status) }
 
     val attEngine = AttEngine { handle, value ->
@@ -55,7 +65,8 @@ class BluetoothAacpClient(
                 }
             }
             AttHandle.HEARING_AID -> {
-                AttStructs.decodeHearingAid(value)?.let {
+                val currentEnabled = PodsRepository.state.value.hearingAidConfig.enabled
+                AttStructs.decodeHearingAid(value, currentEnabled = currentEnabled)?.let {
                     PodsRepository.updateHearingAid(it, rawTemplate = value, fromRemote = true)
                 }
             }
@@ -216,7 +227,8 @@ class BluetoothAacpClient(
                 }
             }
             attEngine.read(AttHandle.HEARING_AID)?.let { data ->
-                AttStructs.decodeHearingAid(data)?.let {
+                val currentEnabled = PodsRepository.state.value.hearingAidConfig.enabled
+                AttStructs.decodeHearingAid(data, currentEnabled = currentEnabled)?.let {
                     PodsRepository.updateHearingAid(it, rawTemplate = data, fromRemote = true)
                 }
             }
@@ -300,6 +312,7 @@ class BluetoothAacpClient(
             AacpOpcodes.STEM_PRESS -> {
                 val parsed = AacpPacketCodec.decodeStemPress(frame) ?: return
                 DiagnosticsLog.log("Stem", "Stem press ${parsed.first} on ${parsed.second}")
+                PodsRepository.onStemPress(parsed.first, parsed.second)
             }
 
             AacpOpcodes.AUDIO_SOURCE -> {

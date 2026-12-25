@@ -78,7 +78,7 @@ object AttStructs {
         return buf.array()
     }
 
-    fun decodeHearingAid(data: ByteArray): HearingAidConfig? {
+    fun decodeHearingAid(data: ByteArray, currentEnabled: Boolean = true): HearingAidConfig? {
         if (data.size < 104) return null
         val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         buf.position(4) // Skip 0x02 0x02 0x60/0x64 0x00 header
@@ -96,7 +96,7 @@ object AttStructs {
 
         val ownVoice = buf.float
         return HearingAidConfig(
-            enabled = true,
+            enabled = currentEnabled,
             amplification = ((leftAmp + rightAmp) / 2f).coerceIn(-1f, 1f),
             balance = (rightAmp - leftAmp).coerceIn(-1f, 1f),
             tone = ((leftTone + rightTone) / 2f).coerceIn(-1f, 1f),
