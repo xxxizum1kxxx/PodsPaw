@@ -129,6 +129,19 @@ class AttStructsTest {
     }
 
     @Test
+    fun hearingAidDecodePreservesCurrentEnabledState() {
+        val raw = AttStructs.encodeHearingAid(HearingAidConfig(enabled = false, amplification = 0.25f))
+        val decodedDisabled = AttStructs.decodeHearingAid(raw, currentEnabled = false)
+        assertNotNull(decodedDisabled)
+        assertFalse(decodedDisabled!!.enabled)
+        assertEquals(0.25f, decodedDisabled.amplification, 0.01f)
+
+        val decodedEnabled = AttStructs.decodeHearingAid(raw, currentEnabled = true)
+        assertNotNull(decodedEnabled)
+        assertTrue(decodedEnabled!!.enabled)
+    }
+
+    @Test
     fun truncatedAttPayloadsReturnNull() {
         assertNull(AttStructs.decodeTransparency(ByteArray(40)))
         assertNull(AttStructs.decodeHearingAid(ByteArray(100)))

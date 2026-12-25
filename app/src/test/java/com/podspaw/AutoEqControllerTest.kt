@@ -142,4 +142,46 @@ class AutoEqControllerTest {
         controller.setIntensityPercent(-50) // clamped to 0
         assertEquals(0, controller.state.value.intensityPercent)
     }
+
+    @Test
+    fun quickToggleEnablesFromDisabledAndGuardsInCallBypass() {
+        val controller = AutoEqController(backendFactory = { FakeBackend(it) })
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+
+        // Start fully disabled and bypassed
+        controller.setEnabled(false)
+        controller.setBypassed(true)
+        assertFalse(controller.state.value.isEffectivelyActive)
+
+        // Turning on via quick toggle enables and un-bypasses cleanly
+        controller.setQuickEnabled(true)
+        assertTrue(controller.state.value.enabled)
+        assertFalse(controller.state.value.bypassed)
+        assertTrue(controller.state.value.isEffectivelyActive)
+
+        // Turning off via quick toggle sets bypassed = true while keeping enabled = true
+        controller.setQuickEnabled(false)
+        assertTrue(controller.state.value.enabled)
+        assertTrue(controller.state.value.bypassed)
+        assertFalse(controller.state.value.isEffectivelyActive)
+
+        // toggleQuick turns back on from disabled state as well
+        controller.setEnabled(false)
+        controller.toggleQuick()
+        assertTrue(controller.state.value.enabled)
+        assertFalse(controller.state.value.bypassed)
+        assertTrue(controller.state.value.isEffectivelyActive)
+
+        // During a call (inCallBypass = true), quick toggles are no-ops and do not silently flip bypass
+        controller.onPlaybackStateChanged(mediaPlaying = false, inCall = true)
+        assertFalse(controller.state.value.isEffectivelyActive)
+        controller.setQuickEnabled(true)
+        controller.toggleQuick()
+        assertTrue(controller.state.value.enabled)
+        assertFalse(controller.state.value.bypassed)
+
+        // Call ends -> resumes cleanly
+        controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
+        assertTrue(controller.state.value.isEffectivelyActive)
+    }
 }

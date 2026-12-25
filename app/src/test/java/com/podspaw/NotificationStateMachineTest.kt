@@ -199,4 +199,29 @@ class NotificationStateMachineTest {
         // Back off charger at 12% -> fires once again
         assertEquals(1, sm.evaluate(low, true, true, false, true, 15, null).filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().size)
     }
+
+    @Test
+    fun togglingNotificationSettingsUpdatesOrDismissesLiveStatusImmediately() {
+        val sm = NotificationStateMachine()
+        val connected = PodsUiState(
+            connectionState = ConnectionState.CONNECTED,
+            deviceName = "AirPods Pro 2",
+            listeningMode = ListeningMode.ANC,
+            leftBattery = bud(BatteryComponent.LEFT, 80),
+            rightBattery = bud(BatteryComponent.RIGHT, 82),
+        )
+
+        val withActions = sm.evaluate(connected, true, true, false, true, 15, "JM-1")
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertTrue(withActions.showActions)
+
+        // Disabling actions updates card immediately
+        val withoutActions = sm.evaluate(connected, true, false, false, true, 15, "JM-1")
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertFalse(withoutActions.showActions)
+
+        // Disabling live notification dismisses live card immediately
+        val dismissed = sm.evaluate(connected, false, false, true, true, 15, "JM-1")
+        assertEquals(listOf(NotificationActionEffect.DismissLiveStatus), dismissed)
+    }
 }
