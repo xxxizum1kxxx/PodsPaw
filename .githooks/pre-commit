@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# PodsPaw pre-commit hook — fast (<1s) atomic-commit, secret, and Yoin/Paw guardrails.
+set -euo pipefail
+
+STAGED_FILES="$(git diff --cached --name-only --diff-filter=ACMR)"
+if [[ -z "$STAGED_FILES" ]]; then
+  exit 0
+fi
+
+FAIL=0
+
+# 1. Block forbidden paths (reference clones, skills, APKs, keystores, OS junk, local config)
+while IFS= read -r file; do
+  case "$file" in
+    .ref/*|*.skill|release/*.apk|release/*.aab|*.keystore|*.jks|key.properties|local.properties|*/.DS_Store|.DS_Store)
+      echo "ERROR: Forbidden file staged for commit: $file" >&2
+      FAIL=1
+      ;;
+  esac
+done <<< "$STAGED_FILES"
+
+# 2. Enforce atomic commit size (override only for intentional bulk/generated commits)
+NON_MEDIA_COUNT="$(printf '%s\n' "$STAGED_FILES" | grep -Ev '\.(png|jpg|jpeg|webp|svg|ttf|otf)$' | wc -l | tr -d ' ')"
+MAX_FILES="${PODSPAW_MAX_COMMIT_FILES:-20}"
+if [[ "${ALLOW_LARGE_COMMIT:-0}" != "1" ]] && (( NON_MEDIA_COUNT > MAX_FILES )); then
+  cat >&2 <<EOF
+ERROR: Atomic commit guard triggered ($NON_MEDIA_COUNT non-media files staged; limit is $MAX_FILES).
+Split your changes into smaller single-purpose commits (e.g., protocol, audio, ui, test, docs).
+If this is an intentional bulk/vendored change, re-run with:
+  ALLOW_LARGE_COMMIT=1 git commit ...
+EOF
+  FAIL=1
+fi
+
+# 3. Fast Yoin / Paw static checks on staged Kotlin files
+STAGED_KT="$(printf '%s\n' "$STAGED_FILES" | grep -E '\.kt$' || true)"
+if [[ -n "$STAGED_KT" ]]; then
+  while IFS= read -r kt; do
+    [[ -f "$kt" ]] || continue
+    # Skip the guardrail test itself (it references forbidden token names as strings)
+    if [[ "$kt" == *"/PawGuardrailTest.kt" ]]; then
+      continue
+    fi
+    CONTENT="$(git show ":$kt")"
+    if [[ "$kt" == app/src/main/java/com/podspaw/* ]]; then
+      if printf '%s\n' "$CONTENT" | grep -q 'HorizontalDivider('; then
+        echo "ERROR: $kt uses forbidden HorizontalDivider( (use tonal spacing/blocks)." >&2
+        FAIL=1
+      fi
+      if printf '%s\n' "$CONTENT" | grep -q 'androidx\.compose\.material\.icons'; then
+        echo "ERROR: $kt imports forbidden material-icons (use YoinSymbols)." >&2
+        FAIL=1
+      fi
+    fi
+    if [[ "$kt" == app/src/main/java/com/podspaw/feature/* ]]; then
+      if printf '%s\n' "$CONTENT" | grep -q 'AlertDialog('; then
+        echo "ERROR: $kt uses AlertDialog( in feature/ (use ModalBottomSheet)." >&2
+        FAIL=1
+      fi
+      if printf '%s\n' "$CONTENT" | grep -q 'tween('; then
+        echo "ERROR: $kt uses raw tween( in feature/ (use YoinMotion springs)." >&2
+        FAIL=1
+      fi
+      if printf '%s\n' "$CONTENT" | grep -q 'TextStyle('; then
+        echo "ERROR: $kt uses bare TextStyle( in feature/ (use MaterialTheme.typography)." >&2
+        FAIL=1
+      fi
+      if printf '%s\n' "$CONTENT" | grep -q 'letterSpacing ='; then
+        echo "ERROR: $kt sets manual letterSpacing in feature/." >&2
+        FAIL=1
+      fi
+    fi
+    if [[ "$kt" == app/src/test/java/com/podspaw/* ]]; then
+      if printf '%s\n' "$CONTENT" | grep -q '@Ignore'; then
+        echo "ERROR: $kt contains @Ignore (fix or remove skipped tests)." >&2
+        FAIL=1
+      fi
+      if printf '%s\n' "$CONTENT" | grep -q 'Thread\.sleep('; then
+        echo "ERROR: $kt contains Thread.sleep( (use deterministic clocks/coroutines)." >&2
+        FAIL=1
+      fi
+    fi
+  done <<< "$STAGED_KT"
+fi
+
+# 4. Warn (non-blocking) if staged XML strings introduce forbidden metadata separators
+STAGED_STRINGS="$(printf '%s\n' "$STAGED_FILES" | grep -E 'app/src/main/res/values.*/strings\.xml$' || true)"
+if [[ -n "$STAGED_STRINGS" ]]; then
+  while IFS= read -r xml; do
+    if git show ":$xml" | grep -E '<string[^>]*>.*[·•|].*</string>' >/dev/null; then
+      echo "ERROR: $xml contains forbidden metadata separator (·, •, or |)." >&2
+      FAIL=1
+    fi
+  done <<< "$STAGED_STRINGS"
+fi
+
+exit "$FAIL"

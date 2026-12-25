@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# PodsPaw commit-msg hook — enforces Conventional Commits for human and AI contributors.
+set -euo pipefail
+
+MSG_FILE="${1:-}"
+if [[ -z "$MSG_FILE" || ! -f "$MSG_FILE" ]]; then
+  echo "ERROR: commit-msg hook requires a message file path." >&2
+  exit 1
+fi
+
+FIRST_LINE="$(head -n 1 "$MSG_FILE" | tr -d '\r')"
+
+# Allow standard Git merge / revert commits and squash fixups during interactive rebase
+if [[ "$FIRST_LINE" =~ ^(Merge\ |Revert\ \"|fixup!\ |squash!\ ) ]]; then
+  exit 0
+fi
+
+ALLOWED_TYPES="feat|fix|refactor|perf|test|docs|style|build|ci|chore|revert"
+ALLOWED_SCOPES="protocol|audio|eq|ui|dashboard|controls|hearing|settings|onboarding|notification|widgets|service|xposed|native|data|docs|governance|git|build|test|ci|deps|release|shell|theme|github"
+
+PATTERN="^(${ALLOWED_TYPES})(\((${ALLOWED_SCOPES})\))?!?: [^[:space:]].*$"
+
+if [[ ! "$FIRST_LINE" =~ $PATTERN ]]; then
+  cat >&2 <<EOF
+ERROR: Commit message violates PodsPaw Conventional Commit standard.
+
+  Got:
+    $FIRST_LINE
+
+  Expected:
+    <type>(<scope>): <concise imperative summary>
+
+  Allowed types:
+    feat, fix, refactor, perf, test, docs, style, build, ci, chore, revert
+
+  Allowed scopes (optional, recommended):
+    protocol, audio, eq, ui, shell, theme, dashboard, controls, hearing,
+    settings, onboarding, notification, widgets, service, xposed, native,
+    data, docs, governance, git, build, test, ci, deps, release, github
+
+  Examples:
+    feat(audio): add 127-band upper-cutoff projection
+    fix(protocol): skip leading prefix token in INFORMATION decoder
+    refactor(ui): extract shared tonal slider colors
+    test(eq): verify EqProfileStore corrupt JSON recovery
+EOF
+  exit 1
+fi
+
+LEN=${#FIRST_LINE}
+if (( LEN > 100 )); then
+  echo "ERROR: Commit subject is $LEN chars (max 100): $FIRST_LINE" >&2
+  exit 1
+fi
+
+if [[ "$FIRST_LINE" =~ \.$ ]]; then
+  echo "ERROR: Do not end the commit subject with a trailing period: $FIRST_LINE" >&2
+  exit 1
+fi
+
+exit 0
