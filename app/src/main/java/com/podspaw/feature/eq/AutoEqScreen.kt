@@ -154,17 +154,7 @@ fun AutoEqScreen() {
                     val updated = eqState.activeProfile.bands.mapIndexed { i, b ->
                         if (i == idx) b.copy(freqHz = newFreq, gainDb = newGain) else b
                     }
-                    PodsRepository.autoEq.updateActiveProfileBands(
-                        eqState.activeProfile.copy(
-                            id = if (eqState.activeProfile.isBuiltIn) {
-                                "custom_${eqState.activeProfile.modelKey}"
-                            } else {
-                                eqState.activeProfile.id
-                            },
-                            bands = updated,
-                            isBuiltIn = false,
-                        ),
-                    )
+                    PodsRepository.autoEq.updateActiveProfileBands(updated)
                 },
                 onToggleBypass = toggleBypass,
             )
@@ -190,16 +180,7 @@ fun AutoEqScreen() {
                 onAddBand = {
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     val newBands = eqState.activeProfile.bands + PeqBand(FilterType.PEAKING, 1000.0, 0.0, 1.4)
-                    val custom = eqState.activeProfile.copy(
-                        id = if (eqState.activeProfile.isBuiltIn) {
-                            "custom_${eqState.activeProfile.modelKey}"
-                        } else {
-                            eqState.activeProfile.id
-                        },
-                        bands = newBands,
-                        isBuiltIn = false,
-                    )
-                    PodsRepository.autoEq.updateActiveProfileBands(custom)
+                    PodsRepository.autoEq.updateActiveProfileBands(newBands)
                     selectedBandIndex = newBands.lastIndex
                 },
                 onImport = {
@@ -218,32 +199,12 @@ fun AutoEqScreen() {
                     val updated = eqState.activeProfile.bands.mapIndexed { i, b ->
                         if (i == idx) b.copy(enabled = !b.enabled) else b
                     }
-                    PodsRepository.autoEq.updateActiveProfileBands(
-                        eqState.activeProfile.copy(
-                            id = if (eqState.activeProfile.isBuiltIn) {
-                                "custom_${eqState.activeProfile.modelKey}"
-                            } else {
-                                eqState.activeProfile.id
-                            },
-                            bands = updated,
-                            isBuiltIn = false,
-                        ),
-                    )
+                    PodsRepository.autoEq.updateActiveProfileBands(updated)
                 },
                 onDeleteBand = { idx ->
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                     val updated = eqState.activeProfile.bands.filterIndexed { i, _ -> i != idx }
-                    PodsRepository.autoEq.updateActiveProfileBands(
-                        eqState.activeProfile.copy(
-                            id = if (eqState.activeProfile.isBuiltIn) {
-                                "custom_${eqState.activeProfile.modelKey}"
-                            } else {
-                                eqState.activeProfile.id
-                            },
-                            bands = updated,
-                            isBuiltIn = false,
-                        ),
-                    )
+                    PodsRepository.autoEq.updateActiveProfileBands(updated)
                     selectedBandIndex = null
                 },
             )
@@ -403,17 +364,7 @@ fun AutoEqScreen() {
             onDismiss = { selectedBandIndex = null },
             onSave = { newBand ->
                 val updated = eqState.activeProfile.bands.mapIndexed { i, b -> if (i == editIdx) newBand else b }
-                PodsRepository.autoEq.updateActiveProfileBands(
-                    eqState.activeProfile.copy(
-                        id = if (eqState.activeProfile.isBuiltIn) {
-                            "custom_${eqState.activeProfile.modelKey}"
-                        } else {
-                            eqState.activeProfile.id
-                        },
-                        bands = updated,
-                        isBuiltIn = false,
-                    ),
-                )
+                PodsRepository.autoEq.updateActiveProfileBands(updated)
             },
         )
     }

@@ -4,7 +4,9 @@ import com.podspaw.audio.engine.AutoEqController
 import com.podspaw.audio.engine.EqBackend
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.GraphicEqProjector
+import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersonalTiltConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -141,5 +143,83 @@ class AutoEqControllerTest {
         assertEquals(150, controller.state.value.intensityPercent)
         controller.setIntensityPercent(-50) // clamped to 0
         assertEquals(0, controller.state.value.intensityPercent)
+    }
+
+    @Test
+    fun updateActiveProfileBandsForksBuiltInProfileAndPersists() {
+        var persistCount = 0
+        var lastPersistedJson: String? = null
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = {
+                persistCount++
+                lastPersistedJson = it
+            },
+        )
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+        val original = controller.state.value.activeProfile
+        assertTrue(original.isBuiltIn)
+
+        val editedBands = original.bands + PeqBand(FilterType.PEAKING, 1000.0, 2.5, 1.4)
+        controller.updateActiveProfileBands(editedBands)
+
+        val state = controller.state.value
+        val forked = state.activeProfile
+        val expectedId = "custom_${original.modelKey}"
+        assertEquals(expectedId, forked.id)
+        assertFalse(forked.isBuiltIn)
+        assertEquals(editedBands, forked.bands)
+        assertEquals(original.name, forked.name)
+        assertEquals(original.modelKey, forked.modelKey)
+        assertEquals(original.modelDisplayName, forked.modelDisplayName)
+        assertEquals(original.targetCurve, forked.targetCurve)
+        assertEquals(original.preampDb, forked.preampDb, 0.0)
+        assertEquals(original.sourceNote, forked.sourceNote)
+        assertEquals(original.rawResponsePointsDb, forked.rawResponsePointsDb)
+        assertEquals(original.targetResponsePointsDb, forked.targetResponsePointsDb)
+
+        assertEquals(1, state.customProfiles.size)
+        assertEquals(forked, state.customProfiles.single())
+        assertEquals(expectedId, state.modelProfileSelection[original.modelKey])
+        assertEquals(1, persistCount)
+        assertTrue(lastPersistedJson != null && lastPersistedJson!!.contains(expectedId))
+    }
+
+    @Test
+    fun updateActiveProfileBandsOnCustomProfilePreservesIdAndHandlesEmptyBands() {
+        var persistCount = 0
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = { persistCount++ },
+        )
+        val custom = BuiltInEqCatalog.defaultForModel("airpods_pro_2").copy(
+            id = "custom_imported_pro2",
+            name = "Imported Pro 2",
+            isBuiltIn = false,
+        )
+        controller.addCustomProfile(custom)
+        assertEquals(1, persistCount)
+
+        val updatedBands = listOf(PeqBand(FilterType.LOW_SHELF, 80.0, 3.0, 0.7))
+        controller.updateActiveProfileBands(updatedBands)
+
+        val afterFirstEdit = controller.state.value
+        assertEquals("custom_imported_pro2", afterFirstEdit.activeProfile.id)
+        assertFalse(afterFirstEdit.activeProfile.isBuiltIn)
+        assertEquals(updatedBands, afterFirstEdit.activeProfile.bands)
+        assertEquals(1, afterFirstEdit.customProfiles.size)
+        assertEquals(updatedBands, afterFirstEdit.customProfiles.single().bands)
+        assertEquals("custom_imported_pro2", afterFirstEdit.modelProfileSelection["airpods_pro_2"])
+        assertEquals(2, persistCount)
+
+        // Deleting the last band passes an empty list cleanly without crashing projection or persistence
+        controller.updateActiveProfileBands(emptyList())
+        val afterClear = controller.state.value
+        assertEquals("custom_imported_pro2", afterClear.activeProfile.id)
+        assertTrue(afterClear.activeProfile.bands.isEmpty())
+        assertEquals(1, afterClear.customProfiles.size)
+        assertTrue(afterClear.customProfiles.single().bands.isEmpty())
+        assertEquals(0.0, afterClear.projectedPreampDb, 0.0)
+        assertEquals(3, persistCount)
     }
 }

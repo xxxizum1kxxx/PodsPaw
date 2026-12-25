@@ -4,6 +4,7 @@ import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.EqProfileStore
 import com.podspaw.audio.eq.GraphicEqProjector
+import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersistedEqState
 import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.data.DiagnosticsLog
@@ -171,17 +172,19 @@ class AutoEqController(
         persist()
     }
 
-    fun updateActiveProfileBands(profile: AutoEqProfile) {
+    fun updateActiveProfileBands(bands: List<PeqBand>) {
         synchronized(lock) {
             _state.update { current ->
-                val updatedCustom = if (profile.isBuiltIn) {
-                    current.customProfiles
-                } else {
-                    current.customProfiles.filterNot { it.id == profile.id } + profile
-                }
-                val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
+                val active = current.activeProfile
+                val updatedProfile = active.copy(
+                    id = if (active.isBuiltIn) "custom_${active.modelKey}" else active.id,
+                    bands = bands,
+                    isBuiltIn = false,
+                )
+                val updatedCustom = current.customProfiles.filterNot { it.id == updatedProfile.id } + updatedProfile
+                val updatedMap = current.modelProfileSelection + (updatedProfile.modelKey to updatedProfile.id)
                 current.copy(
-                    activeProfile = profile,
+                    activeProfile = updatedProfile,
                     customProfiles = updatedCustom,
                     modelProfileSelection = updatedMap,
                 )
