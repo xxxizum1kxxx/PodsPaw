@@ -32,7 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,178 +50,110 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
-import com.podspaw.data.ControlsConfig
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
 import com.podspaw.data.StemPressAction
-import com.podspaw.protocol.HeadGesture
 import com.podspaw.feature.dashboard.SectionLabel
+import com.podspaw.protocol.HeadGesture
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
+import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.components.rememberToast
 import com.podspaw.ui.components.seam.seamGraphic
 import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.widthClass
-import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
 import java.util.Locale
 
+@Immutable
+internal data class HeadOrientationSlice(
+    val headPitchDeg: Float,
+    val headYawDeg: Float,
+    val headRollDeg: Float,
+    val headCalibrated: Boolean,
+    val headTrackingEnabled: Boolean,
+    val lastHeadGesture: HeadGesture?,
+)
+
+@Immutable
+internal data class DeviceNameSlice(
+    val deviceName: String,
+)
+
+@Immutable
+internal data class AccessibilitySwitchesSlice(
+    val ancWithOneBud: Boolean,
+    val volumeSwipe: Boolean,
+    val crownRotationReversed: Boolean,
+    val headGesturesEnabled: Boolean,
+    val pauseOnSleep: Boolean,
+    val allowOffListeningMode: Boolean,
+    val cameraControlEnabled: Boolean,
+)
+
+@Immutable
+internal data class StemsAndCallsSlice(
+    val leftPressAndHold: StemPressAction,
+    val rightPressAndHold: StemPressAction,
+    val listeningCycleMask: Int,
+    val micMode: Int,
+    val pressSpeed: Int,
+    val holdDuration: Int,
+    val volumeSwipeSpeed: Int,
+    val answerCallAction: Int,
+    val muteCallAction: Int,
+    val endCallAction: Int,
+)
+
+internal fun PodsUiState.toHeadOrientationSlice(): HeadOrientationSlice = HeadOrientationSlice(
+    headPitchDeg = controls.headPitchDeg,
+    headYawDeg = controls.headYawDeg,
+    headRollDeg = controls.headRollDeg,
+    headCalibrated = controls.headCalibrated,
+    headTrackingEnabled = controls.headTrackingEnabled,
+    lastHeadGesture = controls.lastHeadGesture,
+)
+
+internal fun PodsUiState.toDeviceNameSlice(): DeviceNameSlice = DeviceNameSlice(
+    deviceName = deviceName,
+)
+
+internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSlice =
+    AccessibilitySwitchesSlice(
+        ancWithOneBud = controls.ancWithOneBud,
+        volumeSwipe = controls.volumeSwipe,
+        crownRotationReversed = controls.crownRotationReversed,
+        headGesturesEnabled = controls.headGesturesEnabled,
+        pauseOnSleep = controls.pauseOnSleep,
+        allowOffListeningMode = controls.allowOffListeningMode,
+        cameraControlEnabled = controls.cameraControlEnabled,
+    )
+
+internal fun PodsUiState.toStemsAndCallsSlice(): StemsAndCallsSlice = StemsAndCallsSlice(
+    leftPressAndHold = controls.leftPressAndHold,
+    rightPressAndHold = controls.rightPressAndHold,
+    listeningCycleMask = controls.listeningCycleMask,
+    micMode = controls.micMode,
+    pressSpeed = controls.pressSpeed,
+    holdDuration = controls.holdDuration,
+    volumeSwipeSpeed = controls.volumeSwipeSpeed,
+    answerCallAction = controls.answerCallAction,
+    muteCallAction = controls.muteCallAction,
+    endCallAction = controls.endCallAction,
+)
+
 @Composable
 fun ControlsScreen(onBack: () -> Unit) {
-    val liveState by PodsRepository.state.collectAsState()
-    val state = LocalPreviewPodsState.current ?: liveState
-    val c = state.controls
     val wc = widthClass()
     val shortWindow = isShortWindow()
-    val toast = rememberToast()
-    val richHaptics = rememberRichHaptics()
-    val savedLabel = stringResource(R.string.controls_saved)
-    var renameInput by remember(state.deviceName) { mutableStateOf(state.deviceName) }
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
-
-    val headAndRename: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            HeadOrientationCard(
-                pitchDeg = c.headPitchDeg,
-                yawDeg = c.headYawDeg,
-                rollDeg = c.headRollDeg,
-                calibrated = c.headCalibrated,
-                trackingEnabled = c.headTrackingEnabled,
-                lastGesture = c.lastHeadGesture?.let { gesture ->
-                    when (gesture) {
-                        HeadGesture.NOD_YES -> stringResource(R.string.gesture_nod_yes)
-                        HeadGesture.SHAKE_NO -> stringResource(R.string.gesture_shake_no)
-                    }
-                },
-                onToggleTracking = { v -> PodsRepository.updateControls { it.copy(headTrackingEnabled = v) } },
-            )
-            RenameCard(
-                value = renameInput,
-                onValueChange = { renameInput = it },
-                onSave = {
-                    if (renameInput.isNotBlank()) {
-                        PodsRepository.renameDevice(renameInput)
-                        richHaptics.liftOff()
-                        toast(savedLabel)
-                    }
-                },
-            )
-            AccessibilitySwitchesColumn(c = c)
-        }
-    }
-
-    val stemsAndCalls: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SectionLabel(stringResource(R.string.controls_press_hold))
-            SegmentedSettingCard(
-                title = stringResource(R.string.battery_left),
-                options = listOf(
-                    stringResource(R.string.stem_nc),
-                    stringResource(R.string.stem_assistant),
-                    stringResource(R.string.stem_off),
-                ),
-                selectedIndex = c.leftPressAndHold.ordinal,
-                onSelect = { idx ->
-                    PodsRepository.updateControls { it.copy(leftPressAndHold = StemPressAction.entries[idx]) }
-                },
-            )
-            SegmentedSettingCard(
-                title = stringResource(R.string.battery_right),
-                options = listOf(
-                    stringResource(R.string.stem_nc),
-                    stringResource(R.string.stem_assistant),
-                    stringResource(R.string.stem_off),
-                ),
-                selectedIndex = c.rightPressAndHold.ordinal,
-                onSelect = { idx ->
-                    PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.entries[idx]) }
-                },
-            )
-            CycleMaskCard(
-                mask = c.listeningCycleMask,
-                onToggleBit = { bit ->
-                    PodsRepository.updateControls {
-                        val next = it.listeningCycleMask xor (1 shl bit)
-                        it.copy(listeningCycleMask = if (next == 0) it.listeningCycleMask else next)
-                    }
-                },
-            )
-            SegmentedSettingCard(
-                title = stringResource(R.string.controls_mic_mode),
-                options = listOf(
-                    stringResource(R.string.mic_auto),
-                    stringResource(R.string.mic_right),
-                    stringResource(R.string.mic_left),
-                ),
-                selectedIndex = c.micMode.coerceIn(0, 2),
-                onSelect = { idx -> PodsRepository.updateControls { it.copy(micMode = idx) } },
-            )
-            SegmentedSettingCard(
-                title = stringResource(R.string.controls_press_speed),
-                options = listOf(
-                    stringResource(R.string.speed_default),
-                    stringResource(R.string.speed_slower),
-                    stringResource(R.string.speed_slowest),
-                ),
-                selectedIndex = c.pressSpeed,
-                onSelect = { idx -> PodsRepository.updateControls { it.copy(pressSpeed = idx) } },
-            )
-            SegmentedSettingCard(
-                title = stringResource(R.string.controls_hold_duration),
-                options = listOf(
-                    stringResource(R.string.speed_default),
-                    stringResource(R.string.speed_slower),
-                    stringResource(R.string.speed_slowest),
-                ),
-                selectedIndex = c.holdDuration,
-                onSelect = { idx -> PodsRepository.updateControls { it.copy(holdDuration = idx) } },
-            )
-            SegmentedSettingCard(
-                title = stringResource(R.string.controls_volume_speed),
-                options = listOf(
-                    stringResource(R.string.speed_default),
-                    stringResource(R.string.speed_slower),
-                    stringResource(R.string.speed_slowest),
-                ),
-                selectedIndex = c.volumeSwipeSpeed,
-                onSelect = { idx -> PodsRepository.updateControls { it.copy(volumeSwipeSpeed = idx) } },
-            )
-            SectionLabel(stringResource(R.string.controls_calls))
-            SegmentedSettingCard(
-                title = stringResource(R.string.controls_call_answer),
-                options = listOf(
-                    stringResource(R.string.controls_press_once),
-                    stringResource(R.string.controls_press_twice),
-                ),
-                selectedIndex = c.answerCallAction.coerceIn(0, 1),
-                onSelect = { idx -> PodsRepository.updateControls { it.copy(answerCallAction = idx) } },
-            )
-            SegmentedSettingCard(
-                title = stringResource(R.string.controls_call_mute),
-                options = listOf(
-                    stringResource(R.string.controls_press_once),
-                    stringResource(R.string.controls_press_twice),
-                ),
-                selectedIndex = c.muteCallAction.coerceIn(0, 1),
-                onSelect = { idx -> PodsRepository.updateControls { it.copy(muteCallAction = idx) } },
-            )
-            SegmentedSettingCard(
-                title = stringResource(R.string.controls_call_end),
-                options = listOf(
-                    stringResource(R.string.controls_press_once),
-                    stringResource(R.string.controls_press_twice),
-                ),
-                selectedIndex = c.endCallAction.coerceIn(0, 1),
-                onSelect = { idx -> PodsRepository.updateControls { it.copy(endCallAction = idx) } },
-            )
-        }
-    }
 
     if (wc == WidthClass.Expanded || shortWindow) {
         Column(
@@ -242,7 +174,7 @@ fun ControlsScreen(onBack: () -> Unit) {
                     contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    item { headAndRename() }
+                    item { HeadRenameAndAccessibilityColumn() }
                 }
                 LazyColumn(
                     state = rightState,
@@ -250,7 +182,7 @@ fun ControlsScreen(onBack: () -> Unit) {
                     contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    item { stemsAndCalls() }
+                    item { StemsAndCallsSection() }
                 }
             }
         }
@@ -267,9 +199,160 @@ fun ControlsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item { SubPageHeader(title = stringResource(R.string.entry_controls), onBack = onBack) }
-            item { headAndRename() }
-            item { stemsAndCalls() }
+            item { HeadRenameAndAccessibilityColumn() }
+            item { StemsAndCallsSection() }
         }
+    }
+}
+
+@Composable
+private fun HeadRenameAndAccessibilityColumn() {
+    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        HeadOrientationSection()
+        RenameSection()
+        AccessibilitySwitchesSection()
+    }
+}
+
+@Composable
+private fun HeadOrientationSection() {
+    val slice = rememberPodsSlice(PodsUiState::toHeadOrientationSlice)
+    HeadOrientationCard(
+        pitchDeg = slice.headPitchDeg,
+        yawDeg = slice.headYawDeg,
+        rollDeg = slice.headRollDeg,
+        calibrated = slice.headCalibrated,
+        trackingEnabled = slice.headTrackingEnabled,
+        lastGesture = slice.lastHeadGesture?.let { gesture ->
+            when (gesture) {
+                HeadGesture.NOD_YES -> stringResource(R.string.gesture_nod_yes)
+                HeadGesture.SHAKE_NO -> stringResource(R.string.gesture_shake_no)
+            }
+        },
+        onToggleTracking = { v -> PodsRepository.updateControls { it.copy(headTrackingEnabled = v) } },
+    )
+}
+
+@Composable
+private fun RenameSection() {
+    val slice = rememberPodsSlice(PodsUiState::toDeviceNameSlice)
+    val toast = rememberToast()
+    val richHaptics = rememberRichHaptics()
+    val savedLabel = stringResource(R.string.controls_saved)
+    var renameInput by remember(slice.deviceName) { mutableStateOf(slice.deviceName) }
+    RenameCard(
+        value = renameInput,
+        onValueChange = { renameInput = it },
+        onSave = {
+            if (renameInput.isNotBlank()) {
+                PodsRepository.renameDevice(renameInput)
+                richHaptics.liftOff()
+                toast(savedLabel)
+            }
+        },
+    )
+}
+
+@Composable
+private fun StemsAndCallsSection() {
+    val c = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
+    val stemNc = stringResource(R.string.stem_nc)
+    val stemAssistant = stringResource(R.string.stem_assistant)
+    val stemOff = stringResource(R.string.stem_off)
+    val stemOptions = remember(stemNc, stemAssistant, stemOff) {
+        listOf(stemNc, stemAssistant, stemOff)
+    }
+
+    val micAuto = stringResource(R.string.mic_auto)
+    val micRight = stringResource(R.string.mic_right)
+    val micLeft = stringResource(R.string.mic_left)
+    val micModeOptions = remember(micAuto, micRight, micLeft) {
+        listOf(micAuto, micRight, micLeft)
+    }
+
+    val speedDefault = stringResource(R.string.speed_default)
+    val speedSlower = stringResource(R.string.speed_slower)
+    val speedSlowest = stringResource(R.string.speed_slowest)
+    val speedOptions = remember(speedDefault, speedSlower, speedSlowest) {
+        listOf(speedDefault, speedSlower, speedSlowest)
+    }
+
+    val pressOnce = stringResource(R.string.controls_press_once)
+    val pressTwice = stringResource(R.string.controls_press_twice)
+    val callActionOptions = remember(pressOnce, pressTwice) {
+        listOf(pressOnce, pressTwice)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel(stringResource(R.string.controls_press_hold))
+        SegmentedSettingCard(
+            title = stringResource(R.string.battery_left),
+            options = stemOptions,
+            selectedIndex = c.leftPressAndHold.ordinal,
+            onSelect = { idx ->
+                PodsRepository.updateControls { it.copy(leftPressAndHold = StemPressAction.entries[idx]) }
+            },
+        )
+        SegmentedSettingCard(
+            title = stringResource(R.string.battery_right),
+            options = stemOptions,
+            selectedIndex = c.rightPressAndHold.ordinal,
+            onSelect = { idx ->
+                PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.entries[idx]) }
+            },
+        )
+        CycleMaskCard(
+            mask = c.listeningCycleMask,
+            onToggleBit = { bit ->
+                PodsRepository.updateControls {
+                    val next = it.listeningCycleMask xor (1 shl bit)
+                    it.copy(listeningCycleMask = if (next == 0) it.listeningCycleMask else next)
+                }
+            },
+        )
+        SegmentedSettingCard(
+            title = stringResource(R.string.controls_mic_mode),
+            options = micModeOptions,
+            selectedIndex = c.micMode.coerceIn(0, 2),
+            onSelect = { idx -> PodsRepository.updateControls { it.copy(micMode = idx) } },
+        )
+        SegmentedSettingCard(
+            title = stringResource(R.string.controls_press_speed),
+            options = speedOptions,
+            selectedIndex = c.pressSpeed,
+            onSelect = { idx -> PodsRepository.updateControls { it.copy(pressSpeed = idx) } },
+        )
+        SegmentedSettingCard(
+            title = stringResource(R.string.controls_hold_duration),
+            options = speedOptions,
+            selectedIndex = c.holdDuration,
+            onSelect = { idx -> PodsRepository.updateControls { it.copy(holdDuration = idx) } },
+        )
+        SegmentedSettingCard(
+            title = stringResource(R.string.controls_volume_speed),
+            options = speedOptions,
+            selectedIndex = c.volumeSwipeSpeed,
+            onSelect = { idx -> PodsRepository.updateControls { it.copy(volumeSwipeSpeed = idx) } },
+        )
+        SectionLabel(stringResource(R.string.controls_calls))
+        SegmentedSettingCard(
+            title = stringResource(R.string.controls_call_answer),
+            options = callActionOptions,
+            selectedIndex = c.answerCallAction.coerceIn(0, 1),
+            onSelect = { idx -> PodsRepository.updateControls { it.copy(answerCallAction = idx) } },
+        )
+        SegmentedSettingCard(
+            title = stringResource(R.string.controls_call_mute),
+            options = callActionOptions,
+            selectedIndex = c.muteCallAction.coerceIn(0, 1),
+            onSelect = { idx -> PodsRepository.updateControls { it.copy(muteCallAction = idx) } },
+        )
+        SegmentedSettingCard(
+            title = stringResource(R.string.controls_call_end),
+            options = callActionOptions,
+            selectedIndex = c.endCallAction.coerceIn(0, 1),
+            onSelect = { idx -> PodsRepository.updateControls { it.copy(endCallAction = idx) } },
+        )
     }
 }
 
@@ -313,7 +396,8 @@ private fun RenameCard(
 }
 
 @Composable
-private fun AccessibilitySwitchesColumn(c: ControlsConfig) {
+private fun AccessibilitySwitchesSection() {
+    val c = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         SwitchCardRow(
             title = stringResource(R.string.controls_anc_one_bud),
@@ -459,12 +543,18 @@ private fun HeadOrientationCard(
 private fun CycleMaskCard(mask: Int, onToggleBit: (Int) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
-    val items = listOf(
-        0 to stringResource(R.string.mode_off),
-        1 to stringResource(R.string.mode_anc_short),
-        2 to stringResource(R.string.mode_transparency_short),
-        3 to stringResource(R.string.mode_adaptive),
-    )
+    val modeOff = stringResource(R.string.mode_off)
+    val modeAnc = stringResource(R.string.mode_anc_short)
+    val modeTransparency = stringResource(R.string.mode_transparency_short)
+    val modeAdaptive = stringResource(R.string.mode_adaptive)
+    val items = remember(modeOff, modeAnc, modeTransparency, modeAdaptive) {
+        listOf(
+            0 to modeOff,
+            1 to modeAnc,
+            2 to modeTransparency,
+            3 to modeAdaptive,
+        )
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = ContinuousRoundedCornerShape(22.dp),

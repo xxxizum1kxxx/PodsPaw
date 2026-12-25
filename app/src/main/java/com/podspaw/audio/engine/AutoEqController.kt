@@ -1,5 +1,6 @@
 package com.podspaw.audio.engine
 
+import androidx.compose.runtime.Immutable
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.EqProfileStore
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+@Immutable
 data class AutoEqUiState(
     val enabled: Boolean = true,
     val autoMatch: Boolean = true,
