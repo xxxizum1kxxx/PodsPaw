@@ -78,7 +78,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = state.deviceName,
+                                    text = state.deviceName.ifBlank { stringResource(R.string.app_name) },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )

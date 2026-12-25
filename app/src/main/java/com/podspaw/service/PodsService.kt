@@ -1,13 +1,16 @@
 package com.podspaw.service
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -19,6 +22,7 @@ import com.podspaw.R
 import com.podspaw.audio.engine.ActiveMediaSessionTracker
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
+import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
@@ -59,6 +63,10 @@ class PodsService : Service() {
                         syncSurface()
                     }
                 }
+                ACTION_RECONNECT -> {
+                    aacpClient.reconnectNow()
+                    syncSurface()
+                }
             }
         }
     }
@@ -66,6 +74,22 @@ class PodsService : Service() {
     private val externalEventReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                        BluetoothAdapter.STATE_ON -> {
+                            DiagnosticsLog.log("Service", "Bluetooth turned ON — resetting backoff")
+                            aacpClient.reconnectNow()
+                            syncSurface()
+                        }
+                        BluetoothAdapter.STATE_TURNING_OFF,
+                        BluetoothAdapter.STATE_OFF -> {
+                            DiagnosticsLog.log("Service", "Bluetooth turned OFF")
+                            aacpClient.onBluetoothOff()
+                            mediaController.reset()
+                            syncSurface()
+                        }
+                    }
+                }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     val device = extractBluetoothDevice(intent)
                     val currentAddr = PodsRepository.state.value.deviceAddress
@@ -119,12 +143,14 @@ class PodsService : Service() {
             addAction(PodsNotificationManager.ACTION_CYCLE_ANC)
             addAction(PodsNotificationManager.ACTION_TOGGLE_EQ)
             addAction(ACTION_SET_MODE)
+            addAction(ACTION_RECONNECT)
         }
         ContextCompat.registerReceiver(
             this, internalActionReceiver, internalFilter, ContextCompat.RECEIVER_NOT_EXPORTED,
         )
 
         val externalFilter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction("android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION")
             addAction("android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION")
@@ -151,6 +177,10 @@ class PodsService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_RECONNECT) {
+            DiagnosticsLog.log("Service", "Reconnect requested")
+            aacpClient.reconnectNow()
+        }
         syncSurface()
         return START_STICKY
     }
@@ -165,7 +195,8 @@ class PodsService : Service() {
             ListeningMode.ADAPTIVE -> getString(R.string.mode_adaptive)
             ListeningMode.ANC -> getString(R.string.mode_anc)
         }
-        val title = "${state.deviceName}  $localizedMode"
+        val displayName = state.deviceName.ifBlank { getString(R.string.app_name) }
+        val title = "$displayName  $localizedMode"
         val body = buildList {
             if (state.batterySummary.isNotBlank()) add(state.batterySummary)
             if (!eqTag.isNullOrBlank()) add(eqTag)
@@ -234,13 +265,34 @@ class PodsService : Service() {
 
     companion object {
         const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
+        const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
         const val EXTRA_MODE_CODE = "mode_code"
+
+        fun hasBluetoothPermissions(context: Context): Boolean =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
+                PackageManager.PERMISSION_GRANTED
 
         fun startIfNeeded(context: Context) {
             runCatching {
                 context.startService(Intent(context, PodsService::class.java))
             }.onFailure { t ->
                 DiagnosticsLog.log("Service", "startService skipped: ${t.message}")
+            }
+        }
+
+        fun requestReconnect(context: Context) {
+            if (!hasBluetoothPermissions(context)) {
+                PodsRepository.onDisconnected(DisconnectReason.MISSING_PERMISSION)
+                return
+            }
+            runCatching {
+                context.startService(
+                    Intent(context, PodsService::class.java).setAction(ACTION_RECONNECT),
+                )
+            }.onFailure { t ->
+                DiagnosticsLog.log("Service", "requestReconnect skipped: ${t.message}")
             }
         }
     }
