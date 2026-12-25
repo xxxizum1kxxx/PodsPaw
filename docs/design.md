@@ -1,6 +1,6 @@
 # PodsPaw — Design Document
 
-> **「神似，不能一样」** — PodsPaw brings the expressive, airy spirit of **Yoin** and **PiliPaw** to AirPods management on Android (`minSdk 31`), reimagining **LibrePods** from the ground up with Jetpack Compose, Material 3 Expressive, a built-in **Auto-EQ Studio** (JM-1 / Harman / custom PEQ), and a quiet, single-channel notification model.
+> **"Familiar in spirit, distinct in form"** — PodsPaw brings the expressive, airy spirit of **Yoin** and **PiliPaw** to AirPods management on Android (`minSdk 31`), reimagining **LibrePods** from the ground up with Jetpack Compose, Material 3 Expressive, a built-in **Auto-EQ Studio** (JM-1 / Harman / custom PEQ), and a quiet, single-channel notification model.
 
 ## 1. Design Inheritance vs. PodsPaw Identity
 

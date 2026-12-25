@@ -20,6 +20,7 @@ key.properties
 # OS & Temp
 .DS_Store
 *.log
+*.skill
 tmp/
 release/*.apk
 release/*.aab
