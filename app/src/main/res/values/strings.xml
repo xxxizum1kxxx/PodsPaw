@@ -88,6 +88,23 @@
     <string name="eq_bass_shelf">Bass shelf</string>
     <string name="eq_spectral_tilt">Spectral tilt</string>
     <string name="eq_treble_guard">Guard above 8 kHz</string>
+    <string name="eq_mode_simple">Simple</string>
+    <string name="eq_mode_pro">Pro</string>
+    <string name="eq_tone_section">Tone</string>
+    <string name="eq_tone_bass">Bass</string>
+    <string name="eq_tone_warmth">Warmth</string>
+    <string name="eq_preset_balanced">Balanced</string>
+    <string name="eq_preset_neutral">Neutral</string>
+    <string name="eq_preset_harman">Harman</string>
+    <string name="eq_preset_flat">Flat</string>
+    <string name="eq_preset_warm">Warm</string>
+    <string name="eq_preset_smooth">Smooth</string>
+    <string name="eq_preset_custom">Custom</string>
+    <string name="eq_undo">Undo</string>
+    <string name="eq_reset">Reset</string>
+    <string name="eq_band_deleted">Band deleted</string>
+    <string name="eq_profile_reset">Reset to default</string>
+    <string name="eq_undone">Undone</string>
 
     <!-- Controls & Hearing -->
     <string name="controls_press_hold">Press and hold</string>
