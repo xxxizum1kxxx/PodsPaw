@@ -56,6 +56,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -225,6 +227,22 @@ fun MainShell(
                     } else {
                         Box(modifier = Modifier.fillMaxSize().then(beneathMod)) {
                             contentBlock(Modifier.fillMaxSize())
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                                MaterialTheme.colorScheme.surface,
+                                            ),
+                                        ),
+                                    )
+                                    .navigationBarsPadding()
+                                    .height(if (shortWindow) 72.dp else 92.dp),
+                            )
                             PodsFloatingNavBar(
                                 currentTab = currentTab,
                                 compactBar = shortWindow,

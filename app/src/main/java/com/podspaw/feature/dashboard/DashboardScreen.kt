@@ -612,7 +612,7 @@ private fun QuickAutoEqCard(
                             )
                             Text(
                                 text = "${eqState.intensityPercent}%",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                                 color = scheme.primary,
                                 fontWeight = FontWeight.Medium,
                             )

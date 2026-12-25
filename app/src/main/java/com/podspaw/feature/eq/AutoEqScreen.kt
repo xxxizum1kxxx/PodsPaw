@@ -536,7 +536,7 @@ private fun EqHeroCard(
                 listOf("20 Hz", "100", "500", "2 kHz", "8 kHz", "20 kHz").forEach { tick ->
                     Text(
                         text = tick,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                         color = scheme.onSurfaceVariant,
                     )
                 }
@@ -618,7 +618,7 @@ private fun PersonalTiltCard(eqState: AutoEqUiState) {
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(R.string.eq_bass_shelf), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    Text(String.format(Locale.US, "%+.1f dB", tilt.bassShelfDb), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = scheme.primary)
+                    Text(String.format(Locale.US, "%+.1f dB", tilt.bassShelfDb), style = MaterialTheme.typography.bodyMedium.withTabularFigures(), fontWeight = FontWeight.Medium, color = scheme.primary)
                 }
                 Slider(
                     value = tilt.bassShelfDb,
@@ -630,7 +630,7 @@ private fun PersonalTiltCard(eqState: AutoEqUiState) {
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(R.string.eq_spectral_tilt), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    Text(String.format(Locale.US, "%+.2f dB/oct", tilt.spectralTiltDbPerOct), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = scheme.primary)
+                    Text(String.format(Locale.US, "%+.2f dB/oct", tilt.spectralTiltDbPerOct), style = MaterialTheme.typography.bodyMedium.withTabularFigures(), fontWeight = FontWeight.Medium, color = scheme.primary)
                 }
                 Slider(
                     value = tilt.spectralTiltDbPerOct,
@@ -678,7 +678,7 @@ private fun IntensityAndEngineCard(eqState: AutoEqUiState) {
                     )
                     Text(
                         text = "${eqState.intensityPercent}%",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleSmall.withTabularFigures(),
                         color = scheme.primary,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -820,19 +820,19 @@ private fun ParametricBandsSection(
                                 )
                                 Text(
                                     text = "${band.freqHz.toInt()} Hz",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleSmall.withTabularFigures(),
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
                                     text = String.format(Locale.US, "%+.1f dB", band.gainDb),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                                     color = scheme.onSurfaceVariant,
                                 )
                                 Text(
                                     text = String.format(Locale.US, "Q %.2f", band.q),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                                     color = scheme.onSurfaceVariant,
                                 )
                             }
