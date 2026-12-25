@@ -74,6 +74,7 @@ import com.podspaw.feature.dashboard.DashboardScreen
 import com.podspaw.feature.eq.AutoEqScreen
 import com.podspaw.feature.hearing.HearingScreen
 import com.podspaw.feature.onboarding.OnboardingScreen
+import com.podspaw.feature.settings.AdvancedDiagnosticsScreen
 import com.podspaw.feature.settings.SettingsScreen
 import com.podspaw.ui.components.ExpressivePageBackground
 import com.podspaw.ui.components.LocalBottomBarInset
@@ -111,6 +112,7 @@ enum class SubDestination {
     CONTROLS,
     HEARING,
     ONBOARDING,
+    ADVANCED_DIAGNOSTICS,
 }
 
 @Composable
@@ -194,6 +196,10 @@ fun MainShell(
                                                 richHaptics.liftOff()
                                                 subDestination = SubDestination.ONBOARDING
                                             },
+                                            onOpenAdvancedDiagnostics = {
+                                                richHaptics.liftOff()
+                                                subDestination = SubDestination.ADVANCED_DIAGNOSTICS
+                                            },
                                         )
                                     }
                                 }
@@ -274,6 +280,10 @@ fun MainShell(
                                 })
                                 SubDestination.ONBOARDING -> OnboardingScreen(onDone = {
                                     richHaptics.celebrate()
+                                    subDestination = SubDestination.NONE
+                                })
+                                SubDestination.ADVANCED_DIAGNOSTICS -> AdvancedDiagnosticsScreen(onBack = {
+                                    richHaptics.liftOff()
                                     subDestination = SubDestination.NONE
                                 })
                                 SubDestination.NONE -> Unit
