@@ -72,6 +72,10 @@
     <string name="eq_hardware_high">High</string>
     <string name="eq_copied">Copied</string>
     <string name="eq_imported">Imported</string>
+    <string name="eq_import_empty">No valid filter lines found</string>
+    <string name="eq_band_freq">Frequency</string>
+    <string name="eq_band_gain">Gain</string>
+    <string name="eq_band_q">Q factor</string>
     <string name="eq_import_hint">Equalizer APO format</string>
     <string name="eq_apply">Apply</string>
     <string name="eq_cancel">Cancel</string>
@@ -98,6 +102,20 @@
     <string name="controls_allow_off">Allow Off mode</string>
     <string name="controls_camera">Camera control</string>
     <string name="controls_calls">Call controls</string>
+    <string name="controls_call_answer">Answer call</string>
+    <string name="controls_call_mute">Mute call</string>
+    <string name="controls_call_end">End call</string>
+    <string name="controls_press_once">Press once</string>
+    <string name="controls_press_twice">Press twice</string>
+    <string name="controls_volume_speed">Volume swipe speed</string>
+    <string name="controls_crown_reverse">Reverse Digital Crown</string>
+    <string name="controls_head_pitch">Pitch</string>
+    <string name="controls_head_yaw">Yaw</string>
+    <string name="controls_head_roll">Roll</string>
+    <string name="controls_head_calibrated">Calibrated</string>
+    <string name="gesture_nod_yes">Nod (Yes)</string>
+    <string name="gesture_shake_no">Shake (No)</string>
+    <string name="controls_saved">Saved</string>
     <string name="controls_rename">Rename</string>
     <string name="controls_rename_note">Re-pair AirPods in Bluetooth settings to apply.</string>
     <string name="controls_cycle_modes">Stem cycle modes</string>
@@ -141,6 +159,11 @@
     <string name="health_rom">ROM compatibility</string>
     <string name="health_hidden_api">L2CAP hidden API</string>
     <string name="health_xposed">Xposed hook</string>
+    <string name="health_active">Active</string>
+    <string name="health_blocked">Blocked</string>
+    <string name="health_standby">Standby</string>
+    <string name="settings_logs_empty">No logs yet</string>
+    <string name="settings_logs_cleared">Cleared</string>
     <string name="settings_auto_connect">Auto-connect</string>
     <string name="settings_ear_play_pause">Ear detection playback</string>
     <string name="settings_diagnostics">Diagnostics</string>
@@ -182,4 +205,6 @@
     <string name="onboarding_grant">Allow</string>
     <string name="onboarding_granted">Allowed</string>
     <string name="onboarding_start">Start</string>
+    <string name="hearing_ear_left">L</string>
+    <string name="hearing_ear_right">R</string>
 </resources>

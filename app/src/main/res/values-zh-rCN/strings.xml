@@ -72,6 +72,10 @@
     <string name="eq_hardware_high">高频</string>
     <string name="eq_copied">已复制</string>
     <string name="eq_imported">已导入</string>
+    <string name="eq_import_empty">未识别到有效滤波行</string>
+    <string name="eq_band_freq">频率</string>
+    <string name="eq_band_gain">增益</string>
+    <string name="eq_band_q">Q 值</string>
     <string name="eq_import_hint">Equalizer APO 格式</string>
     <string name="eq_apply">应用</string>
     <string name="eq_cancel">取消</string>
@@ -98,6 +102,20 @@
     <string name="controls_allow_off">允许关闭模式</string>
     <string name="controls_camera">相机控制</string>
     <string name="controls_calls">通话控制</string>
+    <string name="controls_call_answer">接听通话</string>
+    <string name="controls_call_mute">静音通话</string>
+    <string name="controls_call_end">结束通话</string>
+    <string name="controls_press_once">按一下</string>
+    <string name="controls_press_twice">按两下</string>
+    <string name="controls_volume_speed">滑动调音量速度</string>
+    <string name="controls_crown_reverse">反转数码表冠方向</string>
+    <string name="controls_head_pitch">俯仰</string>
+    <string name="controls_head_yaw">偏航</string>
+    <string name="controls_head_roll">横滚</string>
+    <string name="controls_head_calibrated">已校准</string>
+    <string name="gesture_nod_yes">点头确认</string>
+    <string name="gesture_shake_no">摇头拒绝</string>
+    <string name="controls_saved">已保存</string>
     <string name="controls_rename">重命名</string>
     <string name="controls_rename_note">修改后请在系统蓝牙中重新配对生效。</string>
     <string name="controls_cycle_modes">按住切换循环</string>
@@ -141,6 +159,11 @@
     <string name="health_rom">ROM 兼容性</string>
     <string name="health_hidden_api">L2CAP 隐藏接口</string>
     <string name="health_xposed">Xposed 钩子</string>
+    <string name="health_active">已生效</string>
+    <string name="health_blocked">受限</string>
+    <string name="health_standby">待机</string>
+    <string name="settings_logs_empty">暂无日志</string>
+    <string name="settings_logs_cleared">已清空</string>
     <string name="settings_auto_connect">自动连接</string>
     <string name="settings_ear_play_pause">入耳检测播放</string>
     <string name="settings_diagnostics">诊断</string>
@@ -182,4 +205,6 @@
     <string name="onboarding_grant">允许</string>
     <string name="onboarding_granted">已允许</string>
     <string name="onboarding_start">开始使用</string>
+    <string name="hearing_ear_left">左</string>
+    <string name="hearing_ear_right">右</string>
 </resources>

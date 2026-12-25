@@ -1,26 +1,74 @@
 package com.podspaw.service
 
+import android.annotation.SuppressLint
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.podspaw.QuickSettingsSheetActivity
 import com.podspaw.R
 import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.ListeningMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Quick Settings tile for cycling AirPods listening modes cleanly from the shade.
+ * Observes [PodsRepository.state] while the shade is visible for live subtitle updates.
  */
 class PodsQuickSettingsService : TileService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var stateJob: Job? = null
+
     override fun onStartListening() {
         super.onStartListening()
         updateTile()
+        stateJob?.cancel()
+        stateJob = scope.launch {
+            PodsRepository.state.collect { updateTile() }
+        }
+    }
+
+    override fun onStopListening() {
+        stateJob?.cancel()
+        stateJob = null
+        super.onStopListening()
     }
 
     override fun onClick() {
         super.onClick()
         if (PodsRepository.state.value.isConnected) {
             PodsRepository.cycleListeningMode()
+        } else {
+            launchQuickSettingsSheet()
         }
         updateTile()
+    }
+
+    /** Opens [QuickSettingsSheetActivity] using API 34+ PendingIntent overload with API 31–33 fallback. */
+    @SuppressLint("StartActivityAndCollapseDeprecated")
+    private fun launchQuickSettingsSheet() {
+        val intent = Intent(this, QuickSettingsSheetActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val pi = PendingIntent.getActivity(
+                    this,
+                    0,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                startActivityAndCollapse(pi)
+            } else {
+                @Suppress("DEPRECATION")
+                startActivityAndCollapse(intent)
+            }
+        }
     }
 
     private fun updateTile() {

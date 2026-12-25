@@ -33,6 +33,15 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/widget_left_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:alpha="0.7"
+                android:text="@string/hearing_ear_left"
+                android:textColor="@android:color/system_neutral1_900"
+                android:textSize="11sp" />
+
+            <TextView
                 android:id="@+id/widget_left_pct"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -58,6 +67,15 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/widget_right_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:alpha="0.7"
+                android:text="@string/hearing_ear_right"
+                android:textColor="@android:color/system_neutral1_900"
+                android:textSize="11sp" />
+
+            <TextView
                 android:id="@+id/widget_right_pct"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -81,6 +99,15 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/widget_case_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:alpha="0.7"
+                android:text="@string/battery_case"
+                android:textColor="@android:color/system_neutral1_900"
+                android:textSize="11sp" />
 
             <TextView
                 android:id="@+id/widget_case_pct"

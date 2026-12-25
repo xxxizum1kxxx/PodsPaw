@@ -1,7 +1,9 @@
 package com.podspaw.notification
 
+import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.ListeningMode
 
 sealed interface NotificationActionEffect {
     data class ShowLiveStatus(
@@ -9,6 +11,10 @@ sealed interface NotificationActionEffect {
         val body: String,
         val showActions: Boolean,
         val eqTag: String?,
+        val deviceName: String = "",
+        val listeningMode: ListeningMode = ListeningMode.OFF,
+        val batterySummary: String = "",
+        val isStandby: Boolean = false,
     ) : NotificationActionEffect
 
     data object DismissLiveStatus : NotificationActionEffect
@@ -17,19 +23,23 @@ sealed interface NotificationActionEffect {
         val componentLabel: String,
         val level: Int,
         val deviceName: String,
+        val component: BatteryComponent = BatteryComponent.LEFT,
     ) : NotificationActionEffect
 }
 
 /**
- * Pure-Kotlin state machine governing PodsPaw's minimal, elegant notification lifecycle.
+ * Pure-Kotlin state machine governing PodsPaw's minimal, elegant 2-channel notification lifecycle.
  *
  * Design guarantees:
- * 1. Zero "Useless notification" placeholder when disconnected (unless user opts into silent standby).
- * 2. Zero socket-failure heads-up spam.
- * 3. Low-battery alert fires AT MOST ONCE per discharge cycle (hysteresis reset at threshold + 5%).
+ * 1. Live status notification is shown ONLY while AirPods are connected (or silent standby opt-in)
+ *    and dismissed cleanly on disconnect.
+ * 2. Zero connection-error, retry, or socket-failure notification spam.
+ * 3. Low-battery alert fires AT MOST ONCE per discharge cycle per bud, resetting only when
+ *    charging, recovering above `threshold + 5%` hysteresis, or cleanly disconnecting.
  */
 class NotificationStateMachine {
     private val alertedComponents = mutableSetOf<BatteryComponent>()
+    private var wasConnected = false
 
     fun evaluate(
         state: PodsUiState,
@@ -41,16 +51,24 @@ class NotificationStateMachine {
         activeEqTag: String?,
     ): List<NotificationActionEffect> {
         val effects = mutableListOf<NotificationActionEffect>()
+        val threshold = lowBatteryThreshold.coerceIn(5, 50)
+        val isConnected = state.connectionState == ConnectionState.CONNECTED
 
-        // 1. Live Status channel
+        // Track clean disconnect to reset the per-discharge-cycle low-battery latch.
+        if (wasConnected && !isConnected && state.connectionState == ConnectionState.DISCONNECTED) {
+            alertedComponents.clear()
+        }
+        wasConnected = isConnected
+
+        // 1. Live Status channel (strictly silent; zero error/connecting spam)
         if (!liveStatusEnabled) {
             effects += NotificationActionEffect.DismissLiveStatus
-        } else if (state.isConnected) {
+        } else if (isConnected) {
             val modeLabel = when (state.listeningMode) {
-                com.podspaw.protocol.ListeningMode.OFF -> "Off"
-                com.podspaw.protocol.ListeningMode.TRANSPARENCY -> "Transparency"
-                com.podspaw.protocol.ListeningMode.ADAPTIVE -> "Adaptive"
-                com.podspaw.protocol.ListeningMode.ANC -> "Noise Cancellation"
+                ListeningMode.OFF -> "Off"
+                ListeningMode.TRANSPARENCY -> "Transparency"
+                ListeningMode.ADAPTIVE -> "Adaptive"
+                ListeningMode.ANC -> "Noise Cancellation"
             }
             val bodyParts = buildList {
                 if (state.batterySummary.isNotBlank()) add(state.batterySummary)
@@ -61,6 +79,10 @@ class NotificationStateMachine {
                 body = bodyParts.joinToString("   ").ifBlank { "Connected" },
                 showActions = liveActionsEnabled,
                 eqTag = activeEqTag,
+                deviceName = state.deviceName,
+                listeningMode = state.listeningMode,
+                batterySummary = state.batterySummary,
+                isStandby = false,
             )
         } else if (silentStandbyEnabled) {
             effects += NotificationActionEffect.ShowLiveStatus(
@@ -68,13 +90,21 @@ class NotificationStateMachine {
                 body = "Waiting for AirPods",
                 showActions = false,
                 eqTag = null,
+                deviceName = "PodsPaw",
+                listeningMode = ListeningMode.OFF,
+                batterySummary = "",
+                isStandby = true,
             )
         } else {
             effects += NotificationActionEffect.DismissLiveStatus
         }
 
-        // 2. Low-battery alert channel (with once-per-discharge-cycle hysteresis)
-        val resetLevel = (lowBatteryThreshold + 5).coerceAtMost(95)
+        // 2. Low-battery alert channel (connected only; once-per-discharge-cycle hysteresis)
+        if (!isConnected) {
+            return effects
+        }
+
+        val resetLevel = (threshold + HYSTERESIS_PERCENT).coerceAtMost(95)
         val buds = listOf(
             "Left" to state.leftBattery,
             "Right" to state.rightBattery,
@@ -85,12 +115,16 @@ class NotificationStateMachine {
                 alertedComponents.remove(reading.component)
                 continue
             }
-            if (lowBatteryAlertEnabled && reading.level <= lowBatteryThreshold && reading.component !in alertedComponents) {
+            if (lowBatteryAlertEnabled &&
+                reading.level <= threshold &&
+                reading.component !in alertedComponents
+            ) {
                 alertedComponents.add(reading.component)
                 effects += NotificationActionEffect.ShowLowBatteryAlert(
                     componentLabel = label,
                     level = reading.level,
                     deviceName = state.deviceName,
+                    component = reading.component,
                 )
             }
         }
@@ -100,5 +134,10 @@ class NotificationStateMachine {
 
     fun resetCycle() {
         alertedComponents.clear()
+        wasConnected = false
+    }
+
+    companion object {
+        const val HYSTERESIS_PERCENT = 5
     }
 }

@@ -41,7 +41,7 @@ class PodsService : Service() {
     private lateinit var sessionTracker: ActiveMediaSessionTracker
     private var isForeground = false
 
-    private val actionReceiver = object : BroadcastReceiver() {
+    private val internalActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 PodsNotificationManager.ACTION_CYCLE_ANC -> {
@@ -59,8 +59,23 @@ class PodsService : Service() {
                         syncSurface()
                     }
                 }
+            }
+        }
+    }
+
+    private val externalEventReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                    DiagnosticsLog.log("Service", "Bluetooth ACL disconnected")
+                    val device = extractBluetoothDevice(intent)
+                    val currentAddr = PodsRepository.state.value.deviceAddress
+                    if (currentAddr != null && device != null &&
+                        !device.address.equals(currentAddr, ignoreCase = true)
+                    ) {
+                        // Ignore unrelated Bluetooth devices (watches, keyboards, car kits).
+                        return
+                    }
+                    DiagnosticsLog.log("Service", "AirPods ACL disconnected (${device?.address})")
                     PodsRepository.onDisconnected()
                     mediaController.reset()
                     syncSurface()
@@ -74,6 +89,15 @@ class PodsService : Service() {
                     if (sessionId > 0) PodsRepository.autoEq.onSessionClosed(sessionId)
                 }
             }
+        }
+    }
+
+    private fun extractBluetoothDevice(intent: Intent): BluetoothDevice? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
         }
     }
 
@@ -91,20 +115,31 @@ class PodsService : Service() {
             PodsRepository.autoEq.onPlaybackStateChanged(playing, inCall)
         }
 
-        val filter = IntentFilter().apply {
+        val internalFilter = IntentFilter().apply {
             addAction(PodsNotificationManager.ACTION_CYCLE_ANC)
             addAction(PodsNotificationManager.ACTION_TOGGLE_EQ)
             addAction(ACTION_SET_MODE)
+        }
+        ContextCompat.registerReceiver(
+            this, internalActionReceiver, internalFilter, ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+
+        val externalFilter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction("android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION")
             addAction("android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION")
         }
-        ContextCompat.registerReceiver(this, actionReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(
+            this, externalEventReceiver, externalFilter, ContextCompat.RECEIVER_EXPORTED,
+        )
 
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         sessionTracker.start()
 
-        aacpClient = BluetoothAacpClient(this)
+        aacpClient = BluetoothAacpClient(
+            context = this,
+            onConversationAwareness = { status -> mediaController.onConversationAwarenessStatus(status) },
+        )
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
         PodsRepository.onSendAttWrite = { handle, data -> aacpClient.writeAtt(handle, data) }
         PodsRepository.onEarDetectionEvent = { ear -> mediaController.onEarStateChanged(ear) }
@@ -136,7 +171,7 @@ class PodsService : Service() {
             if (!eqTag.isNullOrBlank()) add(eqTag)
         }.joinToString("   ").ifBlank { getString(R.string.status_connected) }
 
-        if (state.isConnected) {
+        if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
             val notification = notificationManager.buildLiveNotification(
                 title = title,
                 body = body,
@@ -160,7 +195,7 @@ class PodsService : Service() {
                     DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
                 }
             }
-        } else if (isForeground && !AppSettings.silentStandbyMonitor.value) {
+        } else if (isForeground && (!AppSettings.liveNotificationEnabled.value || !AppSettings.silentStandbyMonitor.value)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
         }
@@ -180,10 +215,13 @@ class PodsService : Service() {
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(actionReceiver) }
+        runCatching { unregisterReceiver(internalActionReceiver) }
+        runCatching { unregisterReceiver(externalEventReceiver) }
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        if (::mediaController.isInitialized) mediaController.reset()
         if (::sessionTracker.isInitialized) sessionTracker.stop()
         if (::aacpClient.isInitialized) aacpClient.stop()
+        if (::notificationManager.isInitialized) notificationManager.dismissAll()
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSendAttWrite = null
         PodsRepository.onEarDetectionEvent = null
