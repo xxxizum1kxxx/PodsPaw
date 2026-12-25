@@ -44,6 +44,7 @@ class PodsQuickSettingsService : TileService() {
         if (PodsRepository.state.value.isConnected) {
             PodsRepository.cycleListeningMode()
         } else {
+            PodsService.startIfNeeded(this)
             launchQuickSettingsSheet()
         }
         updateTile()
@@ -59,7 +60,7 @@ class PodsQuickSettingsService : TileService() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 val pi = PendingIntent.getActivity(
                     this,
-                    0,
+                    REQUEST_CODE_OPEN_SHEET,
                     intent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
@@ -76,7 +77,7 @@ class PodsQuickSettingsService : TileService() {
         val state = PodsRepository.state.value
         tile.label = getString(R.string.qs_tile_anc_label)
         if (!state.isConnected) {
-            tile.state = Tile.STATE_UNAVAILABLE
+            tile.state = Tile.STATE_INACTIVE
             tile.subtitle = getString(R.string.status_disconnected)
         } else {
             tile.state = if (state.listeningMode == ListeningMode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
@@ -88,5 +89,9 @@ class PodsQuickSettingsService : TileService() {
             }
         }
         tile.updateTile()
+    }
+
+    companion object {
+        private const val REQUEST_CODE_OPEN_SHEET = 30
     }
 }

@@ -183,6 +183,9 @@
     <string name="notif_action_anc">Mode</string>
     <string name="notif_action_eq">EQ</string>
     <string name="qs_tile_anc_label">AirPods Mode</string>
+    <string name="qs_disconnected_hint">Connect AirPods or wake the companion service to control listening modes.</string>
+    <string name="qs_action_reconnect">Reconnect</string>
+    <string name="qs_action_open_app">Open PodsPaw</string>
 
     <!-- Common -->
     <string name="back">Back</string>

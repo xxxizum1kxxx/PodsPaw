@@ -151,8 +151,51 @@ class PodsService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SET_MODE) {
+            promoteToForegroundIfNeeded()
+            val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
+            if (code in 1..4) {
+                PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
+            }
+        }
         syncSurface()
         return START_STICKY
+    }
+
+    @SuppressLint("InlinedApi")
+    private fun promoteToForegroundIfNeeded(
+        title: String? = null,
+        body: String? = null,
+    ) {
+        if (isForeground) return
+        val state = PodsRepository.state.value
+        val notifTitle = title ?: state.deviceName
+        val notifBody = body ?: if (state.isConnected) {
+            getString(R.string.status_connected)
+        } else {
+            getString(R.string.status_disconnected)
+        }
+        val notification = notificationManager.buildLiveNotification(
+            title = notifTitle,
+            body = notifBody,
+            showActions = AppSettings.liveNotificationActions.value,
+        )
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                )
+            } else {
+                startForeground(PodsNotificationManager.NOTIF_ID_LIVE_STATUS, notification)
+            }
+            isForeground = true
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
+        } catch (t: Throwable) {
+            DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
+        }
     }
 
     @SuppressLint("InlinedApi")
@@ -172,29 +215,7 @@ class PodsService : Service() {
         }.joinToString("   ").ifBlank { getString(R.string.status_connected) }
 
         if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
-            val notification = notificationManager.buildLiveNotification(
-                title = title,
-                body = body,
-                showActions = AppSettings.liveNotificationActions.value,
-            )
-            if (!isForeground) {
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        startForeground(
-                            PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
-                        )
-                    } else {
-                        startForeground(PodsNotificationManager.NOTIF_ID_LIVE_STATUS, notification)
-                    }
-                    isForeground = true
-                } catch (e: ForegroundServiceStartNotAllowedException) {
-                    DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
-                } catch (t: Throwable) {
-                    DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
-                }
-            }
+            promoteToForegroundIfNeeded(title = title, body = body)
         } else if (isForeground && (!AppSettings.liveNotificationEnabled.value || !AppSettings.silentStandbyMonitor.value)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
