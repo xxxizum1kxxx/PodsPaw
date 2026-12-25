@@ -7,7 +7,7 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Yoin / PiliPaw mechanized architectural, motion, typography, copy, and test-hygiene guardrails.
+ * Yoin / PiliPaw mechanized architectural, motion, typography, copy, dead-code, and test-hygiene guardrails.
  */
 class PawGuardrailTest {
 
@@ -77,6 +77,89 @@ class PawGuardrailTest {
             if (text.contains("letterSpacing =")) violations += "${file.name}: manual letterSpacing forbidden"
         }
         assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun zeroHollowUiCallbacksOrTodos() {
+        val srcRoot = File(projectRoot(), "app/src/main/java/com/podspaw")
+        val roots = listOf(File(srcRoot, "ui"), File(srcRoot, "feature"))
+        val hollowRegex = Regex("""(onClick|onCheckedChange|onValueChange|onDismissRequest)\s*=\s*\{\s*\}""")
+        val todoRegex = Regex("""\bTODO\s*\(|/\*\s*TODO\b|//\s*TODO\b""")
+        val violations = mutableListOf<String>()
+        roots.forEach { dir ->
+            dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+                file.readLines().forEachIndexed { idx, line ->
+                    val trimmed = line.trim()
+                    if (hollowRegex.containsMatchIn(line)) {
+                        violations += "${file.relativeTo(srcRoot)}:${idx + 1}: hollow no-op UI callback: $trimmed"
+                    }
+                    if (todoRegex.containsMatchIn(line)) {
+                        violations += "${file.relativeTo(srcRoot)}:${idx + 1}: unresolved TODO marker: $trimmed"
+                    }
+                }
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun zeroUnreferencedFilesInUiAndFeature() {
+        val srcRoot = File(projectRoot(), "app/src/main/java/com/podspaw")
+        val allKt = srcRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+        val blockComment = Regex("""/\*[\s\S]*?\*/""")
+        val lineComment = Regex("""//.*$""", RegexOption.MULTILINE)
+        val allCode = allKt.associateWith { file ->
+            file.readText().replace(blockComment, "").replace(lineComment, "")
+        }
+        val topLevelDecl = Regex(
+            """^(?:@[A-Za-z0-9_().\s]+\n)?(?:public\s+|internal\s+)?(?:abstract\s+|open\s+|data\s+|sealed\s+|enum\s+|inline\s+|value\s+)?(?:class|object|interface|fun|val)\s+(?:[A-Za-z0-9_<>?,.\s]+\.)?([A-Za-z_][A-Za-z0-9_]*)""",
+            RegexOption.MULTILINE,
+        )
+        val symToFiles = HashMap<String, MutableSet<File>>()
+        for ((file, code) in allCode) {
+            topLevelDecl.findAll(code).forEach { m ->
+                val sym = m.groupValues[1]
+                if (sym.length >= 3) symToFiles.getOrPut(sym) { mutableSetOf() }.add(file)
+            }
+        }
+        val adj = HashMap<File, MutableSet<File>>()
+        for ((file, code) in allCode) {
+            val neighbors = adj.getOrPut(file) { mutableSetOf() }
+            for ((sym, defs) in symToFiles) {
+                if (defs.size == 1 && defs.first() == file) continue
+                if (Regex("""\b${Regex.escape(sym)}\b""").containsMatchIn(code)) {
+                    defs.filter { it != file }.forEach { neighbors.add(it) }
+                }
+            }
+        }
+        val entryNames = setOf(
+            "MainActivity.kt",
+            "PodsPawApplication.kt",
+            "QuickSettingsSheetActivity.kt",
+            "PodsService.kt",
+            "PodsWidgets.kt",
+            "BootReceiver.kt",
+            "PodsQuickSettingsService.kt",
+            "PodsXposedModule.kt",
+        )
+        val visited = allKt.filter { it.name in entryNames }.toMutableSet()
+        val queue = ArrayDeque(visited)
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            for (nxt in adj[cur].orEmpty()) {
+                if (visited.add(nxt)) queue.addLast(nxt)
+            }
+        }
+        val dead = allKt
+            .filter { file ->
+                val rel = file.relativeTo(srcRoot).path
+                (rel.startsWith("ui/") || rel.startsWith("feature/")) &&
+                    !file.name.endsWith("Previews.kt") &&
+                    file !in visited
+            }
+            .map { it.relativeTo(srcRoot).path }
+            .sorted()
+        assertTrue("Unreferenced UI/feature files:\n${dead.joinToString("\n")}", dead.isEmpty())
     }
 
     @Test

@@ -55,9 +55,11 @@ class AirPodsProtocolTest {
     }
 
     @Test
-    fun modelLookupRecognizesPro2AndPro3() {
+    fun modelLookupRecognizesPro2Pro3MaxAndAirPods5() {
         assertEquals("airpods_pro_2", AirPodsModels.findByModelNumber("A3047")?.eqModelKey)
         assertEquals("airpods_pro_3", AirPodsModels.findByModelNumber("A3063")?.eqModelKey)
         assertEquals("airpods_max", AirPodsModels.findByModelNumber("A2096")?.eqModelKey)
+        assertNotNull(AirPodsModels.findByModelNumber("A3531"))
+        assertNotNull(AirPodsModels.findByModelNumber("A3439"))
     }
 }

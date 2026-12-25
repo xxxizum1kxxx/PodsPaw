@@ -58,6 +58,41 @@ class EqProfileStoreAndTiltTest {
     }
 
     @Test
+    fun profileStorePartialRecoveryAndAtomicFileRoundTrip() {
+        val valid = BuiltInEqCatalog.defaultForModel("airpods_pro_2").copy(
+            id = "valid_1",
+            name = "Valid Profile",
+            isBuiltIn = false,
+        )
+        val validJson = EqProfileStore.encode(PersistedEqState(customProfiles = listOf(valid)))
+        val withCorruptEntry = validJson.replace(
+            "\"customProfiles\":[",
+            "\"customProfiles\":[{\"id\":123,\"bands\":\"bad\"},",
+        )
+        val salvaged = EqProfileStore.decode(withCorruptEntry)
+        assertEquals(1, salvaged.customProfiles.size)
+        assertEquals("valid_1", salvaged.customProfiles[0].id)
+
+        val tmpFile = kotlin.io.path.createTempFile("podspaw_eq_", ".json").toFile()
+        try {
+            val state = PersistedEqState(
+                customProfiles = listOf(valid),
+                modelProfileSelection = mapOf("airpods_pro_2" to "valid_1"),
+                tilt = PersonalTiltConfig(bassShelfDb = 1.5f),
+                bypassedPackages = setOf("com.example.voip"),
+            )
+            EqProfileStore.writeToFileAtomic(tmpFile, state)
+            val loaded = EqProfileStore.readFromFile(tmpFile)
+            assertEquals(1, loaded.customProfiles.size)
+            assertEquals("valid_1", loaded.modelProfileSelection["airpods_pro_2"])
+            assertEquals(1.5f, loaded.tilt.bassShelfDb, 0.01f)
+            assertTrue("com.example.voip" in loaded.bypassedPackages)
+        } finally {
+            tmpFile.delete()
+        }
+    }
+
+    @Test
     fun pro2AndPro1Real5128PresetsContainCurveData() {
         val pro2 = BuiltInEqCatalog.defaultForModel("airpods_pro_2")
         val pro1 = BuiltInEqCatalog.defaultForModel("airpods_pro_1")

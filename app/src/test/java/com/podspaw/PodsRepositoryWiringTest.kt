@@ -1,40 +1,68 @@
 package com.podspaw
 
+import com.podspaw.audio.eq.PersonalTiltConfig
+import com.podspaw.data.ControlsConfig
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AttHandle
 import com.podspaw.protocol.ControlCommandId
+import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.TransparencyConfig
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
  * Guarantees NO UI control silently mutates only in-memory state without emitting
- * its real AACP or ATT wire packet.
+ * its real AACP or ATT wire packet, and verifies remote-sync + persistence wiring.
  */
 class PodsRepositoryWiringTest {
     private val sentAacp = mutableListOf<ByteArray>()
     private val sentAtt = mutableListOf<Pair<AttHandle, ByteArray>>()
+    private var persistCalls = 0
+    private var notifCalls = 0
 
     @Before
     fun setUp() {
         sentAacp.clear()
         sentAtt.clear()
+        persistCalls = 0
+        notifCalls = 0
         PodsRepository.onSendAacpPacket = { sentAacp += it }
         PodsRepository.onSendAttWrite = { h, d -> sentAtt += h to d }
+        PodsRepository.onPersistEqState = { persistCalls++ }
+        PodsRepository.onStateUpdatedForNotification = { notifCalls++ }
+        // Reset controls and hearing aid baseline deterministically without emitting wire packets.
+        PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
+        PodsRepository.updateHearingAid(HearingAidConfig(enabled = false), fromRemote = true)
     }
 
     @After
     fun tearDown() {
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSendAttWrite = null
+        PodsRepository.onPersistEqState = null
+        PodsRepository.onStateUpdatedForNotification = null
+        PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
+        PodsRepository.updateHearingAid(HearingAidConfig(enabled = false), fromRemote = true)
+        PodsRepository.autoEq.updateTilt { PersonalTiltConfig() }
     }
+
+    private fun controlPackets(): List<Pair<ControlCommandId, ByteArray>> =
+        sentAacp
+            .filter { it.size >= 11 && it[4] == AacpOpcodes.CONTROL_COMMAND }
+            .mapNotNull { pkt ->
+                val id = ControlCommandId.fromCode(pkt[6]) ?: return@mapNotNull null
+                id to pkt.copyOfRange(7, 11)
+            }
 
     @Test
     fun everySmartAudioAndControlToggleEmitsWirePackets() {
@@ -42,20 +70,35 @@ class PodsRepositoryWiringTest {
         PodsRepository.setPersonalizedVolume(true)
         PodsRepository.setConversationalAwareness(true)
         PodsRepository.setLoudSoundReduction(true)
+        PodsRepository.setChimeVolume(65)
+        val prevSwipeSpeed = PodsRepository.state.value.controls.volumeSwipeSpeed
+        val nextSwipeSpeed = if (prevSwipeSpeed == 2) 1 else 2
+        val prevMuteAction = PodsRepository.state.value.controls.muteCallAction
+        val nextMuteAction = if (prevMuteAction == 1) 0 else 1
+        val prevCrown = PodsRepository.state.value.controls.crownRotationReversed
+        val prevCycleMask = PodsRepository.state.value.controls.listeningCycleMask
+        val nextCycleMask = if (prevCycleMask == 0b1101) 0b1011 else 0b1101
+        val prevOneBud = PodsRepository.state.value.controls.ancWithOneBud
+        val prevSleep = PodsRepository.state.value.controls.pauseOnSleep
+        val prevHeadTrack = PodsRepository.state.value.controls.headTrackingEnabled
+
         PodsRepository.updateControls {
             it.copy(
                 leftPressAndHold = StemPressAction.DIGITAL_ASSISTANT,
-                listeningCycleMask = 0b1101,
-                ancWithOneBud = true,
-                pauseOnSleep = true,
-                headTrackingEnabled = true,
+                rightPressAndHold = StemPressAction.NOISE_CONTROL,
+                listeningCycleMask = nextCycleMask,
+                ancWithOneBud = !prevOneBud,
+                pauseOnSleep = !prevSleep,
+                headTrackingEnabled = !prevHeadTrack,
+                volumeSwipeSpeed = nextSwipeSpeed,
+                crownRotationReversed = !prevCrown,
+                muteCallAction = nextMuteAction,
+                cameraControlEnabled = true,
             )
         }
 
-        val controlIds = sentAacp
-            .filter { it.size > 6 && it[4] == AacpOpcodes.CONTROL_COMMAND }
-            .mapNotNull { ControlCommandId.fromCode(it[6]) }
-            .toSet()
+        val cmds = controlPackets()
+        val controlIds = cmds.map { it.first }.toSet()
 
         assertTrue(ControlCommandId.LISTENING_MODE in controlIds)
         assertTrue(ControlCommandId.ADAPTIVE_VOLUME_CONFIG in controlIds)
@@ -65,12 +108,42 @@ class PodsRepositoryWiringTest {
         assertTrue(ControlCommandId.LISTENING_MODE_CONFIGS in controlIds)
         assertTrue(ControlCommandId.ONE_BUD_ANC_MODE in controlIds)
         assertTrue(ControlCommandId.SLEEP_DETECTION_CONFIG in controlIds)
+        assertTrue(ControlCommandId.VOLUME_SWIPE_INTERVAL in controlIds)
+        assertTrue(ControlCommandId.CROWN_ROTATION_DIRECTION in controlIds)
+        assertTrue(ControlCommandId.CALL_MANAGEMENT_CONFIG in controlIds)
+        assertTrue(ControlCommandId.CHIME_VOLUME in controlIds)
+        assertTrue(ControlCommandId.STEM_CONFIG in controlIds)
         assertTrue(sentAacp.any { it[4] == AacpOpcodes.HEAD_TRACKING })
         assertTrue(sentAtt.any { it.first == AttHandle.LOUD_SOUND_REDUCTION })
+
+        // Verify volumeSwipeSpeed + 1 wire alignment
+        val swipePayload = cmds.last { it.first == ControlCommandId.VOLUME_SWIPE_INTERVAL }.second
+        assertEquals((nextSwipeSpeed + 1).toByte(), swipePayload[0])
+
+        // Verify 2-byte CALL_MANAGEMENT_CONFIG (00 02 when flipped, 00 03 default)
+        val callPayload = cmds.last { it.first == ControlCommandId.CALL_MANAGEMENT_CONFIG }.second
+        assertArrayEquals(
+            if (nextMuteAction == 1) byteArrayOf(0x00, 0x02, 0x00, 0x00) else byteArrayOf(0x00, 0x03, 0x00, 0x00),
+            callPayload,
+        )
+
+        // Verify 2-byte CHIME_VOLUME ([level, 0x50])
+        val chimePayload = cmds.last { it.first == ControlCommandId.CHIME_VOLUME }.second
+        assertEquals(65.toByte(), chimePayload[0])
+        assertEquals(0x50.toByte(), chimePayload[1])
+
+        // Verify STEM_CONFIG includes singleCustomized (0x01) for cameraControlEnabled
+        val stemPayloads = cmds.filter { it.first == ControlCommandId.STEM_CONFIG }.map { it.second[0].toInt() }
+        assertTrue("Expected singleCustomized bit (0x01) in STEM_CONFIG", stemPayloads.any { (it and 0x01) != 0 })
+
+        // Verify 2-byte CLICK_HOLD_MODE (byte 0 = right, byte 1 = left)
+        val clickHoldPayload = cmds.last { it.first == ControlCommandId.CLICK_HOLD_MODE }.second
+        assertEquals(1.toByte(), clickHoldPayload[0]) // right = NOISE_CONTROL
+        assertEquals(2.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT
     }
 
     @Test
-    fun transparencyAndHearingAidEmitExact104ByteAttStructs() {
+    fun transparencyAndHearingAidEmitExact104ByteAttStructsAndToggleCommands() {
         PodsRepository.updateTransparency(TransparencyConfig(enabled = true, amplification = 0.8f))
         PodsRepository.updateHearingAid(HearingAidConfig(enabled = true, ownVoiceAmplification = 0.6f))
 
@@ -79,5 +152,86 @@ class PodsRepositoryWiringTest {
         assertEquals(104, transp?.second?.size)
         assertEquals(104, ha?.second?.size)
         assertTrue(sentAacp.any { it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION })
+
+        val cmds = controlPackets()
+        val haToggle = cmds.firstOrNull { it.first == ControlCommandId.HEARING_AID }?.second
+        val haAssist = cmds.firstOrNull { it.first == ControlCommandId.HEARING_ASSIST_CONFIG }?.second
+        assertEquals(0x01.toByte(), haToggle?.get(0))
+        assertEquals(0x01.toByte(), haToggle?.get(1))
+        assertEquals(0x01.toByte(), haAssist?.get(0))
+    }
+
+    @Test
+    fun autoEqPersistCallbackFiresOnTiltAndProfileChanges() {
+        persistCalls = 0
+        PodsRepository.autoEq.updateTilt { PersonalTiltConfig(bassShelfDb = 2.0f) }
+        assertTrue("Expected onPersistEqState to fire on tilt update", persistCalls > 0)
+    }
+
+    @Test
+    fun applyRemoteControlCommandSyncsStateWithoutEchoingPackets() {
+        sentAacp.clear()
+        sentAtt.clear()
+
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE, byteArrayOf(ListeningMode.ADAPTIVE.code))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.AUTO_ANC_STRENGTH, byteArrayOf(30)) // inverted -> 70
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CONVERSATION_DETECT_CONFIG, byteArrayOf(0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.ADAPTIVE_VOLUME_CONFIG, byteArrayOf(0x01))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.PPE_TOGGLE_CONFIG, byteArrayOf(0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(0x01))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.VOLUME_SWIPE_MODE, byteArrayOf(0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.VOLUME_SWIPE_INTERVAL, byteArrayOf(0x03)) // wire 3 -> ui 2
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.DOUBLE_CLICK_INTERVAL, byteArrayOf(0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_INTERVAL, byteArrayOf(0x01))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.MIC_MODE, byteArrayOf(0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE_CONFIGS, byteArrayOf(0x0A))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.SLEEP_DETECTION_CONFIG, byteArrayOf(0x01))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CROWN_ROTATION_DIRECTION, byteArrayOf(0x01))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.HEARING_AID, byteArrayOf(0x01, 0x01))
+
+        assertTrue("Remote sync must never echo AACP packets", sentAacp.isEmpty())
+        assertTrue("Remote sync must never echo ATT writes", sentAtt.isEmpty())
+
+        val s = PodsRepository.state.value
+        assertEquals(ListeningMode.ADAPTIVE, s.listeningMode)
+        assertEquals(70, s.adaptiveStrength)
+        assertFalse(s.conversationalAwareness)
+        assertTrue(s.personalizedVolume)
+        assertFalse(s.loudSoundReduction)
+        assertFalse(s.controls.allowOffListeningMode)
+        assertTrue(s.controls.ancWithOneBud)
+        assertFalse(s.controls.volumeSwipe)
+        assertEquals(2, s.controls.volumeSwipeSpeed)
+        assertEquals(2, s.controls.pressSpeed)
+        assertEquals(1, s.controls.holdDuration)
+        assertEquals(2, s.controls.micMode)
+        assertEquals(0x0A, s.controls.listeningCycleMask)
+        assertTrue(s.controls.pauseOnSleep)
+        assertTrue(s.controls.crownRotationReversed)
+        assertTrue(s.hearingAidConfig.enabled)
+
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.HEARING_ASSIST_CONFIG, byteArrayOf(0x02))
+        assertFalse(PodsRepository.state.value.hearingAidConfig.enabled)
+    }
+
+    @Test
+    fun headGesturesEnabledGatesEventsAndClearsLastGesture() {
+        PodsRepository.updateControls { it.copy(headGesturesEnabled = true) }
+        PodsRepository.onHeadGesture(HeadGesture.NOD_YES)
+        assertEquals(HeadGesture.NOD_YES, PodsRepository.state.value.controls.lastHeadGesture)
+
+        PodsRepository.updateControls { it.copy(headGesturesEnabled = false) }
+        assertNull(PodsRepository.state.value.controls.lastHeadGesture)
+
+        PodsRepository.onHeadGesture(HeadGesture.SHAKE_NO)
+        assertNull(PodsRepository.state.value.controls.lastHeadGesture)
+    }
+
+    @Test
+    fun notifySettingsChangedInvokesObserver() {
+        notifCalls = 0
+        PodsRepository.notifySettingsChanged()
+        assertEquals(1, notifCalls)
     }
 }

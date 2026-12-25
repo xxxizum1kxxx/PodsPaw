@@ -9,6 +9,8 @@ import com.podspaw.audio.eq.PeqBand
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
+import kotlin.math.sqrt
 
 class BiquadAndAutoEqTest {
 
@@ -40,29 +42,95 @@ class BiquadAndAutoEqTest {
     }
 
     @Test
-    fun disabledBandProducesZeroResponse() {
-        val band = PeqBand(FilterType.PEAKING, freqHz = 1000.0, gainDb = 6.0, q = 1.0, enabled = false)
-        assertEquals(0.0, BiquadFilter.compositeMagnitudeDb(listOf(band), 1000.0), 1e-6)
+    fun disabledAndZeroGainBandsProduceZeroResponse() {
+        val disabled = PeqBand(FilterType.PEAKING, freqHz = 1000.0, gainDb = 6.0, q = 1.0, enabled = false)
+        assertEquals(0.0, BiquadFilter.compositeMagnitudeDb(listOf(disabled), 1000.0), 1e-6)
+
+        val zeroGain = PeqBand(FilterType.PEAKING, freqHz = 1000.0, gainDb = 0.0, q = 1.4)
+        for (f in listOf(20.0, 200.0, 1000.0, 8000.0, 18000.0)) {
+            assertEquals(0.0, BiquadFilter.compositeMagnitudeDb(listOf(zeroGain), f), 1e-5)
+        }
     }
 
     @Test
-    fun projectorMapsTo127BandsWithSafePreampHeadroom() {
-        val pro2 = BuiltInEqCatalog.defaultForModel("airpods_pro_2")
-        val projected = GraphicEqProjector.project(pro2, intensityPercent = 100)
-        assertEquals(127, projected.centerFrequenciesHz.size)
-        assertEquals(127, projected.upperCutoffFrequenciesHz.size)
-        assertEquals(127, projected.bandGainsDb.size)
-
-        val maxGain = projected.bandGainsDb.maxOrNull() ?: 0.0
-        assertTrue("Preamp must keep peak <= -0.5 dB", projected.preampDb + maxGain <= -0.49)
+    fun dynamicsProcessingUpperCutoffsUseExactGeometricMidpointWithZeroShift() {
+        val centers = GraphicEqProjector.CenterFrequenciesHz
+        val cutoffs = GraphicEqProjector.UpperCutoffFrequenciesHz
+        assertEquals(127, centers.size)
+        assertEquals(127, cutoffs.size)
+        for (i in 0 until cutoffs.lastIndex) {
+            val expected = sqrt(centers[i] * centers[i + 1]).toFloat()
+            assertEquals("Band $i cutoff must equal geometric midpoint", expected, cutoffs[i], 0.01f)
+            assertTrue("Band $i cutoff must exceed center (no half-band downshift)", cutoffs[i] > centers[i].toFloat())
+            assertTrue("Band $i cutoff must stay below next center", cutoffs[i] < centers[i + 1].toFloat())
+        }
+        assertEquals(24000f, cutoffs.last(), 1f)
     }
 
     @Test
-    fun intensityZeroFlattensCurveAndPreamp() {
+    fun builtInCatalogProfilesAreValidAndKeepSafeHeadroom() {
+        val profiles = BuiltInEqCatalog.all
+        assertTrue(profiles.isNotEmpty())
+        assertEquals("Profile IDs must be unique", profiles.size, profiles.map { it.id }.toSet().size)
+        for (model in listOf("airpods_pro_1", "airpods_pro_2", "airpods_pro_3", "airpods_4_anc", "airpods_max")) {
+            val forModel = BuiltInEqCatalog.forModel(model)
+            assertTrue("Missing presets for $model", forModel.isNotEmpty())
+        }
+        for (profile in profiles) {
+            assertTrue("${profile.id}: must have bands", profile.bands.isNotEmpty())
+            assertTrue("${profile.id}: must have source note", profile.sourceNote.isNotBlank())
+            for (b in profile.bands) {
+                assertTrue("${profile.id}: freq ${b.freqHz} out of range", b.freqHz in 20.0..20000.0)
+                assertTrue("${profile.id}: gain ${b.gainDb} non-finite", b.gainDb.isFinite() && abs(b.gainDb) <= 18.0)
+                assertTrue("${profile.id}: q ${b.q} must be positive", b.q > 0.0)
+            }
+            val projected = GraphicEqProjector.project(profile, intensityPercent = 100)
+            val maxGain = projected.bandGainsDb.maxOrNull() ?: 0.0
+            assertTrue(
+                "${profile.id}: projected preamp ${projected.preampDb} + maxGain $maxGain must be <= -0.49 dB",
+                projected.preampDb + maxGain <= -0.49,
+            )
+            assertTrue(
+                "${profile.id}: catalog preampDb ${profile.preampDb} + maxGain $maxGain must be <= -0.49 dB",
+                profile.preampDb + maxGain <= -0.49,
+            )
+        }
+    }
+
+    @Test
+    fun safeUpperCutoffsClampCleanlyFor44100HzHal() {
+        val cutoffs44k = GraphicEqProjector.safeUpperCutoffsForSampleRate(44100)
+        assertEquals(127, cutoffs44k.size)
+        assertEquals(22050f, cutoffs44k.last(), 1f)
+        for (i in 0 until cutoffs44k.lastIndex) {
+            assertTrue("Cutoff[$i] must be < Cutoff[${i + 1}]", cutoffs44k[i] < cutoffs44k[i + 1])
+        }
+        val cutoffs48k = GraphicEqProjector.safeUpperCutoffsForSampleRate(48000)
+        assertEquals(24000f, cutoffs48k.last(), 1f)
+    }
+
+    @Test
+    fun intensityZeroFlattensTargetWhilePreservingPersonalTilt() {
         val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
-        val projected = GraphicEqProjector.project(pro3, intensityPercent = 0)
-        assertTrue(projected.bandGainsDb.all { kotlin.math.abs(it) < 1e-6 })
-        assertEquals(0.0, projected.preampDb, 1e-6)
+        val flat = GraphicEqProjector.project(pro3, intensityPercent = 0)
+        assertTrue(flat.bandGainsDb.all { abs(it) < 1e-6 })
+        assertEquals(0.0, flat.preampDb, 1e-6)
+
+        val tilted = GraphicEqProjector.project(
+            pro3,
+            intensityPercent = 0,
+            tilt = com.podspaw.audio.eq.PersonalTiltConfig(bassShelfDb = 3.0f),
+        )
+        assertTrue("Personal bass shelf must remain active at 0% target intensity", tilted.bandGainsDb[0] > 2.0)
+    }
+
+    @Test
+    fun graphicEqFormatParsesIntoFittedPeqBandsWithSafePreamp() {
+        val graphic = "GraphicEQ: 20 -3.0; 60 -2.0; 200 -0.5; 1000 0.0; 3000 2.5; 8000 -2.0; 16000 1.0"
+        val parsed = AutoEqParser.parse(graphic, id = "g1", name = "Wavelet Test")
+        assertTrue("Expected fitted PEQ bands from GraphicEQ input", parsed.bands.isNotEmpty())
+        val peak = GraphicEqProjector.project(parsed, intensityPercent = 100).bandGainsDb.maxOrNull() ?: 0.0
+        assertTrue("Auto preamp must preserve headroom: preamp=${parsed.preampDb}, peak=$peak", parsed.preampDb + peak <= -0.49)
     }
 
     @Test
