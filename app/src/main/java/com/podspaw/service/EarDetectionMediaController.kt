@@ -77,6 +77,13 @@ class EarDetectionMediaController(private val context: Context) {
     }
 
     @Synchronized
+    fun triggerCameraShutter() {
+        val am = audioManager ?: return
+        dispatchMediaKey(am, KeyEvent.KEYCODE_CAMERA)
+        DiagnosticsLog.log("Media", "Dispatched camera shutter key event")
+    }
+
+    @Synchronized
     fun reset() {
         pausedByPods = false
         previousBothInEar = false
