@@ -1,23 +1,36 @@
 package com.podspaw.audio.eq
 
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ln
+import kotlin.math.pow
 
 /**
- * Parser & serializer for standard Equalizer APO / AutoEQ / Squiglink `.txt` parametric EQ files.
+ * Parser & serializer for standard Equalizer APO / AutoEQ / Squiglink ParametricEQ `.txt` files
+ * **and** AutoEQ / Wavelet `GraphicEQ:` files.
  *
- * Example:
+ * ParametricEQ example:
  * ```
  * Preamp: -4.2 dB
  * Filter 1: ON LSC Fc 105 Hz Gain -1.8 dB Q 0.70
  * Filter 2: ON PK Fc 240 Hz Gain 1.5 dB Q 1.20
  * ```
+ *
+ * GraphicEQ example:
+ * ```
+ * GraphicEQ: 20 -2.1; 21 -2.0; ...; 20000 -1.5
+ * ```
  */
 object AutoEqParser {
-    private val preampRegex = Regex("""^\s*Preamp:\s*([+-]?\d+(?:\.\d+)?)\s*dB""", RegexOption.IGNORE_CASE)
-    private val filterRegex = Regex(
-        """^\s*Filter\s+\d+:\s*(ON|OFF)\s+(PK|LSC|HSC|LS|HS)\s+Fc\s+(\d+(?:\.\d+)?)\s*Hz\s+Gain\s+([+-]?\d+(?:\.\d+)?)\s*dB(?:\s+Q\s+(\d+(?:\.\d+)?))?""",
+    private val preampRegex = Regex(
+        """^\s*Preamp:\s*([+\-−]?\d+(?:\.\d+)?)\s*dB""",
         RegexOption.IGNORE_CASE,
     )
+    private val filterRegex = Regex(
+        """^\s*Filter\s+\d+:\s*(ON|OFF)\s+(PK|PEQ|LSC|HSC|LS|HS)\s+Fc\s+([\d,]+(?:\.\d+)?)\s*Hz\s+Gain\s+([+\-−]?\d+(?:\.\d+)?)\s*dB(?:\s+Q\s+(\d+(?:\.\d+)?))?""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val graphicEqPrefixRegex = Regex("""^\s*GraphicEQ:\s*(.+)$""", RegexOption.IGNORE_CASE)
 
     fun parse(
         text: String,
@@ -26,12 +39,16 @@ object AutoEqParser {
         modelKey: String = "custom",
         modelDisplayName: String = "Custom",
     ): AutoEqProfile {
-        var preamp = 0.0
+        var explicitPreamp: Double? = null
         val bands = mutableListOf<PeqBand>()
+        var graphicPoints: List<Pair<Double, Double>>? = null
 
-        for (line in text.lineSequence()) {
+        for (rawLine in text.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith("#")) continue
+
             preampRegex.find(line)?.let { match ->
-                preamp = match.groupValues[1].toDoubleOrNull() ?: preamp
+                explicitPreamp = match.groupValues[1].replace('−', '-').toDoubleOrNull()
                 return@let
             }
             filterRegex.find(line)?.let { match ->
@@ -41,21 +58,38 @@ object AutoEqParser {
                     "HSC", "HS" -> FilterType.HIGH_SHELF
                     else -> FilterType.PEAKING
                 }
-                val freq = match.groupValues[3].toDoubleOrNull() ?: return@let
-                val gain = match.groupValues[4].toDoubleOrNull() ?: return@let
-                val q = match.groupValues[5].toDoubleOrNull() ?: 1.0
+                val freq = match.groupValues[3].replace(",", "").toDoubleOrNull() ?: return@let
+                val gain = match.groupValues[4].replace('−', '-').toDoubleOrNull() ?: return@let
+                val defaultQ = if (type == FilterType.PEAKING) 1.0 else 0.707
+                val q = match.groupValues[5].toDoubleOrNull() ?: defaultQ
                 if (freq in 10.0..24000.0 && gain in -24.0..24.0 && q in 0.1..20.0) {
                     bands += PeqBand(type = type, freqHz = freq, gainDb = gain, q = q, enabled = enabled)
+                }
+                return@let
+            }
+            if (bands.isEmpty()) {
+                graphicEqPrefixRegex.find(line)?.let { match ->
+                    graphicPoints = parseGraphicEqPairs(match.groupValues[1])
                 }
             }
         }
 
-        val computedPreamp = if (preamp == 0.0 && bands.isNotEmpty()) {
-            val peak = bands.filter { it.enabled }.maxOfOrNull { it.gainDb } ?: 0.0
-            if (peak > 0.0) -(peak + 0.5) else 0.0
+        val resolvedBands: List<PeqBand>
+        val sourceNote: String
+        val pts = graphicPoints
+        if (bands.isNotEmpty()) {
+            resolvedBands = bands
+            sourceNote = "Imported AutoEQ / Equalizer APO"
+        } else if (!pts.isNullOrEmpty()) {
+            resolvedBands = fitGraphicEqToPeq(pts)
+            sourceNote = "Imported AutoEQ GraphicEQ (12-band PEQ fit)"
         } else {
-            preamp
+            resolvedBands = emptyList()
+            sourceNote = "Imported AutoEQ / Equalizer APO"
         }
+
+        val computedPreamp = explicitPreamp?.takeIf { it.isFinite() }?.coerceIn(-24.0, 12.0)
+            ?: if (resolvedBands.isNotEmpty()) GraphicEqProjector.computeSafePreamp(resolvedBands) else 0.0
 
         return AutoEqProfile(
             id = id,
@@ -64,24 +98,142 @@ object AutoEqParser {
             modelDisplayName = modelDisplayName,
             targetCurve = TargetCurve.CUSTOM,
             preampDb = computedPreamp,
-            bands = bands,
-            sourceNote = "Imported AutoEQ / Equalizer APO",
+            bands = resolvedBands,
+            sourceNote = sourceNote,
             isBuiltIn = false,
         )
+    }
+
+    private fun parseGraphicEqPairs(body: String): List<Pair<Double, Double>> {
+        val pts = mutableListOf<Pair<Double, Double>>()
+        for (entry in body.split(';')) {
+            val parts = entry.trim().split(Regex("""\s+"""))
+            if (parts.size < 2) continue
+            val freq = parts[0].toDoubleOrNull() ?: continue
+            val gain = parts[1].replace('−', '-').toDoubleOrNull() ?: continue
+            if (freq in 10.0..24000.0 && gain.isFinite()) {
+                pts += freq to gain.coerceIn(-24.0, 24.0)
+            }
+        }
+        return pts.sortedBy { it.first }
+    }
+
+    /**
+     * Fits a log-spaced GraphicEQ curve onto 12 well-behaved PEQ bands (LSC + 10 PK + HSC)
+     * via ridge-regularized least squares using exact RBJ biquad basis functions.
+     */
+    private fun fitGraphicEqToPeq(points: List<Pair<Double, Double>>): List<PeqBand> {
+        val template = listOf(
+            Triple(FilterType.LOW_SHELF, 105.0, 0.707),
+            Triple(FilterType.PEAKING, 160.0, 1.4),
+            Triple(FilterType.PEAKING, 250.0, 1.4),
+            Triple(FilterType.PEAKING, 400.0, 1.4),
+            Triple(FilterType.PEAKING, 630.0, 1.4),
+            Triple(FilterType.PEAKING, 1000.0, 1.4),
+            Triple(FilterType.PEAKING, 1600.0, 1.4),
+            Triple(FilterType.PEAKING, 2500.0, 1.4),
+            Triple(FilterType.PEAKING, 4000.0, 1.4),
+            Triple(FilterType.PEAKING, 6300.0, 1.4),
+            Triple(FilterType.PEAKING, 9000.0, 1.6),
+            Triple(FilterType.HIGH_SHELF, 12000.0, 0.707),
+        )
+        val freqs = GraphicEqProjector.CenterFrequenciesHz
+        val targets = DoubleArray(freqs.size) { i -> interpolateLog(points, freqs[i]) }
+
+        // Evaluate 1 dB unit basis response for each filter band
+        val m = template.size
+        val n = freqs.size
+        val basis = Array(m) { j ->
+            val (type, fc, q) = template[j]
+            val unitBand = PeqBand(type = type, freqHz = fc, gainDb = 1.0, q = q)
+            val coeff = BiquadFilter.coefficients(unitBand)
+            DoubleArray(n) { i -> BiquadFilter.magnitudeDb(coeff, freqs[i]) }
+        }
+
+        // Build normal equations (A^T A + lambda I) g = A^T y
+        val lambda = 0.08
+        val ata = Array(m) { DoubleArray(m) }
+        val aty = DoubleArray(m)
+        for (j in 0 until m) {
+            for (k in 0 until m) {
+                var sum = if (j == k) lambda else 0.0
+                for (i in 0 until n) sum += basis[j][i] * basis[k][i]
+                ata[j][k] = sum
+            }
+            var rhs = 0.0
+            for (i in 0 until n) rhs += basis[j][i] * targets[i]
+            aty[j] = rhs
+        }
+
+        val gains = solveLinearSystem(ata, aty) ?: DoubleArray(m)
+        return template.mapIndexed { idx, (type, fc, q) ->
+            val rounded = kotlin.math.round(gains[idx].coerceIn(-18.0, 18.0) * 10.0) / 10.0
+            PeqBand(type = type, freqHz = fc, gainDb = rounded, q = q, enabled = abs(rounded) >= 0.05)
+        }
+    }
+
+    private fun interpolateLog(points: List<Pair<Double, Double>>, freqHz: Double): Double {
+        if (points.size == 1) return points[0].second
+        if (freqHz <= points.first().first) return points.first().second
+        if (freqHz >= points.last().first) return points.last().second
+        val targetLog = ln(freqHz)
+        for (i in 0 until points.lastIndex) {
+            val (f0, g0) = points[i]
+            val (f1, g1) = points[i + 1]
+            if (freqHz in f0..f1) {
+                val span = ln(f1) - ln(f0)
+                if (span < 1e-9) return g0
+                val t = (targetLog - ln(f0)) / span
+                return g0 + (g1 - g0) * t
+            }
+        }
+        return points.last().second
+    }
+
+    private fun solveLinearSystem(matrix: Array<DoubleArray>, rhs: DoubleArray): DoubleArray? {
+        val n = rhs.size
+        val a = Array(n) { i -> matrix[i].copyOf() }
+        val b = rhs.copyOf()
+        for (col in 0 until n) {
+            var pivot = col
+            for (row in col + 1 until n) {
+                if (abs(a[row][col]) > abs(a[pivot][col])) pivot = row
+            }
+            if (abs(a[pivot][col]) < 1e-12) return null
+            val tmpRow = a[col]; a[col] = a[pivot]; a[pivot] = tmpRow
+            val tmpVal = b[col]; b[col] = b[pivot]; b[pivot] = tmpVal
+
+            val diag = a[col][col]
+            for (k in col until n) a[col][k] /= diag
+            b[col] /= diag
+
+            for (row in 0 until n) {
+                if (row == col) continue
+                val factor = a[row][col]
+                for (k in col until n) a[row][k] -= factor * a[col][k]
+                b[row] -= factor * b[col]
+            }
+        }
+        return b
     }
 
     fun export(profile: AutoEqProfile): String = buildString {
         appendLine("Preamp: ${String.format(Locale.US, "%.1f", profile.preampDb)} dB")
         profile.bands.forEachIndexed { idx, band ->
             val state = if (band.enabled) "ON" else "OFF"
+            val freqStr = if (abs(band.freqHz - kotlin.math.round(band.freqHz)) < 0.05) {
+                String.format(Locale.US, "%.0f", band.freqHz)
+            } else {
+                String.format(Locale.US, "%.1f", band.freqHz)
+            }
             appendLine(
                 String.format(
                     Locale.US,
-                    "Filter %d: %s %s Fc %.0f Hz Gain %.1f dB Q %.2f",
+                    "Filter %d: %s %s Fc %s Hz Gain %.1f dB Q %.2f",
                     idx + 1,
                     state,
                     band.type.apoCode,
-                    band.freqHz,
+                    freqStr,
                     band.gainDb,
                     band.q,
                 ),

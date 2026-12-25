@@ -26,24 +26,44 @@ data class AutoEqUiState(
     val tilt: PersonalTiltConfig = PersonalTiltConfig(),
     val bypassedPackages: Set<String> = emptySet(),
     val airPodsConnected: Boolean = false,
+    val connectionStateKnown: Boolean = false,
     val routedToAirPods: Boolean = false,
+    val audioRouteKnown: Boolean = false,
     val activeSessionsCount: Int = 0,
     val backendStatus: String = "Standby",
-    val projectedPreampDb: Double = -2.6,
+    val projectedPreampDb: Double = -4.8,
 ) {
+    /**
+     * Whether a backend should remain attached to the audio HAL right now (stays `true` during
+     * A/B bypass and voice-call yield so mute/unmute is click-free and instantaneous without
+     * tearing down and re-creating `DynamicsProcessing`).
+     */
+    val shouldAttachBackend: Boolean
+        get() {
+            if (!enabled) return false
+            if (audioRouteKnown) {
+                return routedToAirPods && (!connectionStateKnown || airPodsConnected)
+            }
+            return airPodsConnected
+        }
+
+    /** Whether EQ processing is actively shaping audio output right now. */
     val isEffectivelyActive: Boolean
-        get() = enabled && !bypassed && !inCallBypass && (airPodsConnected || routedToAirPods)
+        get() = shouldAttachBackend && !bypassed && !inCallBypass
 }
 
 /**
  * Coordinates 127-band Auto-EQ profile matching, [PersonalTiltConfig], intensity scaling,
  * A/B bypass, voice-call auto-yield, Global (`sessionId = 0`) vs Per-Session attachment,
  * and persistence via [EqProfileStore].
+ *
+ * Fully thread-safe across UI, Bluetooth reader, `AudioDeviceCallback`, and `AudioPlaybackCallback` threads.
  */
 class AutoEqController(
     private val backendFactory: (Int) -> EqBackend = { DynamicsEqEngine(it) },
-    private val onPersist: ((String) -> Unit)? = null,
+    var onPersist: ((String) -> Unit)? = null,
 ) {
+    private val lock = Any()
     private val _state = MutableStateFlow(AutoEqUiState())
     val state: StateFlow<AutoEqUiState> = _state.asStateFlow()
 
@@ -52,15 +72,24 @@ class AutoEqController(
 
     fun hydrate(rawJson: String?) {
         val persisted = EqProfileStore.decode(rawJson)
-        _state.update { current ->
-            current.copy(
-                customProfiles = persisted.customProfiles,
-                modelProfileSelection = persisted.modelProfileSelection,
-                tilt = persisted.tilt,
-                bypassedPackages = persisted.bypassedPackages,
-            )
+        synchronized(lock) {
+            _state.update { current ->
+                val activeId = current.activeProfile.id
+                val syncedActive = persisted.customProfiles.find { it.id == activeId }
+                    ?: persisted.modelProfileSelection[current.activeProfile.modelKey]?.let { selectedId ->
+                        persisted.customProfiles.find { it.id == selectedId } ?: BuiltInEqCatalog.byId(selectedId)
+                    }
+                    ?: current.activeProfile
+                current.copy(
+                    customProfiles = persisted.customProfiles,
+                    modelProfileSelection = persisted.modelProfileSelection,
+                    tilt = persisted.tilt,
+                    bypassedPackages = persisted.bypassedPackages,
+                    activeProfile = syncedActive,
+                )
+            }
+            reapplyLocked(immediateDisable = true)
         }
-        reapply()
     }
 
     fun exportPersistedJson(): String {
@@ -80,170 +109,232 @@ class AutoEqController(
     }
 
     fun setEnabled(enabled: Boolean) {
-        _state.update { it.copy(enabled = enabled) }
-        reapply()
+        synchronized(lock) {
+            _state.update { it.copy(enabled = enabled) }
+            reapplyLocked(immediateDisable = !enabled)
+        }
     }
 
     fun setBypassed(bypassed: Boolean) {
-        _state.update { it.copy(bypassed = bypassed) }
-        reapply()
+        synchronized(lock) {
+            _state.update { it.copy(bypassed = bypassed) }
+            reapplyLocked(immediateDisable = false)
+        }
     }
 
     fun toggleBypass() {
-        _state.update { it.copy(bypassed = !it.bypassed) }
-        reapply()
+        synchronized(lock) {
+            _state.update { it.copy(bypassed = !it.bypassed) }
+            reapplyLocked(immediateDisable = false)
+        }
     }
 
     fun setAutoMatch(autoMatch: Boolean) {
-        _state.update { it.copy(autoMatch = autoMatch) }
-        reapply()
+        synchronized(lock) {
+            _state.update { it.copy(autoMatch = autoMatch) }
+            reapplyLocked(immediateDisable = false)
+        }
     }
 
     fun setIntensityPercent(percent: Int) {
-        _state.update { it.copy(intensityPercent = percent.coerceIn(0, 150)) }
-        reapply()
+        synchronized(lock) {
+            _state.update { it.copy(intensityPercent = percent.coerceIn(0, 150)) }
+            reapplyLocked(immediateDisable = false)
+        }
     }
 
     fun updateTilt(transform: (PersonalTiltConfig) -> PersonalTiltConfig) {
-        _state.update { it.copy(tilt = transform(it.tilt)) }
+        synchronized(lock) {
+            _state.update { it.copy(tilt = transform(it.tilt).sanitized()) }
+            reapplyLocked(immediateDisable = false)
+        }
         persist()
-        reapply()
     }
 
     fun setEngineMode(mode: EqEngineMode) {
-        if (_state.value.engineMode == mode) return
-        releaseAllBackends()
-        _state.update { it.copy(engineMode = mode) }
-        reapply()
+        synchronized(lock) {
+            if (_state.value.engineMode == mode) return
+            releaseAllBackendsLocked()
+            _state.update { it.copy(engineMode = mode) }
+            reapplyLocked(immediateDisable = true)
+        }
     }
 
     fun selectProfile(profile: AutoEqProfile) {
-        _state.update { current ->
-            val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
-            current.copy(activeProfile = profile, modelProfileSelection = updatedMap)
+        synchronized(lock) {
+            _state.update { current ->
+                val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
+                current.copy(activeProfile = profile, modelProfileSelection = updatedMap)
+            }
+            reapplyLocked(immediateDisable = false)
         }
         persist()
-        reapply()
     }
 
     fun updateActiveProfileBands(profile: AutoEqProfile) {
-        _state.update { current ->
-            val updatedCustom = if (profile.isBuiltIn) {
-                current.customProfiles
-            } else {
-                current.customProfiles.filterNot { it.id == profile.id } + profile
+        synchronized(lock) {
+            _state.update { current ->
+                val updatedCustom = if (profile.isBuiltIn) {
+                    current.customProfiles
+                } else {
+                    current.customProfiles.filterNot { it.id == profile.id } + profile
+                }
+                val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
+                current.copy(
+                    activeProfile = profile,
+                    customProfiles = updatedCustom,
+                    modelProfileSelection = updatedMap,
+                )
             }
-            val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
-            current.copy(
-                activeProfile = profile,
-                customProfiles = updatedCustom,
-                modelProfileSelection = updatedMap,
-            )
+            reapplyLocked(immediateDisable = false)
         }
         persist()
-        reapply()
     }
 
     fun addCustomProfile(profile: AutoEqProfile) {
-        _state.update { current ->
-            current.copy(
-                customProfiles = current.customProfiles.filterNot { it.id == profile.id } + profile,
-                activeProfile = profile,
-            )
+        synchronized(lock) {
+            _state.update { current ->
+                val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
+                current.copy(
+                    customProfiles = current.customProfiles.filterNot { it.id == profile.id } + profile,
+                    activeProfile = profile,
+                    modelProfileSelection = updatedMap,
+                )
+            }
+            reapplyLocked(immediateDisable = false)
         }
         persist()
-        reapply()
     }
 
     fun deleteCustomProfile(id: String) {
-        _state.update { current ->
-            val remaining = current.customProfiles.filterNot { it.id == id }
-            val nextActive = if (current.activeProfile.id == id) {
-                BuiltInEqCatalog.defaultForModel("airpods_pro_2")
-            } else {
-                current.activeProfile
+        synchronized(lock) {
+            _state.update { current ->
+                val remaining = current.customProfiles.filterNot { it.id == id }
+                val nextActive = if (current.activeProfile.id == id) {
+                    BuiltInEqCatalog.defaultForModel("airpods_pro_2")
+                } else {
+                    current.activeProfile
+                }
+                val cleanedMap = current.modelProfileSelection.filterValues { it != id }
+                current.copy(
+                    customProfiles = remaining,
+                    activeProfile = nextActive,
+                    modelProfileSelection = cleanedMap,
+                )
             }
-            val cleanedMap = current.modelProfileSelection.filterValues { it != id }
-            current.copy(
-                customProfiles = remaining,
-                activeProfile = nextActive,
-                modelProfileSelection = cleanedMap,
-            )
+            reapplyLocked(immediateDisable = false)
         }
         persist()
-        reapply()
     }
 
     fun onAirPodsConnectionChanged(connected: Boolean, eqModelKey: String?) {
-        _state.update { current ->
-            val matched = if (connected && current.autoMatch && eqModelKey != null) {
-                val rememberedId = current.modelProfileSelection[eqModelKey]
-                val remembered = rememberedId?.let { id ->
-                    current.customProfiles.find { it.id == id } ?: BuiltInEqCatalog.byId(id)
+        synchronized(lock) {
+            _state.update { current ->
+                val matched = if (connected && current.autoMatch && eqModelKey != null) {
+                    val rememberedId = current.modelProfileSelection[eqModelKey]
+                    val remembered = rememberedId?.let { id ->
+                        current.customProfiles.find { it.id == id } ?: BuiltInEqCatalog.byId(id)
+                    }
+                    remembered ?: BuiltInEqCatalog.defaultForModel(eqModelKey)
+                } else {
+                    current.activeProfile
                 }
-                remembered ?: BuiltInEqCatalog.defaultForModel(eqModelKey)
-            } else {
-                current.activeProfile
+                current.copy(
+                    airPodsConnected = connected,
+                    connectionStateKnown = true,
+                    routedToAirPods = if (connected) current.routedToAirPods else false,
+                    activeProfile = matched,
+                )
             }
-            current.copy(
-                airPodsConnected = connected,
-                routedToAirPods = if (connected) current.routedToAirPods else false,
-                activeProfile = matched,
-            )
+            // Immediate bypass on disconnect so audio never carries stale AirPods EQ
+            reapplyLocked(immediateDisable = !connected)
         }
-        reapply()
     }
 
     fun onAudioRouteChanged(routedToAirPods: Boolean) {
-        _state.update { it.copy(routedToAirPods = routedToAirPods) }
-        reapply()
+        synchronized(lock) {
+            val prev = _state.value
+            val changed = !prev.audioRouteKnown || prev.routedToAirPods != routedToAirPods
+            _state.update { it.copy(routedToAirPods = routedToAirPods, audioRouteKnown = true) }
+            if (changed) {
+                reapplyLocked(immediateDisable = !routedToAirPods)
+            }
+        }
     }
 
     fun onPlaybackStateChanged(mediaPlaying: Boolean, inCall: Boolean) {
-        val changed = _state.value.mediaPlaying != mediaPlaying || _state.value.inCallBypass != inCall
-        _state.update { it.copy(mediaPlaying = mediaPlaying, inCallBypass = inCall) }
-        if (changed) reapply()
+        synchronized(lock) {
+            val prev = _state.value
+            val changed = prev.mediaPlaying != mediaPlaying || prev.inCallBypass != inCall
+            _state.update { it.copy(mediaPlaying = mediaPlaying, inCallBypass = inCall) }
+            // Immediate bypass the millisecond a call/VoIP session activates
+            if (changed) reapplyLocked(immediateDisable = inCall)
+        }
     }
 
     fun onSessionOpened(sessionId: Int) {
         if (sessionId <= 0) return
-        openSessions.add(sessionId)
-        reapply()
+        synchronized(lock) {
+            if (openSessions.add(sessionId)) {
+                reapplyLocked(immediateDisable = false)
+            }
+        }
     }
 
     fun onSessionClosed(sessionId: Int) {
-        openSessions.remove(sessionId)
-        backends.remove(sessionId)?.release()
-        _state.update { it.copy(activeSessionsCount = openSessions.size) }
+        if (sessionId <= 0) return
+        synchronized(lock) {
+            openSessions.remove(sessionId)
+            backends.remove(sessionId)?.let { backend ->
+                val flat = GraphicEqProjector.project(_state.value.activeProfile, 0)
+                backend.applyImmediate(flat, false)
+                backend.release()
+            }
+            _state.update { it.copy(activeSessionsCount = openSessions.size) }
+        }
     }
 
-    private fun reapply() {
+    private fun reapplyLocked(immediateDisable: Boolean) {
         val s = _state.value
         val projected = GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)
+        val shouldAttach = s.shouldAttachBackend
         val shouldApply = s.isEffectivelyActive
 
         val targetSessions: Set<Int> = when (s.engineMode) {
-            EqEngineMode.GLOBAL -> if (shouldApply) setOf(0) else emptySet()
-            EqEngineMode.SESSION -> if (shouldApply) openSessions.toSet() else emptySet()
+            EqEngineMode.GLOBAL -> if (shouldAttach) setOf(0) else emptySet()
+            EqEngineMode.SESSION -> if (shouldAttach) openSessions.toSet() else emptySet()
         }
 
+        // Release backends ONLY when detached (disconnect, speaker/other output, disabled, mode change, session close)
         val stale = backends.keys - targetSessions
         for (id in stale) {
-            val b = backends.remove(id)
-            b?.apply(projected, false)
-            b?.release()
+            val b = backends.remove(id) ?: continue
+            b.applyImmediate(projected, false)
+            b.release()
         }
 
         for (id in targetSessions) {
-            val backend = backends.getOrPut(id) { backendFactory(id) }
-            backend.apply(projected, true)
+            if (shouldApply) {
+                val backend = backends.getOrPut(id) { backendFactory(id) }
+                backend.apply(projected, true)
+            } else {
+                // Stay attached during A/B bypass and voice-call yield for click-free, zero-recreation resume
+                val backend = backends[id] ?: continue
+                if (immediateDisable || s.inCallBypass) {
+                    backend.applyImmediate(projected, false)
+                } else {
+                    backend.apply(projected, false)
+                }
+            }
         }
 
         val status = when {
             !s.enabled -> "Disabled"
             s.inCallBypass -> "Yielded (call)"
             s.bypassed -> "Bypassed"
-            !s.airPodsConnected && !s.routedToAirPods -> "Standby"
+            s.connectionStateKnown && !s.airPodsConnected -> "Standby"
+            s.audioRouteKnown && !s.routedToAirPods -> "Standby (other output)"
+            !shouldAttach -> "Standby"
             s.engineMode == EqEngineMode.SESSION && targetSessions.isEmpty() -> "Waiting for player"
             else -> backends.values.firstOrNull()?.backendName ?: "Active"
         }
@@ -263,7 +354,17 @@ class AutoEqController(
     }
 
     fun releaseAllBackends() {
-        backends.values.forEach { it.release() }
+        synchronized(lock) {
+            releaseAllBackendsLocked()
+        }
+    }
+
+    private fun releaseAllBackendsLocked() {
+        val flat = GraphicEqProjector.project(_state.value.activeProfile, 0)
+        backends.values.forEach { backend ->
+            backend.applyImmediate(flat, false)
+            backend.release()
+        }
         backends.clear()
     }
 }

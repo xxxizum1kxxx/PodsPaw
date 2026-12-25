@@ -28,18 +28,21 @@ object BiquadFilter {
         gainScale: Double = 1.0,
         sampleRate: Double = DEFAULT_SAMPLE_RATE,
     ): Coefficients {
-        val scaledGain = band.gainDb * gainScale
-        if (!band.enabled || kotlin.math.abs(scaledGain) < 1e-6) {
+        val safeScale = if (gainScale.isFinite()) gainScale else 0.0
+        val scaledGain = band.gainDb * safeScale
+        if (!band.enabled || !scaledGain.isFinite() || kotlin.math.abs(scaledGain) < 1e-6) {
             return Coefficients(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
         }
-        val safeFreq = band.freqHz.coerceIn(10.0, sampleRate * 0.49)
-        val a = 10.0.pow(scaledGain / 40.0)
-        val omega = 2.0 * PI * safeFreq / sampleRate
+        val safeFs = if (sampleRate.isFinite() && sampleRate > 1000.0) sampleRate else DEFAULT_SAMPLE_RATE
+        val safeFreq = (if (band.freqHz.isFinite()) band.freqHz else 1000.0).coerceIn(10.0, safeFs * 0.49)
+        val safeQ = (if (band.q.isFinite()) band.q else 1.0).coerceIn(0.1, 20.0)
+        val a = 10.0.pow(scaledGain.coerceIn(-36.0, 36.0) / 40.0)
+        val omega = 2.0 * PI * safeFreq / safeFs
         val sn = sin(omega)
         val cs = cos(omega)
-        val alpha = sn / (2.0 * band.q.coerceIn(0.1, 20.0))
+        val alpha = sn / (2.0 * safeQ)
 
-        return when (band.type) {
+        val raw = when (band.type) {
             FilterType.PEAKING -> Coefficients(
                 b0 = 1.0 + alpha * a,
                 b1 = -2.0 * cs,
@@ -73,11 +76,18 @@ object BiquadFilter {
                 )
             }
         }
+        return if (kotlin.math.abs(raw.a0) < 1e-12 || !raw.a0.isFinite()) {
+            Coefficients(1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        } else {
+            raw
+        }
     }
 
     /** Exact magnitude response in dB at [freqHz] using the digital z-plane evaluation. */
     fun magnitudeDb(coeff: Coefficients, freqHz: Double, sampleRate: Double = DEFAULT_SAMPLE_RATE): Double {
-        val omega = 2.0 * PI * freqHz / sampleRate
+        val safeFs = if (sampleRate.isFinite() && sampleRate > 1000.0) sampleRate else DEFAULT_SAMPLE_RATE
+        val safeFreq = (if (freqHz.isFinite()) freqHz else 1000.0).coerceIn(0.0, safeFs * 0.5)
+        val omega = 2.0 * PI * safeFreq / safeFs
         val cos1 = cos(omega)
         val sin1 = sin(omega)
         val cos2 = cos(2.0 * omega)
@@ -90,7 +100,8 @@ object BiquadFilter {
 
         val numMagSq = numRe * numRe + numIm * numIm
         val denMagSq = (denRe * denRe + denIm * denIm).coerceAtLeast(1e-18)
-        return 10.0 * log10((numMagSq / denMagSq).coerceAtLeast(1e-12))
+        val db = 10.0 * log10((numMagSq / denMagSq).coerceAtLeast(1e-12))
+        return if (db.isFinite()) db else 0.0
     }
 
     /** Composite magnitude response of all enabled bands in dB (without preamp). */

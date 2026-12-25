@@ -16,13 +16,19 @@ data class PersonalTiltConfig(
     /** Clamps narrow positive boosts > +1.5 dB above 8 kHz to prevent 5128 coupler peak harshness. */
     val trebleSmoothAbove8kHz: Boolean = true,
 ) {
+    fun sanitized(): PersonalTiltConfig = copy(
+        bassShelfDb = if (bassShelfDb.isFinite()) bassShelfDb.coerceIn(-6f, 6f) else 0f,
+        spectralTiltDbPerOct = if (spectralTiltDbPerOct.isFinite()) spectralTiltDbPerOct.coerceIn(-1.2f, 1.2f) else 0f,
+    )
+
     fun toExtraBands(): List<PeqBand> {
+        val safeBass = if (bassShelfDb.isFinite()) bassShelfDb.toDouble().coerceIn(-6.0, 6.0) else 0.0
         val extras = mutableListOf<PeqBand>()
-        if (kotlin.math.abs(bassShelfDb) > 0.05f) {
+        if (kotlin.math.abs(safeBass) > 0.05) {
             extras += PeqBand(
                 type = FilterType.LOW_SHELF,
                 freqHz = 105.0,
-                gainDb = bassShelfDb.toDouble().coerceIn(-6.0, 6.0),
+                gainDb = safeBass,
                 q = 0.71,
             )
         }
@@ -31,14 +37,17 @@ data class PersonalTiltConfig(
 
     /** Computes broadband tilt offset in dB at [freqHz] pivoted around 1 kHz. */
     fun tiltOffsetDb(freqHz: Double): Double {
-        if (kotlin.math.abs(spectralTiltDbPerOct) < 0.01f) return 0.0
-        val octavesFrom1k = ln(freqHz.coerceIn(20.0, 20000.0) / 1000.0) / ln(2.0)
-        return (spectralTiltDbPerOct.toDouble().coerceIn(-1.2, 1.2) * octavesFrom1k).coerceIn(-6.0, 6.0)
+        if (!spectralTiltDbPerOct.isFinite() || kotlin.math.abs(spectralTiltDbPerOct) < 0.01f) return 0.0
+        val safeFreq = (if (freqHz.isFinite()) freqHz else 1000.0).coerceIn(20.0, 20000.0)
+        val octavesFrom1k = ln(safeFreq / 1000.0) / ln(2.0)
+        val offset = spectralTiltDbPerOct.toDouble().coerceIn(-1.2, 1.2) * octavesFrom1k
+        return if (offset.isFinite()) offset.coerceIn(-6.0, 6.0) else 0.0
     }
 
     /** Applies the optional >8 kHz positive boost guard cleanly. */
     fun applyTrebleGuard(freqHz: Double, gainDb: Double): Double {
-        if (!trebleSmoothAbove8kHz || freqHz < 8000.0 || gainDb <= 1.5) return gainDb
+        if (!gainDb.isFinite()) return 0.0
+        if (!trebleSmoothAbove8kHz || !freqHz.isFinite() || freqHz < 8000.0 || gainDb <= 1.5) return gainDb
         return 1.5 + (gainDb - 1.5) * 0.25
     }
 }

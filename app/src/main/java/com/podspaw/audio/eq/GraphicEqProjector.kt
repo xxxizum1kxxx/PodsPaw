@@ -39,6 +39,18 @@ object GraphicEqProjector {
         20000.0,
     )
 
+    /**
+     * Returns strictly monotonic upper-edge cutoff frequencies safe for the given audio output
+     * [sampleRateHz] (e.g. clamped to 22050 Hz on 44.1 kHz HALs, full 24000 Hz on 48 kHz+ HALs).
+     */
+    fun safeUpperCutoffsForSampleRate(sampleRateHz: Int): FloatArray {
+        val nyquistHz = (sampleRateHz / 2.0f).coerceIn(20050f, TOP_CUTOFF_HZ)
+        if (nyquistHz >= TOP_CUTOFF_HZ - 1f) return UpperCutoffFrequenciesHz
+        return FloatArray(BAND_COUNT) { i ->
+            if (i == BAND_COUNT - 1) nyquistHz else UpperCutoffFrequenciesHz[i].coerceAtMost(nyquistHz - 1f)
+        }
+    }
+
     data class ProjectedEq(
         val centerFrequenciesHz: DoubleArray,
         val upperCutoffFrequenciesHz: FloatArray,
@@ -46,21 +58,43 @@ object GraphicEqProjector {
         val preampDb: Double,
     ) {
         val frequenciesHz: DoubleArray get() = centerFrequenciesHz
+
+        override fun equals(other: Any?): Boolean {
+            if (this === other) return true
+            if (other !is ProjectedEq) return false
+            return preampDb == other.preampDb &&
+                centerFrequenciesHz.contentEquals(other.centerFrequenciesHz) &&
+                upperCutoffFrequenciesHz.contentEquals(other.upperCutoffFrequenciesHz) &&
+                bandGainsDb.contentEquals(other.bandGainsDb)
+        }
+
+        override fun hashCode(): Int {
+            var result = centerFrequenciesHz.contentHashCode()
+            result = 31 * result + upperCutoffFrequenciesHz.contentHashCode()
+            result = 31 * result + bandGainsDb.contentHashCode()
+            result = 31 * result + preampDb.hashCode()
+            return result
+        }
     }
 
     fun project(
         profile: AutoEqProfile,
         intensityPercent: Int = 100,
         tilt: PersonalTiltConfig = PersonalTiltConfig(),
+        sampleRate: Double = BiquadFilter.DEFAULT_SAMPLE_RATE,
     ): ProjectedEq {
         val scale = intensityPercent.coerceIn(0, 150) / 100.0
-        val effectiveBands = profile.bands + tilt.toExtraBands()
+        val safeTilt = tilt.sanitized()
+        // Keep listener preference tilt (bass shelf + spectral tilt) independent from target intensity
+        val tiltBands = safeTilt.toExtraBands()
         val gains = DoubleArray(BAND_COUNT) { i ->
             val f = CenterFrequenciesHz[i]
-            val raw = BiquadFilter.compositeMagnitudeDb(effectiveBands, f, gainScale = scale) +
-                tilt.tiltOffsetDb(f)
-            val guarded = tilt.applyTrebleGuard(f, raw)
-            guarded.coerceIn(-18.0, 18.0)
+            val targetDb = BiquadFilter.compositeMagnitudeDb(profile.bands, f, gainScale = scale, sampleRate = sampleRate)
+            val tiltDb = BiquadFilter.compositeMagnitudeDb(tiltBands, f, gainScale = 1.0, sampleRate = sampleRate) +
+                safeTilt.tiltOffsetDb(f)
+            val raw = targetDb + tiltDb
+            val guarded = safeTilt.applyTrebleGuard(f, raw)
+            (if (guarded.isFinite()) guarded else 0.0).coerceIn(-18.0, 18.0)
         }
         val safePreamp = computeSafePreamp(gains)
         return ProjectedEq(
@@ -73,8 +107,19 @@ object GraphicEqProjector {
 
     /** Computes safe preamp gain so peak boost stays at or below -0.5 dBFS. */
     fun computeSafePreamp(bandGainsDb: DoubleArray): Double {
-        val maxBoost = bandGainsDb.maxOrNull()?.let { max(0.0, it) } ?: 0.0
+        val maxBoost = bandGainsDb.maxOfOrNull { if (it.isFinite()) max(0.0, it) else 0.0 } ?: 0.0
         return if (maxBoost <= 0.0) 0.0 else -(maxBoost + 0.5)
+    }
+
+    /** Computes safe preamp gain from the true composite biquad peak across 20 Hz – 20 kHz. */
+    fun computeSafePreamp(
+        bands: List<PeqBand>,
+        sampleRate: Double = BiquadFilter.DEFAULT_SAMPLE_RATE,
+    ): Double {
+        val gains = DoubleArray(BAND_COUNT) { i ->
+            BiquadFilter.compositeMagnitudeDb(bands, CenterFrequenciesHz[i], gainScale = 1.0, sampleRate = sampleRate)
+        }
+        return computeSafePreamp(gains)
     }
 
     /** Dense log-spaced curve points for smooth Compose FR canvas rendering. */
@@ -87,14 +132,17 @@ object GraphicEqProjector {
         maxFreqHz: Double = 20000.0,
     ): List<Pair<Double, Double>> {
         val scale = intensityPercent.coerceIn(0, 150) / 100.0
-        val effectiveBands = bands + tilt.toExtraBands()
+        val safeTilt = tilt.sanitized()
+        val tiltBands = safeTilt.toExtraBands()
         val ratio = maxFreqHz / minFreqHz
         return List(pointCount) { idx ->
             val t = idx.toDouble() / (pointCount - 1).coerceAtLeast(1)
             val freq = minFreqHz * ratio.pow(t)
-            val raw = BiquadFilter.compositeMagnitudeDb(effectiveBands, freq, gainScale = scale) +
-                tilt.tiltOffsetDb(freq)
-            freq to tilt.applyTrebleGuard(freq, raw)
+            val targetDb = BiquadFilter.compositeMagnitudeDb(bands, freq, gainScale = scale)
+            val tiltDb = BiquadFilter.compositeMagnitudeDb(tiltBands, freq, gainScale = 1.0) +
+                safeTilt.tiltOffsetDb(freq)
+            val guarded = safeTilt.applyTrebleGuard(freq, targetDb + tiltDb)
+            freq to (if (guarded.isFinite()) guarded else 0.0)
         }
     }
 }

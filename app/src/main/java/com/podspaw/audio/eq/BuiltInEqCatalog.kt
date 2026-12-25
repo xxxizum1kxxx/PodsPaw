@@ -13,7 +13,7 @@ object BuiltInEqCatalog {
             modelKey = "airpods_pro_2",
             modelDisplayName = "AirPods Pro 2",
             targetCurve = TargetCurve.JM1_TILT,
-            preampDb = -4.0,
+            preampDb = -4.9,
             bands = listOf(
                 PeqBand(FilterType.LOW_SHELF, 105.0, -0.5, 0.71),
                 PeqBand(FilterType.PEAKING, 180.0, 0.0, 1.10),
@@ -36,7 +36,7 @@ object BuiltInEqCatalog {
             modelKey = "airpods_pro_2",
             modelDisplayName = "AirPods Pro 2",
             targetCurve = TargetCurve.JM1_NEUTRAL,
-            preampDb = -4.5,
+            preampDb = -5.7,
             bands = listOf(
                 PeqBand(FilterType.LOW_SHELF, 105.0, -3.0, 0.71),
                 PeqBand(FilterType.PEAKING, 180.0, 0.5, 1.10),
@@ -59,7 +59,7 @@ object BuiltInEqCatalog {
             modelKey = "airpods_pro_2",
             modelDisplayName = "AirPods Pro 2",
             targetCurve = TargetCurve.HARMAN_2019,
-            preampDb = -4.5,
+            preampDb = -6.3,
             bands = listOf(
                 PeqBand(FilterType.LOW_SHELF, 105.0, 4.0, 0.71),
                 PeqBand(FilterType.PEAKING, 180.0, 1.0, 1.10),
@@ -82,7 +82,7 @@ object BuiltInEqCatalog {
             modelKey = "airpods_pro_1",
             modelDisplayName = "AirPods Pro 1",
             targetCurve = TargetCurve.JM1_TILT,
-            preampDb = -3.5,
+            preampDb = -4.0,
             bands = listOf(
                 PeqBand(FilterType.LOW_SHELF, 105.0, 2.5, 0.71),
                 PeqBand(FilterType.PEAKING, 180.0, 1.0, 1.10),
@@ -96,7 +96,8 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, 2.0, 0.75),
             ),
             sourceNote = "HypetheSonics B&K 5128 (AutoEq, MIT), fit RMS 0.48 dB (20–7k Hz)",
-            rawResponsePointsDb = listOf(0.16f, 0.41f, 0.74f, 1.09f, 1.42f, 1.70f, 1.84f, 1.92f, 1.87f, 1.72f, 1.44f, 1.11f, 0.68f, 0.14f, -0.43f, -0.85f, -1.32f, -1.84f, -2.24f, -2.49f, -2.63f, -2.64f, -2.51f, -2.33f, -2.17f, -2.12f, -1.98f, -1.50f, -1.23f, -0.73f, -0.25f, 0.07f, 0.26f, 0.25f, -0.05f, -0.28f, -0.08f, 0.62f, 1.41f, 1.81f, 1.75f, 2.19f, 3.28f, 4.51f, 5.31f, 5.71f, 5.81f, 5.40f, 4.43f, 3.46f, 3.51f, 5.04f, 6.00f, 2.55f, 1.81f, 0.73f, -5.88f, -6.56f, -1.44f, -5.89f, -8.79f, -8.27f, -70.29f, -70.02f),
+            // Tail coupler dropouts above 16 kHz clamped to -18.0 dB so FR plots remain readable
+            rawResponsePointsDb = listOf(0.16f, 0.41f, 0.74f, 1.09f, 1.42f, 1.70f, 1.84f, 1.92f, 1.87f, 1.72f, 1.44f, 1.11f, 0.68f, 0.14f, -0.43f, -0.85f, -1.32f, -1.84f, -2.24f, -2.49f, -2.63f, -2.64f, -2.51f, -2.33f, -2.17f, -2.12f, -1.98f, -1.50f, -1.23f, -0.73f, -0.25f, 0.07f, 0.26f, 0.25f, -0.05f, -0.28f, -0.08f, 0.62f, 1.41f, 1.81f, 1.75f, 2.19f, 3.28f, 4.51f, 5.31f, 5.71f, 5.81f, 5.40f, 4.43f, 3.46f, 3.51f, 5.04f, 6.00f, 2.55f, 1.81f, 0.73f, -5.88f, -6.56f, -1.44f, -5.89f, -8.79f, -8.27f, -18.00f, -18.00f),
             targetResponsePointsDb = listOf(3.66f, 3.68f, 3.69f, 3.69f, 3.69f, 3.69f, 3.67f, 3.63f, 3.56f, 3.44f, 3.25f, 2.97f, 2.59f, 2.08f, 1.49f, 0.82f, 0.16f, -0.45f, -0.95f, -1.33f, -1.59f, -1.73f, -1.79f, -1.78f, -1.72f, -1.62f, -1.49f, -1.33f, -1.13f, -0.88f, -0.61f, -0.33f, -0.07f, 0.14f, 0.33f, 0.54f, 0.87f, 1.37f, 1.96f, 2.63f, 3.38f, 4.29f, 5.47f, 6.81f, 7.87f, 8.57f, 9.03f, 8.83f, 7.99f, 6.92f, 5.92f, 5.20f, 4.78f, 4.68f, 4.76f, 4.30f, 2.91f, 1.26f, -0.41f, -1.74f, -2.72f, -3.78f, -5.17f, -8.03f),
         ),
         AutoEqProfile(
@@ -105,7 +106,7 @@ object BuiltInEqCatalog {
             modelKey = "airpods_pro_1",
             modelDisplayName = "AirPods Pro 1",
             targetCurve = TargetCurve.HARMAN_2019,
-            preampDb = -7.0,
+            preampDb = -7.1,
             bands = listOf(
                 PeqBand(FilterType.LOW_SHELF, 105.0, 6.5, 0.71),
                 PeqBand(FilterType.PEAKING, 180.0, 2.5, 1.10),
@@ -119,7 +120,8 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, 0.5, 0.75),
             ),
             sourceNote = "HypetheSonics B&K 5128 (AutoEq, MIT), fit RMS 0.63 dB (20–7k Hz)",
-            rawResponsePointsDb = listOf(0.16f, 0.41f, 0.74f, 1.09f, 1.42f, 1.70f, 1.84f, 1.92f, 1.87f, 1.72f, 1.44f, 1.11f, 0.68f, 0.14f, -0.43f, -0.85f, -1.32f, -1.84f, -2.24f, -2.49f, -2.63f, -2.64f, -2.51f, -2.33f, -2.17f, -2.12f, -1.98f, -1.50f, -1.23f, -0.73f, -0.25f, 0.07f, 0.26f, 0.25f, -0.05f, -0.28f, -0.08f, 0.62f, 1.41f, 1.81f, 1.75f, 2.19f, 3.28f, 4.51f, 5.31f, 5.71f, 5.81f, 5.40f, 4.43f, 3.46f, 3.51f, 5.04f, 6.00f, 2.55f, 1.81f, 0.73f, -5.88f, -6.56f, -1.44f, -5.89f, -8.79f, -8.27f, -70.29f, -70.02f),
+            // Tail coupler dropouts above 16 kHz clamped to -18.0 dB so FR plots remain readable
+            rawResponsePointsDb = listOf(0.16f, 0.41f, 0.74f, 1.09f, 1.42f, 1.70f, 1.84f, 1.92f, 1.87f, 1.72f, 1.44f, 1.11f, 0.68f, 0.14f, -0.43f, -0.85f, -1.32f, -1.84f, -2.24f, -2.49f, -2.63f, -2.64f, -2.51f, -2.33f, -2.17f, -2.12f, -1.98f, -1.50f, -1.23f, -0.73f, -0.25f, 0.07f, 0.26f, 0.25f, -0.05f, -0.28f, -0.08f, 0.62f, 1.41f, 1.81f, 1.75f, 2.19f, 3.28f, 4.51f, 5.31f, 5.71f, 5.81f, 5.40f, 4.43f, 3.46f, 3.51f, 5.04f, 6.00f, 2.55f, 1.81f, 0.73f, -5.88f, -6.56f, -1.44f, -5.89f, -8.79f, -8.27f, -18.00f, -18.00f),
             targetResponsePointsDb = listOf(8.46f, 8.54f, 8.57f, 8.57f, 8.56f, 8.49f, 8.34f, 8.08f, 7.69f, 7.20f, 6.71f, 6.09f, 5.43f, 4.82f, 4.16f, 3.45f, 2.77f, 2.09f, 1.48f, 0.94f, 0.39f, -0.11f, -0.49f, -0.72f, -0.84f, -0.86f, -0.83f, -0.77f, -0.69f, -0.59f, -0.47f, -0.34f, -0.16f, 0.06f, 0.30f, 0.60f, 0.98f, 1.52f, 2.23f, 3.08f, 4.02f, 5.22f, 6.66f, 7.97f, 9.13f, 9.89f, 10.24f, 10.20f, 9.87f, 9.39f, 8.80f, 8.21f, 7.64f, 6.75f, 5.42f, 3.79f, 1.70f, -0.64f, -2.96f, -5.14f, -7.15f, -9.43f, -13.49f, -19.76f),
         ),
         AutoEqProfile(
@@ -128,7 +130,7 @@ object BuiltInEqCatalog {
             modelKey = "airpods_4_anc",
             modelDisplayName = "AirPods 4 (ANC)",
             targetCurve = TargetCurve.JM1_TILT,
-            preampDb = -6.0,
+            preampDb = -6.9,
             bands = listOf(
                 PeqBand(FilterType.LOW_SHELF, 105.0, 2.0, 0.71),
                 PeqBand(FilterType.PEAKING, 180.0, -2.0, 1.10),
@@ -151,7 +153,7 @@ object BuiltInEqCatalog {
             modelKey = "airpods_4_anc",
             modelDisplayName = "AirPods 4 (ANC)",
             targetCurve = TargetCurve.HARMAN_2019,
-            preampDb = -7.0,
+            preampDb = -9.0,
             bands = listOf(
                 PeqBand(FilterType.LOW_SHELF, 105.0, 5.5, 0.71),
                 PeqBand(FilterType.PEAKING, 180.0, -0.5, 1.10),
@@ -174,7 +176,7 @@ object BuiltInEqCatalog {
             modelKey = "airpods_max",
             modelDisplayName = "AirPods Max",
             targetCurve = TargetCurve.JM1_TILT,
-            preampDb = -6.0,
+            preampDb = -6.1,
             bands = listOf(
                 PeqBand(FilterType.LOW_SHELF, 105.0, -1.5, 0.71),
                 PeqBand(FilterType.PEAKING, 180.0, -1.0, 1.10),
@@ -197,7 +199,7 @@ object BuiltInEqCatalog {
             modelKey = "airpods_max",
             modelDisplayName = "AirPods Max",
             targetCurve = TargetCurve.HARMAN_2019,
-            preampDb = -7.5,
+            preampDb = -8.0,
             bands = listOf(
                 PeqBand(FilterType.LOW_SHELF, 105.0, 3.0, 0.71),
                 PeqBand(FilterType.PEAKING, 180.0, 0.5, 1.10),
