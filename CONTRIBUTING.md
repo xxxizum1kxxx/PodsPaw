@@ -61,10 +61,14 @@ Instead of one 50-file `feat: overhaul audio and UI` commit, split into:
 4. `feat(eq): add 4-layer FrCurveCanvas overlay and direct PEQ node drag`
 5. `docs(media): update Auto-EQ Compose Preview screenshots`
 
-### Branch & Merge Policy
-- Branch naming: `feat/<topic>`, `fix/<topic>`, `refactor/<topic>`, `perf/<topic>`, `swarm/<worker>-<slice>`.
-- Rebase short-lived branches onto `main` before merging (`git rebase main`) so history remains linear and bisectable; use `--no-ff` merge commits only when integrating a multi-commit milestone epic.
-- Never force-push `main` and never rewrite commits already published to `origin/main`.
+### Authoritative Repository, Branch & Push Policy
+- **GitHub (`origin/main`) is the authoritative source of truth.** Completed work is not considered delivered until its verified commits are pushed to `origin`.
+- **Sync first:** Before starting any task or launching a swarm, run `git fetch origin` and fast-forward or rebase onto `origin/main`.
+- **Branch naming:** `feat/<topic>`, `fix/<topic>`, `refactor/<topic>`, `perf/<topic>`, `swarm/<worker>-<slice>`.
+- **Integration & push cadence:**
+  - Rebase short-lived branches onto `origin/main` before merging so history stays linear and bisectable; use `--no-ff` merge commits only when integrating a multi-commit milestone epic.
+  - Once `./scripts/verify.sh` passes (all unit tests pass, **0 Lint errors**), push `main` (or open/update the PR branch on `origin`) promptly so GitHub stays in sync and CI runs on every milestone.
+  - Never push unverified or failing commits, never force-push `main`, and never rewrite commits already published to `origin/main`.
 - Keep repository author email configured to a privacy-safe noreply address.
 
 ---

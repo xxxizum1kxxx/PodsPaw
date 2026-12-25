@@ -20,9 +20,11 @@ This file is automatically loaded for every agent, subagent, and swarm worker op
    - Types: `feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`, `build`, `ci`, `chore`, `revert`.
    - Scopes: `protocol`, `audio`, `eq`, `ui`, `shell`, `theme`, `dashboard`, `controls`, `hearing`, `settings`, `onboarding`, `notification`, `widgets`, `service`, `xposed`, `native`, `data`, `docs`, `governance`, `git`, `build`, `test`, `ci`, `deps`, `release`, `github`.
    - Include a brief body (`Why:` / `Verification:`) whenever a change touches wire protocols, DSP math, threading, or public APIs.
-4. **Branching & push hygiene:**
-   - Do multi-commit work on short-lived branches (`feat/<topic>`, `fix/<topic>`, `refactor/<topic>`, `swarm/<worker>-<slice>`).
-   - Never force-push `main`, never amend or rewrite commits already pushed to `origin`, and **never `git push` unless the user explicitly asks**.
+4. **GitHub (`origin`) as authoritative repository & push hygiene:**
+   - **GitHub (`origin`, `xxxizum1kxxx/PodsPaw`) is the single source of truth.** Never leave completed, verified work stranded only in local commits.
+   - Always sync before starting work or spawning a swarm: `git fetch origin` and fast-forward/rebase against `origin/main`.
+   - Do multi-commit work on short-lived branches (`feat/<topic>`, `fix/<topic>`, `refactor/<topic>`, `swarm/<worker>-<slice>`), integrate onto `main` after passing `./scripts/verify.sh`, and **push verified `main` (or active PR branches) to `origin` immediately upon completing a task/milestone**.
+   - Never push unverified/broken commits, never force-push `main`, and never amend or rewrite commits already pushed to `origin`.
    - Keep `user.email` set to the repository noreply address; never stage `.ref/`, `*.skill`, `release/*.apk`, `local.properties`, keystores, or `.DS_Store`.
 5. **Hooks must stay enabled:** Run `./scripts/install-hooks.sh` in fresh clones. Never pass `--no-verify` unless the user explicitly authorizes it.
 

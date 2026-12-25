@@ -11,6 +11,7 @@ Always use `./scripts/verify.sh` (acquires a host mutex lock and caps Gradle to 
 - Enable repo git hooks: `./scripts/install-hooks.sh`
 
 ## Hard Constraints
+- **GitHub (`origin/main`) is authoritative:** Always sync with `origin/main` before starting work, and push verified `main` commits to `origin` upon completing a task/milestone (after `./scripts/verify.sh` passes; never force-push `main`).
 - **`minSdk = 31` (Android 12)**, `compileSdk = 36`, `targetSdk = 36`. Guard every API 33+/34+ call (`POST_NOTIFICATIONS`, `RECEIVER_NOT_EXPORTED`, typed `getParcelableExtra`, `startForeground` service type overload, `BluetoothGatt.writeCharacteristic`).
 - **Do not disturb upstream** (`librepods-org/librepods`, `p2o51/Yoin`, `p2o51/PiliPaw`, `p2o51/yoin-symbols`, `jaakkopasanen/AutoEq`). Never push, comment, or open issues.
 - **Keep `.ref/` read-only** and `.gitignore`d. Keep `*.skill` and `release/*.apk` gitignored.
