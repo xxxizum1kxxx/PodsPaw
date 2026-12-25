@@ -7,10 +7,16 @@ import com.podspaw.audio.eq.GraphicEqProjector
 import com.podspaw.audio.eq.PersistedEqState
 import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.data.DiagnosticsLog
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.Locale
 
 data class AutoEqUiState(
     val enabled: Boolean = true,
@@ -62,33 +68,78 @@ data class AutoEqUiState(
 class AutoEqController(
     private val backendFactory: (Int) -> EqBackend = { DynamicsEqEngine(it) },
     var onPersist: ((String) -> Unit)? = null,
+    workerDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
 ) {
     private val lock = Any()
     private val _state = MutableStateFlow(AutoEqUiState())
     val state: StateFlow<AutoEqUiState> = _state.asStateFlow()
 
+    private val workerScope = CoroutineScope(SupervisorJob() + workerDispatcher)
     private val backends = LinkedHashMap<Int, EqBackend>()
     private val openSessions = LinkedHashSet<Int>()
 
-    fun hydrate(rawJson: String?) {
-        val persisted = EqProfileStore.decode(rawJson)
-        synchronized(lock) {
-            _state.update { current ->
-                val activeId = current.activeProfile.id
-                val syncedActive = persisted.customProfiles.find { it.id == activeId }
-                    ?: persisted.modelProfileSelection[current.activeProfile.modelKey]?.let { selectedId ->
-                        persisted.customProfiles.find { it.id == selectedId } ?: BuiltInEqCatalog.byId(selectedId)
-                    }
-                    ?: current.activeProfile
-                current.copy(
-                    customProfiles = persisted.customProfiles,
-                    modelProfileSelection = persisted.modelProfileSelection,
-                    tilt = persisted.tilt,
-                    bypassedPackages = persisted.bypassedPackages,
-                    activeProfile = syncedActive,
+    private var workerRunning: Boolean = false
+    private var pendingReconcile: Boolean = false
+    private var pendingImmediateDisable: Boolean = false
+    private var pendingReleaseAll: Boolean = false
+    private var lastLoggedStatusLine: String? = null
+
+    fun hydrate(
+        rawJson: String? = null,
+        enabled: Boolean? = null,
+        autoMatch: Boolean? = null,
+        intensityPercent: Int? = null,
+        engineMode: EqEngineMode? = null,
+        selectedProfileId: String? = null,
+        profile: AutoEqProfile? = null,
+    ) {
+        val persisted = rawJson?.let { EqProfileStore.decode(it) }
+        val changed = synchronized(lock) {
+            val current = _state.value
+            val nextCustomProfiles = persisted?.customProfiles ?: current.customProfiles
+            val nextModelProfileSelection = persisted?.modelProfileSelection ?: current.modelProfileSelection
+            val nextTilt = persisted?.tilt ?: current.tilt
+            val nextBypassedPackages = persisted?.bypassedPackages ?: current.bypassedPackages
+            val resolvedProfile = profile
+                ?: selectedProfileId?.let { id ->
+                    nextCustomProfiles.find { it.id == id } ?: BuiltInEqCatalog.byId(id)
+                }
+                ?: run {
+                    val activeId = current.activeProfile.id
+                    nextCustomProfiles.find { it.id == activeId }
+                        ?: nextModelProfileSelection[current.activeProfile.modelKey]?.let { selectedId ->
+                            nextCustomProfiles.find { it.id == selectedId } ?: BuiltInEqCatalog.byId(selectedId)
+                        }
+                        ?: current.activeProfile
+                }
+            val nextBase = current.copy(
+                enabled = enabled ?: current.enabled,
+                autoMatch = autoMatch ?: current.autoMatch,
+                intensityPercent = intensityPercent?.coerceIn(0, 150) ?: current.intensityPercent,
+                engineMode = engineMode ?: current.engineMode,
+                activeProfile = resolvedProfile,
+                customProfiles = nextCustomProfiles,
+                modelProfileSelection = nextModelProfileSelection,
+                tilt = nextTilt,
+                bypassedPackages = nextBypassedPackages,
+            )
+            val next = if (!nextBase.shouldAttachBackend) {
+                nextBase.copy(
+                    backendStatus = resolveStatus(nextBase, targetSessionsEmpty = true, activeBackendName = null),
+                    projectedPreampDb = estimatePreampDb(nextBase),
                 )
+            } else {
+                nextBase
             }
-            reapplyLocked(immediateDisable = true)
+            if (next == current) {
+                false
+            } else {
+                _state.value = next
+                true
+            }
+        }
+        if (changed) {
+            scheduleReconcile(immediateDisable = true)
         }
     }
 
@@ -109,66 +160,83 @@ class AutoEqController(
     }
 
     fun setEnabled(enabled: Boolean) {
-        synchronized(lock) {
+        val changed = synchronized(lock) {
+            if (_state.value.enabled == enabled) return
             _state.update { it.copy(enabled = enabled) }
-            reapplyLocked(immediateDisable = !enabled)
+            true
         }
+        if (changed) scheduleReconcile(immediateDisable = !enabled)
     }
 
     fun setBypassed(bypassed: Boolean) {
-        synchronized(lock) {
+        val changed = synchronized(lock) {
+            if (_state.value.bypassed == bypassed) return
             _state.update { it.copy(bypassed = bypassed) }
-            reapplyLocked(immediateDisable = false)
+            true
         }
+        if (changed) scheduleReconcile(immediateDisable = false)
     }
 
     fun toggleBypass() {
         synchronized(lock) {
             _state.update { it.copy(bypassed = !it.bypassed) }
-            reapplyLocked(immediateDisable = false)
         }
+        scheduleReconcile(immediateDisable = false)
     }
 
     fun setAutoMatch(autoMatch: Boolean) {
-        synchronized(lock) {
+        val changed = synchronized(lock) {
+            if (_state.value.autoMatch == autoMatch) return
             _state.update { it.copy(autoMatch = autoMatch) }
-            reapplyLocked(immediateDisable = false)
+            true
         }
+        if (changed) scheduleReconcile(immediateDisable = false)
     }
 
     fun setIntensityPercent(percent: Int) {
-        synchronized(lock) {
-            _state.update { it.copy(intensityPercent = percent.coerceIn(0, 150)) }
-            reapplyLocked(immediateDisable = false)
+        val clamped = percent.coerceIn(0, 150)
+        val changed = synchronized(lock) {
+            if (_state.value.intensityPercent == clamped) return
+            _state.update { it.copy(intensityPercent = clamped) }
+            true
         }
+        if (changed) scheduleReconcile(immediateDisable = false)
     }
 
     fun updateTilt(transform: (PersonalTiltConfig) -> PersonalTiltConfig) {
-        synchronized(lock) {
-            _state.update { it.copy(tilt = transform(it.tilt).sanitized()) }
-            reapplyLocked(immediateDisable = false)
+        val changed = synchronized(lock) {
+            val nextTilt = transform(_state.value.tilt).sanitized()
+            if (_state.value.tilt == nextTilt) return
+            _state.update { it.copy(tilt = nextTilt) }
+            true
         }
-        persist()
+        if (changed) {
+            scheduleReconcile(immediateDisable = false)
+            persist()
+        }
     }
 
     fun setEngineMode(mode: EqEngineMode) {
-        synchronized(lock) {
+        val changed = synchronized(lock) {
             if (_state.value.engineMode == mode) return
-            releaseAllBackendsLocked()
             _state.update { it.copy(engineMode = mode) }
-            reapplyLocked(immediateDisable = true)
+            true
         }
+        if (changed) scheduleReconcile(immediateDisable = true)
     }
 
     fun selectProfile(profile: AutoEqProfile) {
-        synchronized(lock) {
-            _state.update { current ->
-                val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
-                current.copy(activeProfile = profile, modelProfileSelection = updatedMap)
-            }
-            reapplyLocked(immediateDisable = false)
+        val changed = synchronized(lock) {
+            val current = _state.value
+            if (current.activeProfile == profile) return
+            val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
+            _state.value = current.copy(activeProfile = profile, modelProfileSelection = updatedMap)
+            true
         }
-        persist()
+        if (changed) {
+            scheduleReconcile(immediateDisable = false)
+            persist()
+        }
     }
 
     fun updateActiveProfileBands(profile: AutoEqProfile) {
@@ -186,8 +254,8 @@ class AutoEqController(
                     modelProfileSelection = updatedMap,
                 )
             }
-            reapplyLocked(immediateDisable = false)
         }
+        scheduleReconcile(immediateDisable = false)
         persist()
     }
 
@@ -201,8 +269,8 @@ class AutoEqController(
                     modelProfileSelection = updatedMap,
                 )
             }
-            reapplyLocked(immediateDisable = false)
         }
+        scheduleReconcile(immediateDisable = false)
         persist()
     }
 
@@ -222,149 +290,278 @@ class AutoEqController(
                     modelProfileSelection = cleanedMap,
                 )
             }
-            reapplyLocked(immediateDisable = false)
         }
+        scheduleReconcile(immediateDisable = false)
         persist()
     }
 
     fun onAirPodsConnectionChanged(connected: Boolean, eqModelKey: String?) {
-        synchronized(lock) {
-            _state.update { current ->
-                val matched = if (connected && current.autoMatch && eqModelKey != null) {
-                    val rememberedId = current.modelProfileSelection[eqModelKey]
-                    val remembered = rememberedId?.let { id ->
-                        current.customProfiles.find { it.id == id } ?: BuiltInEqCatalog.byId(id)
-                    }
-                    remembered ?: BuiltInEqCatalog.defaultForModel(eqModelKey)
-                } else {
-                    current.activeProfile
+        val changed = synchronized(lock) {
+            val current = _state.value
+            val matched = if (connected && current.autoMatch && eqModelKey != null) {
+                val rememberedId = current.modelProfileSelection[eqModelKey]
+                val remembered = rememberedId?.let { id ->
+                    current.customProfiles.find { it.id == id } ?: BuiltInEqCatalog.byId(id)
                 }
-                current.copy(
-                    airPodsConnected = connected,
-                    connectionStateKnown = true,
-                    routedToAirPods = if (connected) current.routedToAirPods else false,
-                    activeProfile = matched,
-                )
+                remembered ?: BuiltInEqCatalog.defaultForModel(eqModelKey)
+            } else {
+                current.activeProfile
             }
+            val next = current.copy(
+                airPodsConnected = connected,
+                connectionStateKnown = true,
+                routedToAirPods = if (connected) current.routedToAirPods else false,
+                activeProfile = matched,
+            )
+            if (next == current) return
+            _state.value = next
+            true
+        }
+        if (changed) {
             // Immediate bypass on disconnect so audio never carries stale AirPods EQ
-            reapplyLocked(immediateDisable = !connected)
+            scheduleReconcile(immediateDisable = !connected)
         }
     }
 
     fun onAudioRouteChanged(routedToAirPods: Boolean) {
-        synchronized(lock) {
+        val changed = synchronized(lock) {
             val prev = _state.value
-            val changed = !prev.audioRouteKnown || prev.routedToAirPods != routedToAirPods
-            _state.update { it.copy(routedToAirPods = routedToAirPods, audioRouteKnown = true) }
-            if (changed) {
-                reapplyLocked(immediateDisable = !routedToAirPods)
-            }
+            if (prev.audioRouteKnown && prev.routedToAirPods == routedToAirPods) return
+            _state.value = prev.copy(routedToAirPods = routedToAirPods, audioRouteKnown = true)
+            true
+        }
+        if (changed) {
+            scheduleReconcile(immediateDisable = !routedToAirPods)
         }
     }
 
     fun onPlaybackStateChanged(mediaPlaying: Boolean, inCall: Boolean) {
-        synchronized(lock) {
+        val changed = synchronized(lock) {
             val prev = _state.value
-            val changed = prev.mediaPlaying != mediaPlaying || prev.inCallBypass != inCall
-            _state.update { it.copy(mediaPlaying = mediaPlaying, inCallBypass = inCall) }
-            // Immediate bypass the millisecond a call/VoIP session activates
-            if (changed) reapplyLocked(immediateDisable = inCall)
+            if (prev.mediaPlaying == mediaPlaying && prev.inCallBypass == inCall) return
+            _state.value = prev.copy(mediaPlaying = mediaPlaying, inCallBypass = inCall)
+            true
         }
+        // Immediate bypass the millisecond a call/VoIP session activates
+        if (changed) scheduleReconcile(immediateDisable = inCall)
     }
 
     fun onSessionOpened(sessionId: Int) {
         if (sessionId <= 0) return
-        synchronized(lock) {
-            if (openSessions.add(sessionId)) {
-                reapplyLocked(immediateDisable = false)
-            }
+        val added = synchronized(lock) {
+            openSessions.add(sessionId)
+        }
+        if (added) {
+            scheduleReconcile(immediateDisable = false)
         }
     }
 
     fun onSessionClosed(sessionId: Int) {
         if (sessionId <= 0) return
-        synchronized(lock) {
+        val removed = synchronized(lock) {
             openSessions.remove(sessionId)
-            backends.remove(sessionId)?.let { backend ->
-                val flat = GraphicEqProjector.project(_state.value.activeProfile, 0)
-                backend.applyImmediate(flat, false)
-                backend.release()
-            }
-            _state.update { it.copy(activeSessionsCount = openSessions.size) }
+        }
+        if (removed) {
+            scheduleReconcile(immediateDisable = true)
         }
     }
 
-    private fun reapplyLocked(immediateDisable: Boolean) {
-        val s = _state.value
-        val projected = GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)
+    fun releaseAllBackends() {
+        scheduleReleaseAll()
+    }
+
+    private fun scheduleReconcile(immediateDisable: Boolean) {
+        val shouldLaunch = synchronized(lock) {
+            pendingReleaseAll = false
+            pendingReconcile = true
+            if (immediateDisable) pendingImmediateDisable = true
+            if (workerRunning) {
+                false
+            } else {
+                workerRunning = true
+                true
+            }
+        }
+        if (shouldLaunch) launchWorker()
+    }
+
+    private fun scheduleReleaseAll() {
+        val shouldLaunch = synchronized(lock) {
+            pendingReconcile = false
+            pendingImmediateDisable = false
+            pendingReleaseAll = true
+            if (workerRunning) {
+                false
+            } else {
+                workerRunning = true
+                true
+            }
+        }
+        if (shouldLaunch) launchWorker()
+    }
+
+    private fun launchWorker() {
+        workerScope.launch {
+            try {
+                drainWorkerLoop()
+            } finally {
+                val relaunch = synchronized(lock) {
+                    if (pendingReconcile || pendingReleaseAll) {
+                        true
+                    } else {
+                        workerRunning = false
+                        false
+                    }
+                }
+                if (relaunch) launchWorker()
+            }
+        }
+    }
+
+    private fun drainWorkerLoop() {
+        while (true) {
+            val doReleaseAll: Boolean
+            val immediateDisable: Boolean
+            val snapshot: AutoEqUiState
+            val sessionsSnapshot: Set<Int>
+
+            synchronized(lock) {
+                when {
+                    pendingReleaseAll -> {
+                        pendingReleaseAll = false
+                        doReleaseAll = true
+                        immediateDisable = true
+                        snapshot = _state.value
+                        sessionsSnapshot = emptySet()
+                    }
+                    pendingReconcile -> {
+                        pendingReconcile = false
+                        doReleaseAll = false
+                        immediateDisable = pendingImmediateDisable
+                        pendingImmediateDisable = false
+                        snapshot = _state.value
+                        sessionsSnapshot = openSessions.toSet()
+                    }
+                    else -> return
+                }
+            }
+
+            if (doReleaseAll) {
+                releaseAllBackendsOnWorker(snapshot)
+            } else {
+                reconcileOnWorker(snapshot, sessionsSnapshot, immediateDisable)
+            }
+        }
+    }
+
+    private fun reconcileOnWorker(
+        s: AutoEqUiState,
+        openSessionsSnapshot: Set<Int>,
+        immediateDisable: Boolean,
+    ) {
         val shouldAttach = s.shouldAttachBackend
         val shouldApply = s.isEffectivelyActive
 
         val targetSessions: Set<Int> = when (s.engineMode) {
             EqEngineMode.GLOBAL -> if (shouldAttach) setOf(0) else emptySet()
-            EqEngineMode.SESSION -> if (shouldAttach) openSessions.toSet() else emptySet()
+            EqEngineMode.SESSION -> if (shouldAttach) openSessionsSnapshot else emptySet()
+        }
+
+        val stale = backends.keys - targetSessions
+        val projected: GraphicEqProjector.ProjectedEq? = if (targetSessions.isNotEmpty() || stale.isNotEmpty()) {
+            GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)
+        } else {
+            null
         }
 
         // Release backends ONLY when detached (disconnect, speaker/other output, disabled, mode change, session close)
-        val stale = backends.keys - targetSessions
         for (id in stale) {
-            val b = backends.remove(id) ?: continue
-            b.applyImmediate(projected, false)
-            b.release()
+            val backend = backends.remove(id) ?: continue
+            if (projected != null) {
+                backend.applyImmediate(projected, false)
+            }
+            backend.release()
         }
 
-        for (id in targetSessions) {
-            if (shouldApply) {
-                val backend = backends.getOrPut(id) { backendFactory(id) }
-                backend.apply(projected, true)
-            } else {
-                // Stay attached during A/B bypass and voice-call yield for click-free, zero-recreation resume
-                val backend = backends[id] ?: continue
-                if (immediateDisable || s.inCallBypass) {
-                    backend.applyImmediate(projected, false)
+        if (projected != null) {
+            for (id in targetSessions) {
+                if (shouldApply) {
+                    val backend = backends.getOrPut(id) { backendFactory(id) }
+                    backend.apply(projected, true)
                 } else {
-                    backend.apply(projected, false)
+                    // Stay attached during A/B bypass and voice-call yield for click-free, zero-recreation resume
+                    val backend = backends[id] ?: continue
+                    if (immediateDisable || s.inCallBypass) {
+                        backend.applyImmediate(projected, false)
+                    } else {
+                        backend.apply(projected, false)
+                    }
                 }
             }
         }
 
-        val status = when {
-            !s.enabled -> "Disabled"
-            s.inCallBypass -> "Yielded (call)"
-            s.bypassed -> "Bypassed"
-            s.connectionStateKnown && !s.airPodsConnected -> "Standby"
-            s.audioRouteKnown && !s.routedToAirPods -> "Standby (other output)"
-            !shouldAttach -> "Standby"
-            s.engineMode == EqEngineMode.SESSION && targetSessions.isEmpty() -> "Waiting for player"
-            else -> backends.values.firstOrNull()?.backendName ?: "Active"
-        }
-
-        _state.update {
-            it.copy(
-                activeSessionsCount = openSessions.size,
-                backendStatus = status,
-                projectedPreampDb = projected.preampDb,
-            )
-        }
-        DiagnosticsLog.log(
-            "AutoEq",
-            "mode=${s.engineMode} active=$shouldApply profile=${s.activeProfile.id} " +
-                "intensity=${s.intensityPercent}% tilt=${s.tilt.spectralTiltDbPerOct} preamp=${"%.1f".format(projected.preampDb)}dB status=$status",
+        val status = resolveStatus(
+            s = s,
+            targetSessionsEmpty = targetSessions.isEmpty(),
+            activeBackendName = backends.values.firstOrNull()?.backendName,
         )
-    }
+        val nextPreampDb = projected?.preampDb ?: estimatePreampDb(s)
 
-    fun releaseAllBackends() {
         synchronized(lock) {
-            releaseAllBackendsLocked()
+            _state.update {
+                if (it.activeSessionsCount == openSessionsSnapshot.size &&
+                    it.backendStatus == status &&
+                    it.projectedPreampDb == nextPreampDb
+                ) {
+                    it
+                } else {
+                    it.copy(
+                        activeSessionsCount = openSessionsSnapshot.size,
+                        backendStatus = status,
+                        projectedPreampDb = nextPreampDb,
+                    )
+                }
+            }
+        }
+
+        val logLine = "mode=${s.engineMode} active=$shouldApply profile=${s.activeProfile.id} " +
+            "intensity=${s.intensityPercent}% tilt=${s.tilt.spectralTiltDbPerOct} " +
+            "preamp=${String.format(Locale.US, "%.1f", nextPreampDb)}dB status=$status"
+        if (logLine != lastLoggedStatusLine) {
+            lastLoggedStatusLine = logLine
+            DiagnosticsLog.log("AutoEq", logLine)
         }
     }
 
-    private fun releaseAllBackendsLocked() {
-        val flat = GraphicEqProjector.project(_state.value.activeProfile, 0)
+    private fun releaseAllBackendsOnWorker(snapshot: AutoEqUiState) {
+        if (backends.isEmpty()) return
+        val flat = GraphicEqProjector.project(snapshot.activeProfile, 0)
         backends.values.forEach { backend ->
             backend.applyImmediate(flat, false)
             backend.release()
         }
         backends.clear()
     }
+
+    private fun resolveStatus(
+        s: AutoEqUiState,
+        targetSessionsEmpty: Boolean,
+        activeBackendName: String?,
+    ): String = when {
+        !s.enabled -> "Disabled"
+        s.inCallBypass -> "Yielded (call)"
+        s.bypassed -> "Bypassed"
+        s.connectionStateKnown && !s.airPodsConnected -> "Standby"
+        s.audioRouteKnown && !s.routedToAirPods -> "Standby (other output)"
+        !s.shouldAttachBackend -> "Standby"
+        s.engineMode == EqEngineMode.SESSION && targetSessionsEmpty -> "Waiting for player"
+        else -> activeBackendName ?: "Active"
+    }
+
+    private fun estimatePreampDb(s: AutoEqUiState): Double =
+        if (s.intensityPercent == 0 && s.tilt == PersonalTiltConfig()) {
+            0.0
+        } else {
+            s.activeProfile.preampDb * (s.intensityPercent / 100.0)
+        }
 }

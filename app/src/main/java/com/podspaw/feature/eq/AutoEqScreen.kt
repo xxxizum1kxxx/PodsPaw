@@ -688,8 +688,15 @@ private fun IntensityAndEngineCard(eqState: AutoEqUiState) {
                     value = eqState.intensityPercent.toFloat(),
                     onValueChange = {
                         val v = it.toInt()
-                        PodsRepository.autoEq.setIntensityPercent(v)
-                        AppSettings.set(AppSettings.autoEqIntensityPercent, v)
+                        if (v != eqState.intensityPercent) {
+                            PodsRepository.autoEq.setIntensityPercent(v)
+                        }
+                    },
+                    onValueChangeFinished = {
+                        AppSettings.set(
+                            AppSettings.autoEqIntensityPercent,
+                            PodsRepository.autoEq.state.value.intensityPercent,
+                        )
                     },
                     valueRange = 0f..150f,
                 )
