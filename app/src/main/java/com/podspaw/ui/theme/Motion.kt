@@ -89,8 +89,8 @@ object YoinMotion {
     // exactly like the afterglow (e^(−ωt)); 200 → 0.63, 800 → 0.98.
     const val SeamDisorderSpeed: Float = 200f
 
-    private val expressiveMotionScheme = MotionScheme.expressive()
-    private val standardMotionScheme = MotionScheme.standard()
+    val expressiveMotionScheme: MotionScheme = MotionScheme.expressive()
+    val standardMotionScheme: MotionScheme = MotionScheme.standard()
 
     private fun <T> predictiveBackSpring() = spring<T>(
         dampingRatio = Spring.DampingRatioLowBouncy,
