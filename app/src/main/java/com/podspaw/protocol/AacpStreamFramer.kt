@@ -117,8 +117,7 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
                 var off = 7
                 repeat(keyCount) {
                     if (off + 3 >= data.size) return null
-                    val len = (data[off + 2].toInt() and 0xFF) or
-                        ((data[off + 3].toInt() and 0xFF) shl 8)
+                    val len = data[off + 2].toInt() and 0xFF
                     off += 4 + len
                 }
                 off

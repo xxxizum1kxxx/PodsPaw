@@ -161,7 +161,7 @@ class PodsRepositoryWiringTest {
         // Verify 2-byte CLICK_HOLD_MODE (byte 0 = right, byte 1 = left)
         val clickHoldPayload = cmds.last { it.first == ControlCommandId.CLICK_HOLD_MODE }.second
         assertEquals(1.toByte(), clickHoldPayload[0]) // right = NOISE_CONTROL
-        assertEquals(2.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT
+        assertEquals(5.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT
     }
 
     @Test
@@ -299,14 +299,21 @@ class PodsRepositoryWiringTest {
 
     @Test
     fun rightPressAndHoldEditEncodesRightWithoutOverwritingLeft() {
-        PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_MODE, byteArrayOf(0x01, 0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_MODE, byteArrayOf(0x01, 0x05))
         sentAacp.clear()
 
-        PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.OFF) }
+        PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.DIGITAL_ASSISTANT) }
 
         val clickHoldPayload = controlPackets().last { it.first == ControlCommandId.CLICK_HOLD_MODE }.second
-        assertEquals(3.toByte(), clickHoldPayload[0]) // right = OFF
-        assertEquals(2.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT preserved
+        assertEquals(5.toByte(), clickHoldPayload[0]) // right = DIGITAL_ASSISTANT
+        assertEquals(5.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT preserved
+
+        sentAacp.clear()
+        PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.OFF) }
+        // Software-only OFF must NOT send invalid code 3 via CLICK_HOLD_MODE, only STEM_CONFIG(longCustomized=true).
+        assertTrue(controlPackets().none { it.first == ControlCommandId.CLICK_HOLD_MODE })
+        val stem = controlPackets().last { it.first == ControlCommandId.STEM_CONFIG }.second
+        assertTrue((stem[0].toInt() and 0x08) != 0)
     }
 
     @Test

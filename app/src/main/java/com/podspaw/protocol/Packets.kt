@@ -24,11 +24,13 @@ object AacpOpcodes {
     const val STEM_PRESS: Byte = 0x19
     const val RENAME: Byte = 0x1A
     const val INFORMATION: Byte = 0x1D
+    const val FEATURES_ACK: Byte = 0x2B
     const val CONNECTED_DEVICES: Byte = 0x2E
     const val PROXIMITY_KEYS_REQ: Byte = 0x30
     const val PROXIMITY_KEYS_RSP: Byte = 0x31
     const val CONVERSATION_AWARENESS: Byte = 0x4B
     const val SET_FEATURE_FLAGS: Byte = 0x4D
+    const val HOST_CAPABILITIES_RSP: Byte = 0x4E
     const val HEADPHONE_ACCOMMODATION: Byte = 0x53
     const val CUSTOM_EQ: Byte = 0x63
 }
@@ -429,11 +431,23 @@ object AacpPacketCodec {
     fun encodeLoudSoundReduction(enabled: Boolean): ByteArray =
         encodeControlToggle(ControlCommandId.PPE_TOGGLE_CONFIG, enabled)
 
+    fun encodePpeToggle(enabled: Boolean): ByteArray =
+        encodeControlToggle(ControlCommandId.PPE_TOGGLE_CONFIG, enabled)
+
     fun encodeSleepDetection(enabled: Boolean): ByteArray =
         encodeControlToggle(ControlCommandId.SLEEP_DETECTION_CONFIG, enabled)
 
     fun encodeEarDetectionConfig(enabled: Boolean): ByteArray =
         encodeControlToggle(ControlCommandId.EAR_DETECTION_CONFIG, enabled)
+
+    fun encodeAutomaticConnectionConfig(enabled: Boolean): ByteArray =
+        encodeControlToggle(ControlCommandId.AUTOMATIC_CONNECTION_CONFIG, enabled)
+
+    fun encodeDynamicEndOfCharge(enabled: Boolean): ByteArray =
+        encodeControlToggle(ControlCommandId.DYNAMIC_END_OF_CHARGE, enabled)
+
+    fun encodeHpsGainSwipe(enabled: Boolean): ByteArray =
+        encodeControlToggle(ControlCommandId.HPS_GAIN_SWIPE, enabled)
 
     fun encodeOneBudAnc(enabled: Boolean): ByteArray =
         encodeControlToggle(ControlCommandId.ONE_BUD_ANC_MODE, enabled)
@@ -526,6 +540,152 @@ object AacpPacketCodec {
         ) + bytes
     }
 
+    private val MAC_REGEX = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+
+    private fun macToReversedBytes(mac: String): ByteArray? {
+        if (mac.length != 17 || !MAC_REGEX.matches(mac)) return null
+        return mac.split(":").map { it.toInt(16).toByte() }.toByteArray().reversedArray()
+    }
+
+    /** Matches LibrePods `AACPManager.createAddTiPiDevicePacket` (`0x10` Smart Routing). */
+    fun encodeAddTiPiDevice(selfMac: String, targetMac: String): ByteArray? {
+        macToReversedBytes(selfMac) ?: return null
+        val target = macToReversedBytes(targetMac) ?: return null
+        val buf = ByteBuffer.allocate(90)
+        buf.put(target)
+        buf.put(byteArrayOf(0x52, 0x00, 0x01, 0xE5.toByte(), 0x48))
+        buf.put("idleTime".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x08, 0x47))
+        buf.put("newTipi".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x01, 0x49))
+        buf.put("btAddress".toByteArray(Charsets.US_ASCII))
+        buf.put(0x51)
+        buf.put(selfMac.toByteArray(Charsets.US_ASCII))
+        buf.put(0x46)
+        buf.put("btName".toByteArray(Charsets.US_ASCII))
+        buf.put(0x47)
+        buf.put("Android".toByteArray(Charsets.US_ASCII))
+        buf.put(0x50)
+        buf.put("nearbyAudioScore".toByteArray(Charsets.US_ASCII))
+        buf.put(0x0E)
+        return AacpOpcodes.HEADER + byteArrayOf(AacpOpcodes.SMART_ROUTING, 0x00) + buf.array()
+    }
+
+    /** Matches LibrePods `AACPManager.createMediaInformationNewDevicePacket`. */
+    fun encodeMediaInformationNewDevice(selfMac: String, targetMac: String): ByteArray? {
+        macToReversedBytes(selfMac) ?: return null
+        val target = macToReversedBytes(targetMac) ?: return null
+        val buf = ByteBuffer.allocate(116)
+        buf.put(target)
+        buf.put(byteArrayOf(0x6C, 0x00, 0x01, 0xE5.toByte(), 0x4A))
+        buf.put("playingApp".toByteArray(Charsets.US_ASCII))
+        buf.put(0x42)
+        buf.put("NA".toByteArray(Charsets.US_ASCII))
+        buf.put(0x52)
+        buf.put("hostStreamingState".toByteArray(Charsets.US_ASCII))
+        buf.put(0x42)
+        buf.put("NO".toByteArray(Charsets.US_ASCII))
+        buf.put(0x49)
+        buf.put("btAddress".toByteArray(Charsets.US_ASCII))
+        buf.put(0x51)
+        buf.put(selfMac.toByteArray(Charsets.US_ASCII))
+        buf.put(0x46)
+        buf.put("btName".toByteArray(Charsets.US_ASCII))
+        buf.put(0x47)
+        buf.put("Android".toByteArray(Charsets.US_ASCII))
+        buf.put(0x58)
+        buf.put("otherDevice".toByteArray(Charsets.US_ASCII))
+        buf.put("AudioCategory".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x30, 0x64))
+        return AacpOpcodes.HEADER + byteArrayOf(AacpOpcodes.SMART_ROUTING, 0x00) + buf.array()
+    }
+
+    /** Matches LibrePods `AACPManager.createMediaInformationPacket`. */
+    fun encodeMediaInformation(selfMac: String, targetMac: String, streaming: Boolean): ByteArray? {
+        macToReversedBytes(selfMac) ?: return null
+        val target = macToReversedBytes(targetMac) ?: return null
+        val buf = ByteBuffer.allocate(138)
+        buf.put(target)
+        buf.put(byteArrayOf(0x82.toByte(), 0x00, 0x01, 0xE5.toByte(), 0x4A))
+        buf.put("PlayingApp".toByteArray(Charsets.US_ASCII))
+        buf.put(0x56)
+        buf.put("com.google.ios.youtube".toByteArray(Charsets.US_ASCII))
+        buf.put(0x52)
+        buf.put("HostStreamingState".toByteArray(Charsets.US_ASCII))
+        buf.put(0x42)
+        buf.put((if (streaming) "YES" else "NO").toByteArray(Charsets.US_ASCII))
+        buf.put(0x49)
+        buf.put("btAddress".toByteArray(Charsets.US_ASCII))
+        buf.put(0x51)
+        buf.put(selfMac.toByteArray(Charsets.US_ASCII))
+        buf.put("btName".toByteArray(Charsets.US_ASCII))
+        buf.put(0x47)
+        buf.put("Android".toByteArray(Charsets.US_ASCII))
+        buf.put(0x58)
+        buf.put("otherDevice".toByteArray(Charsets.US_ASCII))
+        buf.put("AudioCategory".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x31, 0x2D, 0x01))
+        return AacpOpcodes.HEADER + byteArrayOf(AacpOpcodes.SMART_ROUTING, 0x00) + buf.array()
+    }
+
+    /** Matches LibrePods `AACPManager.createHijackRequestPacket`. */
+    fun encodeHijackRequest(targetMac: String): ByteArray? {
+        val target = macToReversedBytes(targetMac) ?: return null
+        val buf = ByteBuffer.allocate(106)
+        buf.put(target)
+        buf.put(byteArrayOf(0x62, 0x00, 0x01, 0xE5.toByte(), 0x4A))
+        buf.put("localscore".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x30, 0x64, 0x46))
+        buf.put("reason".toByteArray(Charsets.US_ASCII))
+        buf.put(0x48)
+        buf.put("Hijackv2".toByteArray(Charsets.US_ASCII))
+        buf.put(0x51)
+        buf.put("audioRoutingScore".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x31, 0x2D, 0x01, 0x5F))
+        buf.put("audioRoutingSetOwnershipToFalse".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x01, 0x4B))
+        buf.put("remotescore".toByteArray(Charsets.US_ASCII))
+        buf.put(0xA5.toByte())
+        return AacpOpcodes.HEADER + byteArrayOf(AacpOpcodes.SMART_ROUTING, 0x00) + buf.array()
+    }
+
+    /** Matches LibrePods `AACPManager.createHijackReversedPacket`. */
+    fun encodeHijackReversed(targetMac: String): ByteArray? {
+        val target = macToReversedBytes(targetMac) ?: return null
+        val buf = ByteBuffer.allocate(97)
+        buf.put(target)
+        buf.put(byteArrayOf(0x59, 0x00, 0x01, 0xE3.toByte(), 0x5F))
+        buf.put("audioRoutingSetOwnershipToFalse".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x01, 0x59))
+        buf.put("audioRoutingShowReverseUI".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x01, 0x46))
+        buf.put("reason".toByteArray(Charsets.US_ASCII))
+        buf.put(0x53)
+        buf.put("ReverseBannerTapped".toByteArray(Charsets.US_ASCII))
+        return AacpOpcodes.HEADER + byteArrayOf(AacpOpcodes.SMART_ROUTING, 0x00) + buf.array()
+    }
+
+    /** Matches LibrePods `AACPManager.createSmartRoutingShowUIPacket`. */
+    fun encodeSmartRoutingShowUi(targetMac: String): ByteArray? {
+        val target = macToReversedBytes(targetMac) ?: return null
+        val buf = ByteBuffer.allocate(134)
+        buf.put(target)
+        buf.put(byteArrayOf(0x7E, 0x00, 0x01, 0xE6.toByte(), 0x5B))
+        buf.put("SmartRoutingKeyShowNearbyUI".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x01, 0x4A))
+        buf.put("localscore".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x31, 0x2D, 0x01, 0x46))
+        buf.put("reasonHhijackv2".toByteArray(Charsets.US_ASCII))
+        buf.put(0x51)
+        buf.put("audioRoutingScore".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0xA2.toByte(), 0x5F))
+        buf.put("audioRoutingSetOwnershipToFalse".toByteArray(Charsets.US_ASCII))
+        buf.put(byteArrayOf(0x01, 0x4B))
+        buf.put("remotescore".toByteArray(Charsets.US_ASCII))
+        buf.put(0xA2.toByte())
+        return AacpOpcodes.HEADER + byteArrayOf(AacpOpcodes.SMART_ROUTING, 0x00) + buf.array()
+    }
+
     fun encodeHeadphoneAccommodation(eq: FloatArray, phoneEnabled: Boolean, mediaEnabled: Boolean): ByteArray {
         require(eq.size == 8) { "EQ must have 8 floats" }
         val header = AacpOpcodes.HEADER + byteArrayOf(
@@ -570,23 +730,47 @@ object AacpPacketCodec {
             val comp = BatteryComponent.fromCode(payload[offset])
             val level = payload[offset + 2].toInt() and 0xFF
             val status = BatteryStatus.fromCode(payload[offset + 3])
-            if (comp != null && level <= 100) {
-                result += BatteryReading(comp, level, status)
+            if (comp != null) {
+                when {
+                    status == BatteryStatus.DISCONNECTED ->
+                        result += BatteryReading(comp, level.coerceIn(0, 100), status)
+                    level <= 100 ->
+                        result += BatteryReading(comp, level, status)
+                }
             }
             offset += 5
         }
         return result
     }
 
-    fun decodeEarDetection(payload: ByteArray): EarDetectionState? {
+    /** Returns the first bud (`LEFT` or `RIGHT`) reported in `BATTERY_INFO`, which Apple orders primary-first. */
+    fun decodeBatteryPrimaryComponent(payload: ByteArray): BatteryComponent? {
+        if (payload.size < 2) return null
+        val count = (payload[0].toInt() and 0xFF).coerceIn(0, 4)
+        var offset = 1
+        repeat(count) {
+            if (offset + 4 >= payload.size) return null
+            val comp = BatteryComponent.fromCode(payload[offset])
+            if (comp == BatteryComponent.LEFT || comp == BatteryComponent.RIGHT) return comp
+            offset += 5
+        }
+        return null
+    }
+
+    fun decodeEarDetection(payload: ByteArray): EarDetectionState? =
+        decodeEarDetection(payload, primaryIsRight = false)
+
+    fun decodeEarDetection(payload: ByteArray, primaryIsRight: Boolean): EarDetectionState? {
         if (payload.size < 2) return null
         val primary = payload[0].toInt() and 0xFF
         val secondary = payload[1].toInt() and 0xFF
+        val leftByte = if (primaryIsRight) secondary else primary
+        val rightByte = if (primaryIsRight) primary else secondary
         return EarDetectionState(
-            leftInEar = primary == 0x00,
-            rightInEar = secondary == 0x00,
-            leftInCase = primary == 0x02,
-            rightInCase = secondary == 0x02,
+            leftInEar = leftByte == 0x00,
+            rightInEar = rightByte == 0x00,
+            leftInCase = leftByte == 0x02,
+            rightInCase = rightByte == 0x02,
         )
     }
 

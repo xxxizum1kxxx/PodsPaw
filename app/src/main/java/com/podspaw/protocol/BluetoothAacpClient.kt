@@ -29,10 +29,10 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
 object StemPressActionWire {
-    fun toCode(action: StemPressAction): Int = when (action) {
-        StemPressAction.NOISE_CONTROL -> 1
-        StemPressAction.DIGITAL_ASSISTANT -> 2
-        StemPressAction.OFF -> 3
+    fun toCode(action: StemPressAction): Int? = when (action) {
+        StemPressAction.NOISE_CONTROL -> 0x01
+        StemPressAction.DIGITAL_ASSISTANT -> 0x05
+        StemPressAction.OFF -> null
     }
 
     fun fromCode(code: Int): StemPressAction? = when (code) {
@@ -106,6 +106,7 @@ class BluetoothAacpClient(
     private var initJob: Job? = null
     private var headTrackingFallbackJob: Job? = null
     @Volatile private var hasReceivedProximityKeys: Boolean = false
+    @Volatile private var primaryPodIsRight: Boolean = false
     @Volatile private var headTrackingActive: Boolean = false
     @Volatile private var headTrackingSensorPackets: Int = 0
     @Volatile private var headTrackingDebugLogged: Int = 0
@@ -443,6 +444,20 @@ class BluetoothAacpClient(
                     if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
                     Log.d("PodsPawAACP", "TX requestProximityKeys")
                     send(AacpPacketCodec.requestProximityKeysPacket())
+                    delay(150L)
+                    if (activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
+                        val c = PodsRepository.state.value.controls
+                        val longCust = c.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
+                            c.rightPressAndHold != StemPressAction.NOISE_CONTROL
+                        if (c.cameraControlEnabled || longCust) {
+                            send(
+                                AacpPacketCodec.encodeStemConfig(
+                                    singleCustomized = c.cameraControlEnabled,
+                                    longCustomized = longCust,
+                                ),
+                            )
+                        }
+                    }
 
                     // Attach companion ATT channel AFTER AACP feature flags / notifications / EQ cap
                     // are sent so initial reads do not race ahead of handshake initialization.
@@ -583,13 +598,16 @@ class BluetoothAacpClient(
             if (read <= 0) break
             var frames = framer.feed(chunk, read)
             // Classic L2CAP BluetoothSocket delivers one complete SDU per read().
-            // Flush single-SDU packets whose opcode has no fixed wire length so they
-            // are never trapped waiting for the next frame's header.
-            if (frames.isEmpty() && read in 6 until chunk.size &&
+            // Flush any trailing variable-length packet left in the framer so it is
+            // never trapped waiting for the next frame's header.
+            if (read in 6 until chunk.size &&
                 chunk[0] == 0x04.toByte() && chunk[1] == 0x00.toByte() &&
                 chunk[2] == 0x04.toByte() && chunk[3] == 0x00.toByte()
             ) {
-                frames = framer.flush()
+                val flushed = framer.flush()
+                if (flushed.isNotEmpty()) {
+                    frames = if (frames.isEmpty()) flushed else frames + flushed
+                }
             }
             for (frame in frames) {
                 handleIncomingFrame(frame)
@@ -602,6 +620,9 @@ class BluetoothAacpClient(
         when (val opcode = frame[4]) {
             AacpOpcodes.BATTERY_INFO -> {
                 val payload = frame.copyOfRange(6, frame.size)
+                AacpPacketCodec.decodeBatteryPrimaryComponent(payload)?.let { primary ->
+                    primaryPodIsRight = (primary == BatteryComponent.RIGHT)
+                }
                 val readings = AacpPacketCodec.decodeBattery(payload)
                 Log.d("PodsPawAACP", "RX BATTERY_INFO (${frame.size}B): ${frame.toHexShort()} -> $readings")
                 if (readings.isNotEmpty()) PodsRepository.updateBatteries(readings)
@@ -609,8 +630,10 @@ class BluetoothAacpClient(
 
             AacpOpcodes.EAR_DETECTION -> {
                 val payload = frame.copyOfRange(6, frame.size)
-                Log.d("PodsPawAACP", "RX EAR_DETECTION (${frame.size}B): ${frame.toHexShort()}")
-                AacpPacketCodec.decodeEarDetection(payload)?.let { PodsRepository.updateEarDetection(it) }
+                Log.d("PodsPawAACP", "RX EAR_DETECTION (${frame.size}B, primaryRight=$primaryPodIsRight): ${frame.toHexShort()}")
+                AacpPacketCodec.decodeEarDetection(payload, primaryIsRight = primaryPodIsRight)?.let {
+                    PodsRepository.updateEarDetection(it)
+                }
             }
 
             AacpOpcodes.CONTROL_COMMAND -> {
@@ -649,11 +672,20 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.HEAD_TRACKING -> {
+                if (!headTrackingActive || !AacpPacketCodec.isHeadTrackingSensorFrame(frame) || frame.size !in 70..96) {
+                    if (headTrackingDebugLogged < 5) {
+                        headTrackingDebugLogged++
+                        Log.d(
+                            "PodsPawAACP",
+                            "RX HEAD_TRACKING meta/ignored (active=$headTrackingActive, ${frame.size}B): ${frame.toHexShort(24)}",
+                        )
+                    }
+                    return
+                }
                 if (headTrackingDebugLogged < 5) {
                     headTrackingDebugLogged++
-                    Log.d("PodsPawAACP", "RX HEAD_TRACKING (${frame.size}B): ${frame.toHexShort(24)}")
+                    Log.d("PodsPawAACP", "RX HEAD_TRACKING sensor (${frame.size}B): ${frame.toHexShort(24)}")
                 }
-                if (frame.size < 60) return
                 headEngine.processPacket(frame)?.let { sample ->
                     headTrackingSensorPackets++
                     PodsRepository.onHeadOrientation(sample)
@@ -697,6 +729,19 @@ class BluetoothAacpClient(
                 Log.d("PodsPawAACP", "RX HEADPHONE_ACCOMMODATION (${frame.size}B): ${frame.toHexShort(64)}")
                 val parsed = AacpPacketCodec.decodeHeadphoneAccommodation(frame) ?: return
                 DiagnosticsLog.log("EQ", "Headphone accommodation phone=${parsed.phoneEnabled} media=${parsed.mediaEnabled}")
+                PodsRepository.onHeadphoneAccommodationReceived(parsed)
+            }
+
+            AacpOpcodes.FEATURES_ACK -> {
+                Log.d("PodsPawAACP", "RX FEATURES_ACK 0x2B (${frame.size}B): ${frame.toHexShort(48)}")
+            }
+
+            AacpOpcodes.HOST_CAPABILITIES_RSP -> {
+                Log.d("PodsPawAACP", "RX HOST_CAPABILITIES_RSP 0x4E (${frame.size}B): ${frame.toHexShort(48)}")
+            }
+
+            AacpOpcodes.AUDIO_SOURCE_2 -> {
+                Log.d("PodsPawAACP", "RX AUDIO_SOURCE_2 0x0C (${frame.size}B): ${frame.toHexShort(48)}")
             }
 
             else -> {

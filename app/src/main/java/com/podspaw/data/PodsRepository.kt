@@ -204,6 +204,10 @@ object PodsRepository {
         emitAacp(AacpPacketCodec.encodeChimeVolume(level.coerceIn(0, 100)))
     }
 
+    fun onHeadphoneAccommodationReceived(ha: com.podspaw.protocol.HeadphoneAccommodationState) {
+        _state.update { it.copy(headphoneAccommodation = ha) }
+    }
+
     fun updateControls(transform: (ControlsConfig) -> ControlsConfig) {
         if (!_state.value.isConnected) return
         val before = _state.value.controls
@@ -211,16 +215,21 @@ object PodsRepository {
         _state.update { it.copy(controls = after) }
 
         if (after.leftPressAndHold != before.leftPressAndHold || after.rightPressAndHold != before.rightPressAndHold) {
-            emitAacp(
-                AacpPacketCodec.encodeClickHoldMode(
-                    rightMode = StemPressActionWire.toCode(after.rightPressAndHold),
-                    leftMode = StemPressActionWire.toCode(after.leftPressAndHold),
-                ),
-            )
+            val rightCode = StemPressActionWire.toCode(after.rightPressAndHold)
+            val leftCode = StemPressActionWire.toCode(after.leftPressAndHold)
+            if (rightCode != null && leftCode != null) {
+                emitAacp(
+                    AacpPacketCodec.encodeClickHoldMode(
+                        rightMode = rightCode,
+                        leftMode = leftCode,
+                    ),
+                )
+            }
             emitAacp(
                 AacpPacketCodec.encodeStemConfig(
                     singleCustomized = after.cameraControlEnabled,
-                    longCustomized = true,
+                    longCustomized = after.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
+                        after.rightPressAndHold != StemPressAction.NOISE_CONTROL,
                 ),
             )
         }

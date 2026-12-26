@@ -127,7 +127,7 @@ class CapabilityGatingTest {
         assertTrue(max.showCycleMask)
         assertFalse(max.showCycleAdaptive)
         assertFalse(max.showVolumeSwipe)
-        assertTrue(max.showHeadTrackingAndGestures)
+        assertFalse(max.showHeadTrackingAndGestures)
         assertFalse(max.showPauseOnSleep)
         assertTrue(max.showAncToggles)
         assertTrue(max.showCrownReverse)

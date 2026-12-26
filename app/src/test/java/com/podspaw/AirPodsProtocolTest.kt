@@ -62,4 +62,28 @@ class AirPodsProtocolTest {
         assertNotNull(AirPodsModels.findByModelNumber("A3531"))
         assertNotNull(AirPodsModels.findByModelNumber("A3439"))
     }
+
+    @Test
+    fun batteryDisconnectedWithFFLevelIsPreservedAndPrimaryPodDetected() {
+        val payload = byteArrayOf(
+            0x03,
+            BatteryComponent.RIGHT.code, 0x01, 91, BatteryStatus.NOT_CHARGING.code, 0x01,
+            BatteryComponent.LEFT.code, 0x01, 88, BatteryStatus.NOT_CHARGING.code, 0x01,
+            BatteryComponent.CASE.code, 0x01, 0xFF.toByte(), BatteryStatus.DISCONNECTED.code, 0x01,
+        )
+        val decoded = AacpPacketCodec.decodeBattery(payload)
+        assertEquals(3, decoded.size)
+        assertEquals(BatteryStatus.DISCONNECTED, decoded[2].status)
+        assertEquals(BatteryComponent.RIGHT, AacpPacketCodec.decodeBatteryPrimaryComponent(payload))
+
+        val ear = AacpPacketCodec.decodeEarDetection(byteArrayOf(0x00, 0x02), primaryIsRight = true)!!
+        assertTrue(ear.rightInEar)
+        assertTrue(ear.leftInCase)
+    }
+
+    @Test
+    fun airPodsMaxDoesNotClaimHeadGestures() {
+        val max = AirPodsModels.findByModelNumber("A2096")!!
+        assertTrue(com.podspaw.protocol.Capability.HEAD_GESTURES !in max.capabilities)
+    }
 }

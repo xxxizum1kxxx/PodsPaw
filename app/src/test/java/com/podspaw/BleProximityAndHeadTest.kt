@@ -117,12 +117,35 @@ class BleProximityAndHeadTest {
         val calibratedSample = engine.processPacket(makePacket(0, 2000, 2000, 0, 0), nowMs = 300L)
         assertTrue(calibratedSample!!.calibrated)
 
-        // Strong vertical oscillation triggers NOD_YES
-        val vSeq = listOf(800, -800, 900, -900, 800)
+        // Realistic ~25 Hz smooth vertical nod triggers NOD_YES
+        val vSeq = listOf(0, 300, 700, 1100, 1200, 1000, 400, -200, -800, -1200, -1000, -300, 400, 1000, 1200, 800, 0)
         vSeq.forEachIndexed { idx, v ->
-            engine.processPacket(makePacket(0, 0, 0, 0, v), nowMs = 500L + idx * 120L)
+            engine.processPacket(makePacket(0, 0, 0, 0, v), nowMs = 500L + idx * 50L)
         }
-        assertTrue(gestures.contains(HeadGesture.NOD_YES))
+        assertTrue("Expected NOD_YES on smooth nod wave", gestures.contains(HeadGesture.NOD_YES))
+    }
+
+    @Test
+    fun headGestureEngineRejectsOutliersAndStartupJitter() {
+        val gestures = mutableListOf<HeadGesture>()
+        val engine = HeadGestureEngine { gestures += it }
+
+        fun makePacket(hAccel: Int, vAccel: Int): ByteArray {
+            val pkt = ByteArray(56)
+            pkt[4] = AacpOpcodes.HEAD_TRACKING
+            pkt[51] = (hAccel and 0xFF).toByte(); pkt[52] = (hAccel shr 8).toByte()
+            pkt[53] = (vAccel and 0xFF).toByte(); pkt[54] = (vAccel shr 8).toByte()
+            return pkt
+        }
+
+        repeat(10) { engine.processPacket(makePacket(0, 0), nowMs = it * 20L) }
+
+        // Huge calibration spikes (> 6000) and small oscillating jitter (±250) must never fire
+        val noisy = listOf(9000, -9500, 12000, 250, -250, 240, -240, 260, -260, 250, -250)
+        noisy.forEachIndexed { idx, h ->
+            engine.processPacket(makePacket(h, 0), nowMs = 500L + idx * 50L)
+        }
+        assertTrue("Noise/outliers must not trigger gestures, got $gestures", gestures.isEmpty())
     }
 
     @Test
@@ -144,16 +167,16 @@ class BleProximityAndHeadTest {
 
         repeat(10) { engine.processPacket(makePacket(0, 0, 0, 0, 0), nowMs = it * 20L) }
 
-        val vSeq = listOf(800, -800, 900, -900, 800)
+        val vSeq = listOf(0, 300, 700, 1100, 1200, 1000, 400, -200, -800, -1200, -1000, -300, 400, 1000, 1200, 800, 0)
         vSeq.forEachIndexed { idx, v ->
-            val sample = engine.processPacket(makePacket(0, 2000, 2000, 0, v), nowMs = 500L + idx * 120L)
+            val sample = engine.processPacket(makePacket(0, 2000, 2000, 0, v), nowMs = 500L + idx * 50L)
             assertTrue(sample!!.calibrated)
         }
         assertTrue("Gestures must be suppressed when headGesturesEnabled is false", gestures.isEmpty())
 
         enabled = true
         vSeq.forEachIndexed { idx, v ->
-            engine.processPacket(makePacket(0, 0, 0, 0, v), nowMs = 3000L + idx * 120L)
+            engine.processPacket(makePacket(0, 0, 0, 0, v), nowMs = 3000L + idx * 50L)
         }
         assertTrue("Gestures must resume when headGesturesEnabled is re-enabled", gestures.contains(HeadGesture.NOD_YES))
     }

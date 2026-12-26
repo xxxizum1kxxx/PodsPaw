@@ -217,7 +217,6 @@ object AirPodsModels {
         eqModelKey = "airpods_max",
         capabilities = setOf(
             Capability.LISTENING_MODE,
-            Capability.HEAD_GESTURES,
             Capability.STEM_CONFIG,
         ),
     )

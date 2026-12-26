@@ -91,6 +91,7 @@ data class PodsUiState(
     val loudSoundReduction: Boolean = false,
     val hardwareEq: HardwareCustomEq = HardwareCustomEq(),
     val transparencyConfig: TransparencyConfig = TransparencyConfig(),
+    val headphoneAccommodation: com.podspaw.protocol.HeadphoneAccommodationState? = null,
     val hearingAidConfig: HearingAidConfig = HearingAidConfig(),
     val controls: ControlsConfig = ControlsConfig(),
     val rootlessSupported: Boolean = false,

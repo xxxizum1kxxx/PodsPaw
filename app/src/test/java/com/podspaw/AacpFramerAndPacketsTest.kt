@@ -365,4 +365,22 @@ class AacpFramerAndPacketsTest {
         assertEquals(BatteryComponent.HEADSET, reading.component)
         assertEquals(77, reading.level)
     }
+
+    @Test
+    fun encodesNewControlCommandsAndSmartRoutingPackets() {
+        assertEquals(ControlCommandId.AUTOMATIC_CONNECTION_CONFIG.code, AacpPacketCodec.encodeAutomaticConnectionConfig(true)[6])
+        assertEquals(ControlCommandId.DYNAMIC_END_OF_CHARGE.code, AacpPacketCodec.encodeDynamicEndOfCharge(true)[6])
+        assertEquals(ControlCommandId.HPS_GAIN_SWIPE.code, AacpPacketCodec.encodeHpsGainSwipe(true)[6])
+        assertEquals(ControlCommandId.PPE_TOGGLE_CONFIG.code, AacpPacketCodec.encodePpeToggle(false)[6])
+
+        val selfMac = "11:22:33:44:55:66"
+        val targetMac = "AA:BB:CC:DD:EE:FF"
+        assertEquals(96, AacpPacketCodec.encodeAddTiPiDevice(selfMac, targetMac)!!.size)
+        assertEquals(122, AacpPacketCodec.encodeMediaInformationNewDevice(selfMac, targetMac)!!.size)
+        assertEquals(144, AacpPacketCodec.encodeMediaInformation(selfMac, targetMac, true)!!.size)
+        assertEquals(112, AacpPacketCodec.encodeHijackRequest(targetMac)!!.size)
+        assertEquals(103, AacpPacketCodec.encodeHijackReversed(targetMac)!!.size)
+        assertEquals(140, AacpPacketCodec.encodeSmartRoutingShowUi(targetMac)!!.size)
+        assertNull(AacpPacketCodec.encodeAddTiPiDevice("bad", targetMac))
+    }
 }
