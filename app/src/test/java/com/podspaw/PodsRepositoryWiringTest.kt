@@ -50,6 +50,8 @@ class PodsRepositoryWiringTest {
 
     @After
     fun tearDown() {
+        PodsRepository.headphoneAccommodationDebounceMs = PodsRepository.HEADPHONE_ACCOMMODATION_DEBOUNCE_MS
+        PodsRepository.headphoneAccommodationClockMs = { System.currentTimeMillis() }
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSendAttWrite = null
         PodsRepository.onCameraShutterTrigger = null
@@ -295,5 +297,38 @@ class PodsRepositoryWiringTest {
         assertEquals(0.4f, PodsRepository.state.value.hearingAidConfig.amplification, 0.01f)
         assertTrue(sentAacp.isEmpty())
         assertTrue(sentAtt.isEmpty())
+    }
+
+    @Test
+    fun rapidHearingAidEditsDebounceHeadphoneAccommodationAacpPackets() {
+        var nowMs = 1_000L
+        PodsRepository.headphoneAccommodationClockMs = { nowMs }
+        PodsRepository.headphoneAccommodationDebounceMs = 100L
+        PodsRepository.updateHearingAid(HearingAidConfig(enabled = true), fromRemote = true)
+        sentAacp.clear()
+        sentAtt.clear()
+
+        // Simulate 6 rapid drag steps separated by 15ms each (< 100ms debounce window)
+        for (step in 1..6) {
+            val db = step * 5f
+            PodsRepository.updateHearingAid(
+                HearingAidConfig(
+                    enabled = true,
+                    leftAudiogram = listOf(db, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+                    rightAudiogram = listOf(db, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+                ),
+            )
+            nowMs += 15L
+        }
+
+        val immediateAccom = sentAacp.filter { it.size >= 5 && it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION }
+        assertEquals("Rapid drags must not flood HEADPHONE_ACCOMMODATION packets", 1, immediateAccom.size)
+        assertEquals(6, sentAtt.count { it.first == AttHandle.HEARING_AID })
+
+        // Deterministically flush the pending coalesced trailing packet
+        nowMs += 100L
+        PodsRepository.flushPendingHeadphoneAccommodation()
+        val afterFlushAccom = sentAacp.filter { it.size >= 5 && it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION }
+        assertEquals("Coalesced trailing HEADPHONE_ACCOMMODATION packet should flush once", 2, afterFlushAccom.size)
     }
 }

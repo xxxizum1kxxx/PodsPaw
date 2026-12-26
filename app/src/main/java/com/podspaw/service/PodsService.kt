@@ -1,6 +1,5 @@
 package com.podspaw.service
 
-import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Service
 import android.bluetooth.BluetoothDevice
@@ -15,7 +14,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
-import com.podspaw.R
 import com.podspaw.audio.engine.ActiveMediaSessionTracker
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
@@ -175,39 +173,23 @@ class PodsService : Service() {
         return START_STICKY
     }
 
-    @SuppressLint("InlinedApi")
     private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqTag = PodsRepository.activeEqTag()
-        val localizedMode = when (state.listeningMode) {
-            ListeningMode.OFF -> getString(R.string.mode_off)
-            ListeningMode.TRANSPARENCY -> getString(R.string.mode_transparency)
-            ListeningMode.ADAPTIVE -> getString(R.string.mode_adaptive)
-            ListeningMode.ANC -> getString(R.string.mode_anc)
-        }
-        val title = "${state.deviceName}  $localizedMode"
-        val body = buildList {
-            if (state.batterySummary.isNotBlank()) add(state.batterySummary)
-            if (!eqTag.isNullOrBlank()) add(eqTag)
-        }.joinToString("   ").ifBlank { getString(R.string.status_connected) }
 
         if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
-            val notification = notificationManager.buildLiveNotification(
-                title = title,
-                body = body,
-                showActions = AppSettings.liveNotificationActions.value,
-            )
             if (!isForeground) {
+                val notification = notificationManager.buildLiveNotification(
+                    state = state,
+                    activeEqTag = eqTag,
+                    showActions = AppSettings.liveNotificationActions.value,
+                )
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        startForeground(
-                            PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
-                        )
-                    } else {
-                        startForeground(PodsNotificationManager.NOTIF_ID_LIVE_STATUS, notification)
-                    }
+                    startForeground(
+                        PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                    )
                     isForeground = true
                 } catch (e: ForegroundServiceStartNotAllowedException) {
                     DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")

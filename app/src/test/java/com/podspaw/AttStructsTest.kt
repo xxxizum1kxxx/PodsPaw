@@ -161,4 +161,161 @@ class AttStructsTest {
         assertEquals(0x00.toByte(), wr[2])
         assertEquals(6, wr.size)
     }
+
+    @Test
+    fun transparency100BytePayloadWithoutOwnVoiceDecodesAsymmetricChannels() {
+        val raw = ByteArray(100)
+        val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
+        buf.putFloat(0, 1f) // enabled
+        buf.putFloat(4, 12.5f) // leftEq[0] unclamped
+        buf.putFloat(36, -0.6f) // leftAmp
+        buf.putFloat(40, -0.4f) // leftTone
+        buf.putFloat(44, 0f) // leftConv = false
+        buf.putFloat(48, 0.2f) // leftNr
+        buf.putFloat(52, -7.5f) // rightEq[0] unclamped
+        buf.putFloat(84, 0.2f) // rightAmp
+        buf.putFloat(88, 0.8f) // rightTone
+        buf.putFloat(92, 1f) // rightConv = true
+        buf.putFloat(96, 0.6f) // rightNr
+
+        val decoded = AttStructs.decodeTransparency(raw)
+        assertNotNull(decoded)
+        assertTrue(decoded!!.enabled)
+        assertEquals(-0.2f, decoded.amplification, 1e-5f)
+        assertEquals(0.8f, decoded.balance, 1e-5f)
+        assertEquals(0.2f, decoded.tone, 1e-5f)
+        assertEquals(0.4f, decoded.ambientNoiseReduction, 1e-5f)
+        assertTrue(decoded.conversationBoost)
+        assertEquals(0.5f, decoded.ownVoiceAmplification, 1e-5f)
+        assertEquals(12.5f, decoded.leftEq[0], 1e-5f)
+        assertEquals(-7.5f, decoded.rightEq[0], 1e-5f)
+    }
+
+    @Test
+    fun encodeAndDecodeClampOutOfRangeScalarsAndPadShortBands() {
+        val transpCfg = TransparencyConfig(
+            enabled = true,
+            amplification = 2.5f,
+            balance = -3.0f,
+            tone = 4.0f,
+            ambientNoiseReduction = -0.7f,
+            conversationBoost = true,
+            ownVoiceAmplification = 2.2f,
+            leftEq = listOf(18f, -4f),
+            rightEq = listOf(9f),
+        )
+        val transpRaw = AttStructs.encodeTransparency(transpCfg, includeOwnVoice = true)
+        val tBuf = ByteBuffer.wrap(transpRaw).order(ByteOrder.LITTLE_ENDIAN)
+        // amp clamped to 1f, bal clamped to -1f -> leftAmp = clamp(1 - (-0.5)) = 1f, rightAmp = 0.5f
+        assertEquals(18f, tBuf.getFloat(4), 1e-5f)
+        assertEquals(-4f, tBuf.getFloat(8), 1e-5f)
+        assertEquals(0f, tBuf.getFloat(12), 1e-5f) // padded
+        assertEquals(1f, tBuf.getFloat(36), 1e-5f) // leftAmp
+        assertEquals(1f, tBuf.getFloat(40), 1e-5f) // tone
+        assertEquals(0f, tBuf.getFloat(48), 1e-5f) // nr
+        assertEquals(9f, tBuf.getFloat(52), 1e-5f)
+        assertEquals(0f, tBuf.getFloat(56), 1e-5f) // padded
+        assertEquals(0.5f, tBuf.getFloat(84), 1e-5f) // rightAmp
+        assertEquals(1f, tBuf.getFloat(100), 1e-5f) // ownVoice
+
+        val haCfg = HearingAidConfig(
+            enabled = true,
+            amplification = -2.5f,
+            balance = 3.0f,
+            tone = -5.0f,
+            ambientNoiseReduction = 3.5f,
+            conversationBoost = false,
+            ownVoiceAmplification = -1.2f,
+            leftAudiogram = listOf(45f),
+            rightAudiogram = emptyList(),
+        )
+        val haRaw = AttStructs.encodeHearingAid(haCfg)
+        val hBuf = ByteBuffer.wrap(haRaw).order(ByteOrder.LITTLE_ENDIAN)
+        // amp clamped to -1f, bal clamped to 1f -> leftAmp = clamp(-1 - 0.5) = -1f, rightAmp = -0.5f
+        assertEquals(45f, hBuf.getFloat(4), 1e-5f)
+        assertEquals(0f, hBuf.getFloat(8), 1e-5f)
+        assertEquals(-1f, hBuf.getFloat(36), 1e-5f)
+        assertEquals(-1f, hBuf.getFloat(40), 1e-5f)
+        assertEquals(1f, hBuf.getFloat(48), 1e-5f)
+        assertEquals(0f, hBuf.getFloat(52), 1e-5f)
+        assertEquals(-0.5f, hBuf.getFloat(84), 1e-5f)
+        assertEquals(0f, hBuf.getFloat(100), 1e-5f)
+
+        // Decode out-of-range wire floats to verify clamping on decode
+        val extremeRaw = ByteArray(104).also {
+            it[0] = 0x02; it[1] = 0x02; it[2] = 0x64; it[3] = 0x00
+        }
+        val eBuf = ByteBuffer.wrap(extremeRaw).order(ByteOrder.LITTLE_ENDIAN)
+        eBuf.putFloat(36, -5f) // leftAmp
+        eBuf.putFloat(40, 3f) // leftTone
+        eBuf.putFloat(48, 2f) // leftNr
+        eBuf.putFloat(84, 5f) // rightAmp
+        eBuf.putFloat(88, 3f) // rightTone
+        eBuf.putFloat(96, 2f) // rightNr
+        eBuf.putFloat(100, -2f) // ownVoice
+
+        val decodedHa = AttStructs.decodeHearingAid(extremeRaw)
+        assertNotNull(decodedHa)
+        assertEquals(0f, decodedHa!!.amplification, 1e-5f)
+        assertEquals(1f, decodedHa.balance, 1e-5f)
+        assertEquals(1f, decodedHa.tone, 1e-5f)
+        assertEquals(1f, decodedHa.ambientNoiseReduction, 1e-5f)
+        assertEquals(0f, decodedHa.ownVoiceAmplification, 1e-5f)
+    }
+
+    @Test
+    fun hearingAidAsymmetricBalanceMathMatchesTransparency() {
+        val transpRaw = AttStructs.encodeTransparency(
+            TransparencyConfig(enabled = true, amplification = 0.25f, balance = -0.6f, tone = 0.1f),
+        )
+        val haRaw = AttStructs.encodeHearingAid(
+            HearingAidConfig(enabled = true, amplification = 0.25f, balance = -0.6f, tone = 0.1f),
+        )
+        // Body bytes 4..103 must be bit-identical between Transparency and Hearing Aid
+        assertTrue(transpRaw.copyOfRange(4, 104).contentEquals(haRaw.copyOfRange(4, 104)))
+
+        val hBuf = ByteBuffer.wrap(haRaw).order(ByteOrder.LITTLE_ENDIAN)
+        // leftAmp = 0.25 - (-0.3) = 0.55, rightAmp = 0.25 + (-0.3) = -0.05
+        assertEquals(0.55f, hBuf.getFloat(36), 1e-5f)
+        assertEquals(-0.05f, hBuf.getFloat(84), 1e-5f)
+    }
+
+    @Test
+    fun hearingAidBaseTemplatePreservesHeaderAndTrailingBytesWithoutMutatingInput() {
+        val template = ByteArray(112) { 0x33 }.also {
+            it[0] = 0x09
+            it[1] = 0x0A
+            it[2] = 0x60
+            it[3] = 0x0B
+            for (i in 104 until 112) it[i] = (0xA0 + (i - 104)).toByte()
+        }
+        val originalCopy = template.copyOf()
+
+        val encoded = AttStructs.encodeHearingAid(
+            HearingAidConfig(enabled = true, amplification = 0.1f, ownVoiceAmplification = 0.7f),
+            baseTemplate = template,
+        )
+
+        assertEquals(112, encoded.size)
+        assertEquals(0x09.toByte(), encoded[0])
+        assertEquals(0x0A.toByte(), encoded[1])
+        assertEquals(0x64.toByte(), encoded[2])
+        assertEquals(0x0B.toByte(), encoded[3])
+        for (i in 104 until 112) {
+            assertEquals((0xA0 + (i - 104)).toByte(), encoded[i])
+        }
+        // Input template must not be mutated
+        assertTrue(originalCopy.contentEquals(template))
+
+        // Short template (< 104 bytes) falls back to default 104-byte 0x02 0x02 0x64 0x00 header
+        val shortFallback = AttStructs.encodeHearingAid(
+            HearingAidConfig(enabled = true),
+            baseTemplate = byteArrayOf(0x09, 0x0A, 0x60, 0x0B),
+        )
+        assertEquals(104, shortFallback.size)
+        assertEquals(0x02.toByte(), shortFallback[0])
+        assertEquals(0x02.toByte(), shortFallback[1])
+        assertEquals(0x64.toByte(), shortFallback[2])
+        assertEquals(0x00.toByte(), shortFallback[3])
+    }
 }

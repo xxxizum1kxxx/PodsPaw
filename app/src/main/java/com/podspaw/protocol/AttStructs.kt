@@ -16,95 +16,127 @@ enum class AttHandle(val code: Int) {
  * Matches LibrePods's `Transparency.kt` & `HearingAid.kt` little-endian float structs.
  */
 object AttStructs {
-    fun decodeTransparency(data: ByteArray): TransparencyConfig? {
-        if (data.size < 100) return null
-        val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
-        val enabled = buf.float > 0.5f
-        val leftEq = List(8) { buf.float }
+    private data class AcousticBody(
+        val amplification: Float,
+        val balance: Float,
+        val tone: Float,
+        val ambientNoiseReduction: Float,
+        val conversationBoost: Boolean,
+        val ownVoiceAmplification: Float,
+        val leftBands: List<Float>,
+        val rightBands: List<Float>,
+    )
+
+    private fun decodeAcousticBody(buf: ByteBuffer): AcousticBody {
+        buf.position(4)
+        val leftBands = List(8) { buf.float }
         val leftAmp = buf.float
         val leftTone = buf.float
         val leftConv = buf.float > 0.5f
         val leftNr = buf.float
 
-        val rightEq = List(8) { buf.float }
+        val rightBands = List(8) { buf.float }
         val rightAmp = buf.float
         val rightTone = buf.float
         val rightConv = buf.float > 0.5f
         val rightNr = buf.float
 
         val ownVoice = if (buf.remaining() >= 4) buf.float else 0.5f
-        val amp = ((leftAmp + rightAmp) / 2f).coerceIn(-1f, 1f)
-        val balance = (rightAmp - leftAmp).coerceIn(-1f, 1f)
-
-        return TransparencyConfig(
-            enabled = enabled,
-            amplification = amp,
-            balance = balance,
-            tone = ((leftTone + rightTone) / 2f).coerceIn(-1f, 1f),
-            ambientNoiseReduction = ((leftNr + rightNr) / 2f).coerceIn(0f, 1f),
-            conversationBoost = leftConv || rightConv,
-            ownVoiceAmplification = ownVoice.coerceIn(0f, 1f),
-            leftEq = leftEq,
-            rightEq = rightEq,
-        )
-    }
-
-    fun encodeTransparency(config: TransparencyConfig, includeOwnVoice: Boolean = true): ByteArray {
-        val size = if (includeOwnVoice) 104 else 100
-        val buf = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
-        val amp = config.amplification.coerceIn(-1f, 1f)
-        val bal = config.balance.coerceIn(-1f, 1f)
-        val leftAmp = (amp - bal * 0.5f).coerceIn(-1f, 1f)
-        val rightAmp = (amp + bal * 0.5f).coerceIn(-1f, 1f)
-        val tone = config.tone.coerceIn(-1f, 1f)
-        val nr = config.ambientNoiseReduction.coerceIn(0f, 1f)
-
-        buf.putFloat(if (config.enabled) 1f else 0f)
-        for (i in 0..7) buf.putFloat(config.leftEq.getOrElse(i) { 0f })
-        buf.putFloat(leftAmp)
-        buf.putFloat(tone)
-        buf.putFloat(if (config.conversationBoost) 1f else 0f)
-        buf.putFloat(nr)
-
-        for (i in 0..7) buf.putFloat(config.rightEq.getOrElse(i) { 0f })
-        buf.putFloat(rightAmp)
-        buf.putFloat(tone)
-        buf.putFloat(if (config.conversationBoost) 1f else 0f)
-        buf.putFloat(nr)
-
-        if (includeOwnVoice) {
-            buf.putFloat(config.ownVoiceAmplification.coerceIn(0f, 1f))
-        }
-        return buf.array()
-    }
-
-    fun decodeHearingAid(data: ByteArray, currentEnabled: Boolean = true): HearingAidConfig? {
-        if (data.size < 104) return null
-        val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
-        buf.position(4) // Skip 0x02 0x02 0x60/0x64 0x00 header
-        val leftEq = List(8) { buf.float }
-        val leftAmp = buf.float
-        val leftTone = buf.float
-        val leftConv = buf.float > 0.5f
-        val leftNr = buf.float
-
-        val rightEq = List(8) { buf.float }
-        val rightAmp = buf.float
-        val rightTone = buf.float
-        val rightConv = buf.float > 0.5f
-        val rightNr = buf.float
-
-        val ownVoice = buf.float
-        return HearingAidConfig(
-            enabled = currentEnabled,
+        return AcousticBody(
             amplification = ((leftAmp + rightAmp) / 2f).coerceIn(-1f, 1f),
             balance = (rightAmp - leftAmp).coerceIn(-1f, 1f),
             tone = ((leftTone + rightTone) / 2f).coerceIn(-1f, 1f),
             ambientNoiseReduction = ((leftNr + rightNr) / 2f).coerceIn(0f, 1f),
             conversationBoost = leftConv || rightConv,
             ownVoiceAmplification = ownVoice.coerceIn(0f, 1f),
-            leftAudiogram = leftEq,
-            rightAudiogram = rightEq,
+            leftBands = leftBands,
+            rightBands = rightBands,
+        )
+    }
+
+    private fun encodeAcousticBody(buf: ByteBuffer, body: AcousticBody, includeOwnVoice: Boolean) {
+        val amp = body.amplification.coerceIn(-1f, 1f)
+        val balOffset = body.balance.coerceIn(-1f, 1f) * 0.5f
+        val leftAmp = (amp - balOffset).coerceIn(-1f, 1f)
+        val rightAmp = (amp + balOffset).coerceIn(-1f, 1f)
+        val tone = body.tone.coerceIn(-1f, 1f)
+        val convBoost = if (body.conversationBoost) 1f else 0f
+        val nr = body.ambientNoiseReduction.coerceIn(0f, 1f)
+
+        buf.position(4)
+        for (i in 0..7) buf.putFloat(body.leftBands.getOrElse(i) { 0f })
+        buf.putFloat(leftAmp)
+        buf.putFloat(tone)
+        buf.putFloat(convBoost)
+        buf.putFloat(nr)
+
+        for (i in 0..7) buf.putFloat(body.rightBands.getOrElse(i) { 0f })
+        buf.putFloat(rightAmp)
+        buf.putFloat(tone)
+        buf.putFloat(convBoost)
+        buf.putFloat(nr)
+
+        if (includeOwnVoice) {
+            buf.putFloat(body.ownVoiceAmplification.coerceIn(0f, 1f))
+        }
+    }
+
+    fun decodeTransparency(data: ByteArray): TransparencyConfig? {
+        if (data.size < 100) return null
+        val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+        val enabled = buf.getFloat(0) > 0.5f
+        val body = decodeAcousticBody(buf)
+
+        return TransparencyConfig(
+            enabled = enabled,
+            amplification = body.amplification,
+            balance = body.balance,
+            tone = body.tone,
+            ambientNoiseReduction = body.ambientNoiseReduction,
+            conversationBoost = body.conversationBoost,
+            ownVoiceAmplification = body.ownVoiceAmplification,
+            leftEq = body.leftBands,
+            rightEq = body.rightBands,
+        )
+    }
+
+    fun encodeTransparency(config: TransparencyConfig, includeOwnVoice: Boolean = true): ByteArray {
+        val size = if (includeOwnVoice) 104 else 100
+        val buf = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
+        buf.putFloat(0, if (config.enabled) 1f else 0f)
+        encodeAcousticBody(
+            buf = buf,
+            body = AcousticBody(
+                amplification = config.amplification,
+                balance = config.balance,
+                tone = config.tone,
+                ambientNoiseReduction = config.ambientNoiseReduction,
+                conversationBoost = config.conversationBoost,
+                ownVoiceAmplification = config.ownVoiceAmplification,
+                leftBands = config.leftEq,
+                rightBands = config.rightEq,
+            ),
+            includeOwnVoice = includeOwnVoice,
+        )
+        return buf.array()
+    }
+
+    fun decodeHearingAid(data: ByteArray, currentEnabled: Boolean = true): HearingAidConfig? {
+        if (data.size < 104) return null
+        val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+        // Skip 0x02 0x02 0x60/0x64 0x00 header (decodeAcousticBody starts at offset 4)
+        val body = decodeAcousticBody(buf)
+
+        return HearingAidConfig(
+            enabled = currentEnabled,
+            amplification = body.amplification,
+            balance = body.balance,
+            tone = body.tone,
+            ambientNoiseReduction = body.ambientNoiseReduction,
+            conversationBoost = body.conversationBoost,
+            ownVoiceAmplification = body.ownVoiceAmplification,
+            leftAudiogram = body.leftBands,
+            rightAudiogram = body.rightBands,
         )
     }
 
@@ -121,26 +153,20 @@ object AttStructs {
         }
         val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
         buf.put(2, 0x64)
-        val amp = config.amplification.coerceIn(-1f, 1f)
-        val bal = config.balance.coerceIn(-1f, 1f)
-        val leftAmp = (amp - bal * 0.5f).coerceIn(-1f, 1f)
-        val rightAmp = (amp + bal * 0.5f).coerceIn(-1f, 1f)
-        val tone = config.tone.coerceIn(-1f, 1f)
-        val nr = config.ambientNoiseReduction.coerceIn(0f, 1f)
-
-        for (i in 0..7) buf.putFloat(4 + i * 4, config.leftAudiogram.getOrElse(i) { 0f })
-        buf.putFloat(36, leftAmp)
-        buf.putFloat(40, tone)
-        buf.putFloat(44, if (config.conversationBoost) 1f else 0f)
-        buf.putFloat(48, nr)
-
-        for (i in 0..7) buf.putFloat(52 + i * 4, config.rightAudiogram.getOrElse(i) { 0f })
-        buf.putFloat(84, rightAmp)
-        buf.putFloat(88, tone)
-        buf.putFloat(92, if (config.conversationBoost) 1f else 0f)
-        buf.putFloat(96, nr)
-
-        buf.putFloat(100, config.ownVoiceAmplification.coerceIn(0f, 1f))
+        encodeAcousticBody(
+            buf = buf,
+            body = AcousticBody(
+                amplification = config.amplification,
+                balance = config.balance,
+                tone = config.tone,
+                ambientNoiseReduction = config.ambientNoiseReduction,
+                conversationBoost = config.conversationBoost,
+                ownVoiceAmplification = config.ownVoiceAmplification,
+                leftBands = config.leftAudiogram,
+                rightBands = config.rightAudiogram,
+            ),
+            includeOwnVoice = true,
+        )
         return raw
     }
 

@@ -35,8 +35,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +59,7 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.feature.eq.FrCurveCanvas
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.ListeningMode
@@ -416,6 +423,19 @@ private fun ListeningModeSection(state: PodsUiState) {
             enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
             exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
+            val scope = rememberCoroutineScope()
+            var localAdaptiveStrength by remember { mutableIntStateOf(state.adaptiveStrength) }
+            var isDraggingAdaptive by remember { mutableStateOf(false) }
+            LaunchedEffect(state.adaptiveStrength) {
+                if (!isDraggingAdaptive) {
+                    localAdaptiveStrength = state.adaptiveStrength
+                }
+            }
+            val adaptiveCoalescer = remember(scope) {
+                SliderWriteCoalescer<Int>(scope = scope) { strength ->
+                    PodsRepository.setAdaptiveStrength(strength)
+                }
+            }
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 shape = ContinuousRoundedCornerShape(22.dp),
@@ -425,15 +445,24 @@ private fun ListeningModeSection(state: PodsUiState) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.adaptive_strength), style = MaterialTheme.typography.labelLarge)
                         Text(
-                            text = "${state.adaptiveStrength}%",
+                            text = "$localAdaptiveStrength%",
                             style = MaterialTheme.typography.labelLarge.withTabularFigures(),
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.primary,
                         )
                     }
                     Slider(
-                        value = state.adaptiveStrength.toFloat(),
-                        onValueChange = { PodsRepository.setAdaptiveStrength(it.toInt()) },
+                        value = localAdaptiveStrength.toFloat(),
+                        onValueChange = { raw ->
+                            val next = raw.toInt()
+                            isDraggingAdaptive = true
+                            localAdaptiveStrength = next
+                            adaptiveCoalescer.onValueChanged(next)
+                        },
+                        onValueChangeFinished = {
+                            isDraggingAdaptive = false
+                            adaptiveCoalescer.onValueChangeFinished(localAdaptiveStrength)
+                        },
                         valueRange = 0f..100f,
                     )
                 }
@@ -606,7 +635,11 @@ private fun QuickAutoEqCard(
                                 color = scheme.onSurfaceVariant,
                             )
                             Text(
-                                text = if (eqState.inCallBypass) eqState.backendStatus else "${eqState.intensityPercent}%",
+                                text = if (eqState.inCallBypass) {
+                                    stringResource(R.string.eq_status_yielded_call)
+                                } else {
+                                    "${eqState.intensityPercent}%"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (eqState.inCallBypass) scheme.onSurfaceVariant else scheme.primary,
                                 fontWeight = FontWeight.Medium,

@@ -142,7 +142,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     )
                                     if (eqState.inCallBypass) {
                                         Text(
-                                            text = eqState.backendStatus,
+                                            text = stringResource(R.string.eq_status_yielded_call),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = scheme.onSurfaceVariant,
                                         )
