@@ -87,6 +87,7 @@
     <string name="eq_toggle_bypass">A/B 对比</string>
     <string name="eq_target_curve">目标曲线</string>
     <string name="eq_intensity">补偿强度</string>
+    <string name="eq_intensity_engine">强度与引擎</string>
     <string name="eq_preamp">前级增益</string>
     <string name="eq_auto_match">自动匹配型号</string>
     <string name="eq_engine_mode">引擎模式</string>

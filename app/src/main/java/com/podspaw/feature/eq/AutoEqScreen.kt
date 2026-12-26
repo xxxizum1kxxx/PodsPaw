@@ -2,6 +2,11 @@ package com.podspaw.feature.eq
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -106,6 +111,7 @@ import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberAutoEqSlice
 import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.localizedDisplayName
 import com.podspaw.ui.theme.localizedLabel
 import com.podspaw.ui.theme.rememberRichHaptics
@@ -1423,7 +1429,9 @@ private fun IntensityAndEngineCard(
     }
     val totalRows = if (isProMode) 3 else 1
     Column {
-        CalmSectionLabel(stringResource(R.string.eq_intensity))
+        CalmSectionLabel(
+            stringResource(if (isProMode) R.string.eq_intensity_engine else R.string.eq_intensity),
+        )
         Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
             GroupedSliderRow(
                 title = stringResource(R.string.eq_intensity),
@@ -1753,82 +1761,91 @@ private fun HardwareEqCard() {
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
-            GroupedSwitchRow(
-                title = stringResource(R.string.eq_hardware_enable),
-                checked = localHw.enabled,
-                enabled = connected,
-                onCheckedChange = { enabled ->
-                    val updated = localHw.copy(enabled = enabled)
-                    localHw = updated
-                    hwCoalescer.commitNow(updated)
-                },
-                shape = groupedRowShape(0, 5),
-            )
-            GroupedSliderRow(
-                title = stringResource(R.string.eq_hardware_low),
-                valueLabel = "${localHw.low}",
-                value = localHw.low.toFloat(),
-                valueRange = 0f..100f,
-                enabled = connected,
-                onValueChange = { v ->
-                    isDraggingHw = true
-                    val updated = localHw.copy(low = v.roundToInt())
-                    localHw = updated
-                    hwCoalescer.onValueChanged(updated)
-                },
-                onValueChangeFinished = {
-                    isDraggingHw = false
-                    hwCoalescer.onValueChangeFinished(localHw)
-                },
-                shape = groupedRowShape(1, 5),
-            )
-            GroupedSliderRow(
-                title = stringResource(R.string.eq_hardware_mid),
-                valueLabel = "${localHw.mid}",
-                value = localHw.mid.toFloat(),
-                valueRange = 0f..100f,
-                enabled = connected,
-                onValueChange = { v ->
-                    isDraggingHw = true
-                    val updated = localHw.copy(mid = v.roundToInt())
-                    localHw = updated
-                    hwCoalescer.onValueChanged(updated)
-                },
-                onValueChangeFinished = {
-                    isDraggingHw = false
-                    hwCoalescer.onValueChangeFinished(localHw)
-                },
-                shape = groupedRowShape(2, 5),
-            )
-            GroupedSliderRow(
-                title = stringResource(R.string.eq_hardware_high),
-                valueLabel = "${localHw.high}",
-                value = localHw.high.toFloat(),
-                valueRange = 0f..100f,
-                enabled = connected,
-                onValueChange = { v ->
-                    isDraggingHw = true
-                    val updated = localHw.copy(high = v.roundToInt())
-                    localHw = updated
-                    hwCoalescer.onValueChanged(updated)
-                },
-                onValueChangeFinished = {
-                    isDraggingHw = false
-                    hwCoalescer.onValueChangeFinished(localHw)
-                },
-                shape = groupedRowShape(3, 5),
-            )
-            GroupedActionRow(
-                title = stringResource(R.string.eq_reset),
-                enabled = connected,
-                onClick = {
-                    val flat = HardwareCustomEq(enabled = localHw.enabled, low = 50, mid = 50, high = 50)
-                    localHw = flat
-                    hwCoalescer.commitNow(flat)
-                },
-                shape = groupedRowShape(4, 5),
-            )
+        GroupedSwitchRow(
+            title = stringResource(R.string.eq_hardware_enable),
+            checked = localHw.enabled,
+            enabled = connected,
+            onCheckedChange = { enabled ->
+                val updated = localHw.copy(enabled = enabled)
+                localHw = updated
+                hwCoalescer.commitNow(updated)
+            },
+            shape = groupedRowShape(0, if (localHw.enabled) 5 else 1),
+        )
+        AnimatedVisibility(
+            visible = localHw.enabled,
+            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+        ) {
+            Column(
+                modifier = Modifier.padding(top = GroupedRowGap),
+                verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
+            ) {
+                GroupedSliderRow(
+                    title = stringResource(R.string.eq_hardware_low),
+                    valueLabel = "${localHw.low}",
+                    value = localHw.low.toFloat(),
+                    valueRange = 0f..100f,
+                    enabled = connected,
+                    onValueChange = { v ->
+                        isDraggingHw = true
+                        val updated = localHw.copy(low = v.roundToInt())
+                        localHw = updated
+                        hwCoalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDraggingHw = false
+                        hwCoalescer.onValueChangeFinished(localHw)
+                    },
+                    shape = groupedRowShape(1, 5),
+                )
+                GroupedSliderRow(
+                    title = stringResource(R.string.eq_hardware_mid),
+                    valueLabel = "${localHw.mid}",
+                    value = localHw.mid.toFloat(),
+                    valueRange = 0f..100f,
+                    enabled = connected,
+                    onValueChange = { v ->
+                        isDraggingHw = true
+                        val updated = localHw.copy(mid = v.roundToInt())
+                        localHw = updated
+                        hwCoalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDraggingHw = false
+                        hwCoalescer.onValueChangeFinished(localHw)
+                    },
+                    shape = groupedRowShape(2, 5),
+                )
+                GroupedSliderRow(
+                    title = stringResource(R.string.eq_hardware_high),
+                    valueLabel = "${localHw.high}",
+                    value = localHw.high.toFloat(),
+                    valueRange = 0f..100f,
+                    enabled = connected,
+                    onValueChange = { v ->
+                        isDraggingHw = true
+                        val updated = localHw.copy(high = v.roundToInt())
+                        localHw = updated
+                        hwCoalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDraggingHw = false
+                        hwCoalescer.onValueChangeFinished(localHw)
+                    },
+                    shape = groupedRowShape(3, 5),
+                )
+                GroupedActionRow(
+                    title = stringResource(R.string.eq_reset),
+                    enabled = connected,
+                    onClick = {
+                        val flat = HardwareCustomEq(enabled = localHw.enabled, low = 50, mid = 50, high = 50)
+                        localHw = flat
+                        hwCoalescer.commitNow(flat)
+                    },
+                    shape = groupedRowShape(4, 5),
+                )
+            }
         }
     }
 }

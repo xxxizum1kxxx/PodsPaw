@@ -87,6 +87,7 @@
     <string name="eq_toggle_bypass">A/B bypass</string>
     <string name="eq_target_curve">Target curve</string>
     <string name="eq_intensity">Intensity</string>
+    <string name="eq_intensity_engine">Intensity &amp; engine</string>
     <string name="eq_preamp">Preamp</string>
     <string name="eq_auto_match">Auto-match model</string>
     <string name="eq_engine_mode">Engine mode</string>
