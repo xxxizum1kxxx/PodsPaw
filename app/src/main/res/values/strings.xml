@@ -163,6 +163,9 @@
     <string name="eq_undone">Undone</string>
 
     <!-- Controls & Hearing -->
+    <string name="controls_head_section">Head</string>
+    <string name="controls_rhythm_section">Rhythm</string>
+    <string name="controls_wear_section">Wear</string>
     <string name="controls_press_hold">Press and hold</string>
     <string name="controls_press_speed">Press speed</string>
     <string name="controls_hold_duration">Hold duration</string>
@@ -266,6 +269,18 @@
     <string name="settings_logs_cleared">Cleared</string>
     <string name="settings_auto_connect">Auto-connect</string>
     <string name="settings_ear_play_pause">Ear detection playback</string>
+    <string name="settings_hardware_info">Hardware info</string>
+    <string name="settings_hardware_info_sub">Model, firmware, serials, link status</string>
+    <string name="settings_hardware_model">Model</string>
+    <string name="settings_hardware_model_number">Model number</string>
+    <string name="settings_hardware_firmware">Firmware</string>
+    <string name="settings_hardware_revision">Hardware revision</string>
+    <string name="settings_hardware_serial">Serial number</string>
+    <string name="settings_hardware_left_serial">Left serial</string>
+    <string name="settings_hardware_right_serial">Right serial</string>
+    <string name="settings_hardware_link">Link status</string>
+    <string name="settings_hardware_peers">Connected devices</string>
+    <string name="settings_hardware_none">None</string>
     <string name="settings_diagnostics">Diagnostics</string>
     <string name="settings_advanced_diagnostics">Advanced &amp; diagnostics</string>
     <string name="settings_advanced_diagnostics_sub">Compatibility, logs, preview mode</string>

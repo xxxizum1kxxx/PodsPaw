@@ -163,6 +163,9 @@
     <string name="eq_undone">已撤销</string>
 
     <!-- Controls & Hearing -->
+    <string name="controls_head_section">头部</string>
+    <string name="controls_rhythm_section">节奏</string>
+    <string name="controls_wear_section">佩戴</string>
     <string name="controls_press_hold">按住操作</string>
     <string name="controls_press_speed">按压速度</string>
     <string name="controls_hold_duration">按住时长</string>
@@ -266,6 +269,18 @@
     <string name="settings_logs_cleared">已清空</string>
     <string name="settings_auto_connect">自动连接</string>
     <string name="settings_ear_play_pause">入耳检测播放</string>
+    <string name="settings_hardware_info">硬件信息</string>
+    <string name="settings_hardware_info_sub">型号、固件、序列号与连接状态</string>
+    <string name="settings_hardware_model">型号</string>
+    <string name="settings_hardware_model_number">型号编码</string>
+    <string name="settings_hardware_firmware">固件版本</string>
+    <string name="settings_hardware_revision">硬件版本</string>
+    <string name="settings_hardware_serial">序列号</string>
+    <string name="settings_hardware_left_serial">左耳序列号</string>
+    <string name="settings_hardware_right_serial">右耳序列号</string>
+    <string name="settings_hardware_link">连接链路</string>
+    <string name="settings_hardware_peers">已连接设备</string>
+    <string name="settings_hardware_none">无</string>
     <string name="settings_diagnostics">诊断</string>
     <string name="settings_advanced_diagnostics">高级与诊断</string>
     <string name="settings_advanced_diagnostics_sub">兼容性、日志、预览模式</string>
