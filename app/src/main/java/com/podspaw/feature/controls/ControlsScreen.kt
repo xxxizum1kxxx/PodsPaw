@@ -63,7 +63,7 @@ import com.podspaw.feature.dashboard.SectionLabel
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.HeadGesture
-import com.podspaw.ui.components.AirPodsFormFactor
+import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
@@ -688,30 +688,7 @@ private fun CycleMaskCard(
 
 @Composable
 internal fun SubPageHeader(title: String, onBack: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer),
-        ) {
-            Icon(
-                imageVector = YoinSymbols.Back,
-                contentDescription = stringResource(R.string.back),
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    com.podspaw.ui.components.CalmSubPageHeader(title = title, onBack = onBack)
 }
 
 @Composable

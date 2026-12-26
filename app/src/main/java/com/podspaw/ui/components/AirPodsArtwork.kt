@@ -38,15 +38,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.toPath
+import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.ui.theme.YoinMotion
-
-enum class AirPodsFormFactor {
-    PRO_2,
-    PRO_3,
-    PRO_1,
-    STANDARD,
-    MAX,
-}
 
 enum class ListeningAuraMode {
     OFF,

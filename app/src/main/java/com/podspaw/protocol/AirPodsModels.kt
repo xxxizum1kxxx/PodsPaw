@@ -1,6 +1,12 @@
 package com.podspaw.protocol
 
-import com.podspaw.ui.components.AirPodsFormFactor
+enum class AirPodsFormFactor {
+    PRO_2,
+    PRO_3,
+    PRO_1,
+    STANDARD,
+    MAX,
+}
 
 enum class Capability {
     LISTENING_MODE,
