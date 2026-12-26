@@ -10,6 +10,7 @@ import com.podspaw.data.ControlsConfig
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.AacpOpcodes
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.AttHandle
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HeadGesture
@@ -46,8 +47,13 @@ class PodsRepositoryWiringTest {
         PodsRepository.onPersistEqState = { persistCalls++ }
         PodsRepository.onStateUpdatedForNotification = { notifCalls++ }
         // Reset controls and hearing aid baseline deterministically without emitting wire packets.
+        PodsRepository.onConnected("AirPods Pro 2", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro2USBC)
         PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
         PodsRepository.updateHearingAid(HearingAidConfig(enabled = false), fromRemote = true)
+        sentAacp.clear()
+        sentAtt.clear()
+        persistCalls = 0
+        notifCalls = 0
     }
 
     @After
@@ -60,6 +66,7 @@ class PodsRepositoryWiringTest {
         PodsRepository.onStateUpdatedForNotification = null
         PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
         PodsRepository.updateHearingAid(HearingAidConfig(enabled = false), fromRemote = true)
+        PodsRepository.onDisconnected()
         PodsRepository.autoEq.updateTilt { PersonalTiltConfig() }
     }
 
