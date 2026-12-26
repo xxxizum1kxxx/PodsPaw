@@ -21,6 +21,13 @@ enum class EqEngineMode(val key: String) {
     SESSION("SESSION"),
 }
 
+enum class EqBackendHealth {
+    ACTIVE_127_BAND,
+    DEGRADED_LEGACY_FALLBACK,
+    FAILED,
+    RELEASED,
+}
+
 interface EqBackend {
     fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean)
 
@@ -32,6 +39,14 @@ interface EqBackend {
 
     fun release()
     val backendName: String
+
+    val health: EqBackendHealth
+        get() = EqBackendHealth.ACTIVE_127_BAND
+
+    val failureReason: String?
+        get() = null
+
+    fun setOnHealthChanged(listener: (() -> Unit)?) {}
 }
 
 /**
@@ -59,15 +74,35 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
     private var lastGains = DoubleArray(GraphicEqProjector.BAND_COUNT)
     private var lastPreamp = 0.0
     private var currentEnabled = false
+    private var lastFailureReason: String? = null
+    @Volatile
+    private var onHealthChangedListener: (() -> Unit)? = null
     private val halCutoffs: FloatArray = resolveHalCutoffs()
+
+    override val health: EqBackendHealth
+        get() = synchronized(effectLock) { computeHealthLocked() }
+
+    override val failureReason: String?
+        get() = synchronized(effectLock) { lastFailureReason }
+
+    override fun setOnHealthChanged(listener: (() -> Unit)?) {
+        onHealthChangedListener = listener
+    }
+
+    private fun computeHealthLocked(): EqBackendHealth = when {
+        released -> EqBackendHealth.RELEASED
+        dp != null -> EqBackendHealth.ACTIVE_127_BAND
+        fallbackEq != null -> EqBackendHealth.DEGRADED_LEGACY_FALLBACK
+        else -> EqBackendHealth.FAILED
+    }
 
     override val backendName: String
         get() = synchronized(effectLock) {
-            when {
-                released -> "Released"
-                dp != null -> "DynamicsProcessing (127-band)"
-                fallbackEq != null -> "Equalizer (fallback)"
-                else -> "Inactive"
+            when (computeHealthLocked()) {
+                EqBackendHealth.RELEASED -> "Released"
+                EqBackendHealth.ACTIVE_127_BAND -> "DynamicsProcessing (127-band)"
+                EqBackendHealth.DEGRADED_LEGACY_FALLBACK -> "Equalizer (fallback)"
+                EqBackendHealth.FAILED -> "Failed"
             }
         }
 
@@ -103,15 +138,16 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                     setLimiterAllChannelsTo(limiter)
                     enabled = false
                 }
+                lastFailureReason = null
                 DiagnosticsLog.log("EqEngine", "Initialized 127-band DynamicsProcessing (session=$sessionId)")
             } catch (t: Throwable) {
                 DiagnosticsLog.log("EqEngine", "DynamicsProcessing unavailable (session=$sessionId): ${t.message}; using Equalizer fallback")
-                switchToFallbackLocked()
+                switchToFallbackLocked(t.message)
             }
         }
     }
 
-    private fun switchToFallbackLocked() {
+    private fun switchToFallbackLocked(dpError: String? = null) {
         runCatching {
             dp?.enabled = false
             dp?.release()
@@ -121,9 +157,11 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
         if (released || fallbackEq != null) return
         runCatching {
             fallbackEq = Equalizer(0, sessionId).apply { enabled = false }
+            lastFailureReason = null
         }.onFailure { e ->
             DiagnosticsLog.log("EqEngine", "Fallback Equalizer unavailable: ${e.message}")
             fallbackEq = null
+            lastFailureReason = e.message ?: dpError ?: "Audio effect backend unavailable"
         }
     }
 
@@ -168,6 +206,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                             synchronized(effectLock) {
                                 if (!released) applyFallbackLocked(projected, enabled)
                             }
+                            onHealthChangedListener?.invoke()
                             return@launch
                         }
                         if (step < steps) delay(10L)
@@ -182,13 +221,20 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                 }
                 return
             }
+            val beforeHealth = computeHealthLocked()
             applyFallbackLocked(projected, enabled)
+            val healthChanged = computeHealthLocked() != beforeHealth
+            if (healthChanged) {
+                scope.launch { onHealthChangedListener?.invoke() }
+            }
         }
     }
 
     override fun applyImmediate(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) {
+        var healthChanged = false
         synchronized(effectLock) {
             if (released) return
+            val beforeHealth = computeHealthLocked()
             rampJob?.cancel()
             rampJob = null
             val targetGains = if (enabled) sanitizeGains(projected.bandGainsDb) else DoubleArray(GraphicEqProjector.BAND_COUNT)
@@ -203,6 +249,10 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                 }
             }
             applyFallbackLocked(projected, enabled)
+            healthChanged = computeHealthLocked() != beforeHealth
+        }
+        if (healthChanged) {
+            onHealthChangedListener?.invoke()
         }
     }
 
@@ -227,13 +277,19 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             true
         } catch (t: Throwable) {
             DiagnosticsLog.log("EqEngine", "DynamicsProcessing write failed: ${t.message}; falling back to Equalizer")
-            switchToFallbackLocked()
+            switchToFallbackLocked(t.message)
             false
         }
     }
 
     private fun applyFallbackLocked(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) {
-        val eq = fallbackEq ?: return
+        val eq = fallbackEq
+        if (eq == null) {
+            if (lastFailureReason == null) {
+                lastFailureReason = "Audio effect backend unavailable"
+            }
+            return
+        }
         runCatching {
             val range = eq.bandLevelRange
             val minMb = range[0].toInt()
@@ -256,12 +312,20 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             }
             eq.enabled = enabled
             currentEnabled = enabled
+            lastFailureReason = null
             if (!enabled) {
                 lastGains = DoubleArray(GraphicEqProjector.BAND_COUNT)
                 lastPreamp = 0.0
             }
         }.onFailure { t ->
             DiagnosticsLog.log("EqEngine", "Fallback Equalizer apply failed: ${t.message}")
+            runCatching {
+                eq.enabled = false
+                eq.release()
+            }
+            fallbackEq = null
+            currentEnabled = false
+            lastFailureReason = t.message ?: "Equalizer apply failed"
         }
     }
 

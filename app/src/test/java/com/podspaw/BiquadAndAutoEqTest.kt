@@ -11,7 +11,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.log10
+import kotlin.math.pow
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 class BiquadAndAutoEqTest {
@@ -207,5 +212,119 @@ class BiquadAndAutoEqTest {
         val first = AutoEqParser.parse(valid)
         val second = AutoEqParser.parse(valid)
         assertNotEquals(first.id, second.id)
+    }
+
+    private fun referenceMagnitudeDb(
+        coeff: BiquadFilter.Coefficients,
+        freqHz: Double,
+        sampleRate: Double = BiquadFilter.DEFAULT_SAMPLE_RATE,
+    ): Double {
+        val omega = 2.0 * PI * freqHz / sampleRate
+        val cos1 = cos(omega)
+        val sin1 = sin(omega)
+        val cos2 = cos(2.0 * omega)
+        val sin2 = sin(2.0 * omega)
+
+        val numRe = coeff.b0 + coeff.b1 * cos1 + coeff.b2 * cos2
+        val numIm = -(coeff.b1 * sin1 + coeff.b2 * sin2)
+        val denRe = coeff.a0 + coeff.a1 * cos1 + coeff.a2 * cos2
+        val denIm = -(coeff.a1 * sin1 + coeff.a2 * sin2)
+
+        val numMagSq = numRe * numRe + numIm * numIm
+        val denMagSq = (denRe * denRe + denIm * denIm).coerceAtLeast(1e-18)
+        return 10.0 * log10((numMagSq / denMagSq).coerceAtLeast(1e-12))
+    }
+
+    @Test
+    fun precomputedDoubleAngleEvaluationMatchesReferenceWithin1e9Db() {
+        val bands = listOf(
+            PeqBand(FilterType.LOW_SHELF, freqHz = 85.0, gainDb = 4.2, q = 0.71),
+            PeqBand(FilterType.PEAKING, freqHz = 320.0, gainDb = -2.8, q = 1.4),
+            PeqBand(FilterType.PEAKING, freqHz = 2800.0, gainDb = 3.6, q = 2.1),
+            PeqBand(FilterType.PEAKING, freqHz = 6400.0, gainDb = -4.5, q = 3.5),
+            PeqBand(FilterType.HIGH_SHELF, freqHz = 11500.0, gainDb = 2.4, q = 0.75),
+            PeqBand(FilterType.PEAKING, freqHz = 1000.0, gainDb = 5.0, q = 1.0, enabled = false),
+            PeqBand(FilterType.PEAKING, freqHz = 500.0, gainDb = 0.0, q = 1.2, enabled = true),
+        )
+        val gainScale = 1.15
+        val sampleRate = BiquadFilter.DEFAULT_SAMPLE_RATE
+        val precomputed = BiquadFilter.precomputeCoefficients(bands, gainScale = gainScale, sampleRate = sampleRate)
+        assertEquals(5, precomputed.size)
+
+        val freqs = List(128) { idx ->
+            20.0 * (20000.0 / 20.0).pow(idx.toDouble() / 127.0)
+        }
+        for (freq in freqs) {
+            val expected = bands.filter { it.enabled }.sumOf { band ->
+                referenceMagnitudeDb(BiquadFilter.coefficients(band, gainScale, sampleRate), freq, sampleRate)
+            }
+            val actualPrecomputed = BiquadFilter.compositeMagnitudeDb(precomputed, freq, sampleRate)
+            val actualDirect = BiquadFilter.compositeMagnitudeDb(bands, freq, gainScale, sampleRate)
+            assertEquals("Precomputed parity mismatch at $freq Hz", expected, actualPrecomputed, 1e-9)
+            assertEquals("Direct composite parity mismatch at $freq Hz", expected, actualDirect, 1e-9)
+        }
+
+        // Also check single-band magnitudeDb parity for each filter type across 20 Hz..20 kHz
+        for (band in bands.take(5)) {
+            val coeff = BiquadFilter.coefficients(band, gainScale, sampleRate)
+            for (freq in listOf(20.0, 50.0, 100.0, 500.0, 1000.0, 4000.0, 10000.0, 20000.0)) {
+                val expected = referenceMagnitudeDb(coeff, freq, sampleRate)
+                val actual = BiquadFilter.magnitudeDb(coeff, freq, sampleRate)
+                assertEquals("${band.type} magnitudeDb parity mismatch at $freq Hz", expected, actual, 1e-9)
+            }
+        }
+    }
+
+    @Test
+    fun edgeCasesZeroIntensityDisabledEmptyBandsAndSinglePointCurve() {
+        val activeBands = listOf(
+            PeqBand(FilterType.LOW_SHELF, freqHz = 100.0, gainDb = 3.0, q = 0.71),
+            PeqBand(FilterType.PEAKING, freqHz = 2500.0, gainDb = -2.5, q = 1.5),
+            PeqBand(FilterType.HIGH_SHELF, freqHz = 10000.0, gainDb = 2.0, q = 0.75),
+        )
+        val disabledBands = activeBands.map { it.copy(enabled = false) }
+        val baseProfile = BuiltInEqCatalog.defaultForModel("airpods_pro_2")
+
+        // intensityPercent = 0
+        assertTrue(BiquadFilter.precomputeCoefficients(activeBands, gainScale = 0.0).isEmpty())
+        val zeroIntensityCurve = GraphicEqProjector.sampleCurve(activeBands, intensityPercent = 0, pointCount = 64)
+        assertEquals(64, zeroIntensityCurve.size)
+        assertTrue(zeroIntensityCurve.all { (_, db) -> abs(db) < 1e-12 })
+
+        // All bands disabled
+        assertTrue(BiquadFilter.precomputeCoefficients(disabledBands).isEmpty())
+        assertEquals(0.0, BiquadFilter.compositeMagnitudeDb(disabledBands, 1000.0), 1e-12)
+        assertEquals(0.0, GraphicEqProjector.computeSafePreamp(disabledBands), 1e-12)
+        val disabledProjected = GraphicEqProjector.project(baseProfile.copy(bands = disabledBands), intensityPercent = 100)
+        assertEquals(GraphicEqProjector.BAND_COUNT, disabledProjected.bandGainsDb.size)
+        assertTrue(disabledProjected.bandGainsDb.all { it == 0.0 })
+        assertEquals(0.0, disabledProjected.preampDb, 1e-12)
+        val disabledCurve = GraphicEqProjector.sampleCurve(disabledBands, intensityPercent = 100, pointCount = 32)
+        assertEquals(32, disabledCurve.size)
+        assertTrue(disabledCurve.all { (_, db) -> db == 0.0 })
+
+        // Empty band lists
+        val emptyBands = emptyList<PeqBand>()
+        assertTrue(BiquadFilter.precomputeCoefficients(emptyBands).isEmpty())
+        assertEquals(0.0, BiquadFilter.compositeMagnitudeDb(emptyBands, 1000.0), 1e-12)
+        assertEquals(0.0, BiquadFilter.compositeMagnitudeDb(emptyList<BiquadFilter.Coefficients>(), 1000.0), 1e-12)
+        assertEquals(0.0, GraphicEqProjector.computeSafePreamp(emptyBands), 1e-12)
+        val emptyProjected = GraphicEqProjector.project(baseProfile.copy(bands = emptyBands), intensityPercent = 100)
+        assertTrue(emptyProjected.bandGainsDb.all { it == 0.0 })
+        assertEquals(0.0, emptyProjected.preampDb, 1e-12)
+        val emptyCurve = GraphicEqProjector.sampleCurve(emptyBands, intensityPercent = 100, pointCount = 16)
+        assertEquals(16, emptyCurve.size)
+        assertTrue(emptyCurve.all { (_, db) -> db == 0.0 })
+
+        // sampleCurve with pointCount = 1
+        val singlePoint = GraphicEqProjector.sampleCurve(activeBands, intensityPercent = 100, pointCount = 1)
+        assertEquals(1, singlePoint.size)
+        assertEquals(20.0, singlePoint[0].first, 1e-9)
+        assertTrue(singlePoint[0].second.isFinite())
+
+        val singlePointZero = GraphicEqProjector.sampleCurve(emptyBands, intensityPercent = 100, pointCount = 1)
+        assertEquals(1, singlePointZero.size)
+        assertEquals(20.0, singlePointZero[0].first, 1e-9)
+        assertEquals(0.0, singlePointZero[0].second, 1e-12)
     }
 }
