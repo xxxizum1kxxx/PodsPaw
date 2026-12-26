@@ -11,6 +11,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.ControlsConfig
+import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
@@ -36,7 +37,10 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (AppSettings.autoConnectEnabled.value) {
+        if (AppSettings.autoConnectEnabled.value &&
+            AppSettings.onboardingCompleted.value &&
+            PodsService.hasBluetoothPermissions(this)
+        ) {
             PodsService.startIfNeeded(this)
         }
         setContent {
@@ -108,7 +112,8 @@ private fun sampleConnectedState(): PodsUiState = PodsUiState(
 
 private fun sampleDisconnectedState(): PodsUiState = PodsUiState(
     connectionState = ConnectionState.DISCONNECTED,
-    deviceName = "AirPods Pro 2",
+    disconnectReason = DisconnectReason.NO_PAIRED_DEVICE,
+    deviceName = "",
     model = AirPodsModels.AirPodsPro2USBC,
     rootlessSupported = true,
     hiddenApiExempted = true,

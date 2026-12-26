@@ -6,7 +6,9 @@ import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.GraphicEqProjector
 import com.podspaw.audio.eq.PeqBand
+import com.podspaw.audio.eq.PersonalTiltConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.PI
@@ -168,6 +170,50 @@ class BiquadAndAutoEqTest {
         assertEquals(parsed.preampDb, reparsed.preampDb, 0.01)
         assertEquals(parsed.bands[1].freqHz, reparsed.bands[1].freqHz, 0.5)
         assertEquals(parsed.bands[1].gainDb, reparsed.bands[1].gainDb, 0.05)
+    }
+
+    @Test
+    fun autoEqParserExportIncludesProjectedPreampTiltBassShelfAndHeaderMetadata() {
+        val profile = BuiltInEqCatalog.defaultForModel("airpods_pro_2")
+        val tilt = PersonalTiltConfig(
+            bassShelfDb = 3.0f,
+            spectralTiltDbPerOct = -0.45f,
+            trebleSmoothAbove8kHz = true,
+        )
+        val projected = GraphicEqProjector.project(profile, intensityPercent = 120, tilt = tilt)
+
+        val exported = AutoEqParser.export(
+            profile = profile,
+            preampDb = projected.preampDb,
+            tilt = tilt,
+            intensityPercent = 120,
+        )
+
+        assertTrue(exported.contains("# Intensity: 120%"))
+        assertTrue(exported.contains("Spectral tilt: -0.45 dB/oct"))
+        assertTrue(exported.contains("Treble guard (>8 kHz): ON"))
+        assertTrue(exported.contains("Preamp: ${String.format(java.util.Locale.US, "%.1f", projected.preampDb)} dB"))
+
+        val reparsed = AutoEqParser.parse(exported)
+        assertEquals(projected.preampDb, reparsed.preampDb, 0.1)
+        assertEquals(profile.bands.size + 1, reparsed.bands.size)
+        // Profile bands are scaled by intensityPercent (120%) while bass shelf tilt remains unscaled
+        assertEquals(profile.bands.first().gainDb * 1.2, reparsed.bands.first().gainDb, 0.1)
+        val appendedBassShelf = reparsed.bands.last()
+        assertEquals(FilterType.LOW_SHELF, appendedBassShelf.type)
+        assertEquals(105.0, appendedBassShelf.freqHz, 0.1)
+        assertEquals(3.0, appendedBassShelf.gainDb, 0.1)
+    }
+
+    @Test
+    fun autoEqParserRejectsBlankOrInvalidTextAndGeneratesUniqueIds() {
+        assertTrue(AutoEqParser.parse("   \n  ").bands.isEmpty())
+        assertTrue(AutoEqParser.parse("# comment only\nnot a filter line").bands.isEmpty())
+
+        val valid = "Filter 1: ON PK Fc 1000 Hz Gain 2.0 dB Q 1.40"
+        val first = AutoEqParser.parse(valid)
+        val second = AutoEqParser.parse(valid)
+        assertNotEquals(first.id, second.id)
     }
 
     private fun referenceMagnitudeDb(

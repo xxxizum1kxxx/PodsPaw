@@ -69,6 +69,7 @@ import androidx.graphics.shapes.Morph
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.feature.controls.ControlsScreen
@@ -76,6 +77,7 @@ import com.podspaw.feature.dashboard.DashboardScreen
 import com.podspaw.feature.eq.AutoEqScreen
 import com.podspaw.feature.hearing.HearingScreen
 import com.podspaw.feature.onboarding.OnboardingScreen
+import com.podspaw.feature.settings.AdvancedDiagnosticsScreen
 import com.podspaw.feature.settings.SettingsScreen
 import com.podspaw.ui.components.ExpressivePageBackground
 import com.podspaw.ui.components.LocalBottomBarInset
@@ -152,6 +154,7 @@ enum class SubDestination {
     CONTROLS,
     HEARING,
     ONBOARDING,
+    ADVANCED_DIAGNOSTICS,
 }
 
 @Composable
@@ -167,13 +170,16 @@ fun MainShell(
     val snackbarHostState = remember { SnackbarHostState() }
     val toastScope = rememberCoroutineScope()
     val richHaptics = rememberRichHaptics()
+    val onboardingCompleted by AppSettings.onboardingCompleted.state.collectAsState()
 
     // Real AOSP-grade edge-swipe predictive back state for pushed sub-destinations
     var backProgress by remember { mutableFloatStateOf(0f) }
     var backEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
     val backSettle = remember { Animatable(0f) }
+    val canDismissSub = subDestination != SubDestination.NONE &&
+        (subDestination != SubDestination.ONBOARDING || onboardingCompleted)
 
-    PredictiveBackHandler(enabled = subDestination != SubDestination.NONE) { progressFlow ->
+    PredictiveBackHandler(enabled = canDismissSub) { progressFlow ->
         try {
             progressFlow.collect { event ->
                 backEdge = event.swipeEdge
@@ -234,6 +240,10 @@ fun MainShell(
                                             onOpenOnboarding = {
                                                 richHaptics.liftOff()
                                                 subDestination = SubDestination.ONBOARDING
+                                            },
+                                            onOpenAdvancedDiagnostics = {
+                                                richHaptics.liftOff()
+                                                subDestination = SubDestination.ADVANCED_DIAGNOSTICS
                                             },
                                         )
                                     }
@@ -315,6 +325,10 @@ fun MainShell(
                                 })
                                 SubDestination.ONBOARDING -> OnboardingScreen(onDone = {
                                     richHaptics.celebrate()
+                                    subDestination = SubDestination.NONE
+                                })
+                                SubDestination.ADVANCED_DIAGNOSTICS -> AdvancedDiagnosticsScreen(onBack = {
+                                    richHaptics.liftOff()
                                     subDestination = SubDestination.NONE
                                 })
                                 SubDestination.NONE -> Unit
