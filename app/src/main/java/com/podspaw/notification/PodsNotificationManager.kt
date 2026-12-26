@@ -200,6 +200,7 @@ class PodsNotificationManager(private val context: Context) {
      * Records a live status notification that was already posted via `Service.startForeground()`
      * so the immediate [update] call does not build and post a duplicate copy via `nm.notify()`.
      */
+    @Synchronized
     fun markLiveNotificationPosted(
         state: PodsUiState,
         activeEqTag: String?,
@@ -219,6 +220,7 @@ class PodsNotificationManager(private val context: Context) {
      * Clears the cached live notification state when `Service.stopForeground(STOP_FOREGROUND_REMOVE)`
      * removes the notification so a subsequent reconnect or standby transition posts cleanly.
      */
+    @Synchronized
     fun onForegroundRemoved() {
         lastLiveKey = null
         liveNotificationDismissed = false
@@ -245,6 +247,7 @@ class PodsNotificationManager(private val context: Context) {
         }
     }
 
+    @Synchronized
     @SuppressLint("MissingPermission")
     fun update(
         state: PodsUiState,
@@ -269,6 +272,7 @@ class PodsNotificationManager(private val context: Context) {
             when (effect) {
                 is NotificationActionEffect.ShowLiveStatus -> {
                     if (!allowedToPost) {
+                        lastLiveKey = null
                         stateMachine.invalidateLiveStatus()
                         continue
                     }
@@ -284,6 +288,7 @@ class PodsNotificationManager(private val context: Context) {
 
                 NotificationActionEffect.ShowStandbyStatus -> {
                     if (!allowedToPost) {
+                        lastLiveKey = null
                         stateMachine.invalidateLiveStatus()
                         continue
                     }
@@ -334,6 +339,7 @@ class PodsNotificationManager(private val context: Context) {
         }
     }
 
+    @Synchronized
     fun dismissAll() {
         nm?.cancel(NOTIF_ID_LIVE_STATUS)
         nm?.cancel(NOTIF_ID_BATTERY_ALERT)

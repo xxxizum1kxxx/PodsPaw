@@ -151,6 +151,7 @@ class PodsService : Service() {
         return START_STICKY
     }
 
+    @Synchronized
     private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqTag = PodsRepository.activeEqTag()
