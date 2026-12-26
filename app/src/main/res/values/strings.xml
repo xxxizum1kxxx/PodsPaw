@@ -351,4 +351,15 @@
     <string name="eq_action_keep_active">Keep active</string>
     <string name="eq_hardware_stack_warning">AirPods 3-band hardware EQ is active and stacking with Auto-EQ.</string>
     <string name="eq_hardware_flatten">Flatten</string>
+    <string name="settings_ca_pause_music">Pause media while speaking</string>
+    <string name="settings_ca_relative_volume">Relative volume ducking</string>
+    <string name="settings_ca_target_volume">Duck target volume</string>
+    <string name="settings_qs_click">Quick Settings tile tap</string>
+    <string name="settings_qs_cycle">Cycle modes</string>
+    <string name="settings_qs_sheet">Control sheet</string>
+    <string name="settings_yield_hearing_assist">Pause Auto-EQ for Hearing Assist</string>
+    <string name="settings_widget_phone_battery">Show phone battery in widget</string>
+    <string name="settings_vendor_id_hook">Act as Apple device (VendorID)</string>
+    <string name="settings_vendor_id_hook_sub">Unlocks ATT hearing controls and Smart Routing. Toggle Bluetooth after changing.</string>
+    <string name="settings_vendor_id_hook_needs_xposed">Requires LSPosed Bluetooth scope</string>
 </resources>

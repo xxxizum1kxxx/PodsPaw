@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
@@ -255,6 +257,25 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                             PodsRepository.notifySettingsChanged()
                                         },
                                     )
+                                }
+                                if (state.isConnected && com.podspaw.protocol.Capability.CONVERSATION_AWARENESS in state.model.capabilities) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.toggle_conversation_awareness),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        Switch(
+                                            checked = state.conversationalAwareness,
+                                            onCheckedChange = { enabled ->
+                                                PodsRepository.setConversationalAwareness(enabled)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

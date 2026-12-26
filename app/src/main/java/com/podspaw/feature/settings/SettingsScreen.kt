@@ -60,6 +60,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.BuildConfig
 import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.ConnectedPeerDevice
@@ -69,7 +70,9 @@ import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.GroupedActionRow
 import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.GroupedSegmentedRow
+import com.podspaw.ui.components.GroupedSliderRow
 import com.podspaw.ui.components.GroupedSwitchRow
+import kotlin.math.roundToInt
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.SheetButtonLabel
 import com.podspaw.ui.components.SheetInsets
@@ -102,6 +105,7 @@ internal data class ConnectionHealthSlice(
     val rootlessSupported: Boolean,
     val hiddenApiExempted: Boolean,
     val xposedActive: Boolean,
+    val vendorIdHookEnabled: Boolean = false,
     val previewDemoMode: Boolean,
 )
 
@@ -109,6 +113,7 @@ internal fun PodsUiState.toConnectionHealthSlice(): ConnectionHealthSlice = Conn
     rootlessSupported = rootlessSupported,
     hiddenApiExempted = hiddenApiExempted,
     xposedActive = xposedActive,
+    vendorIdHookEnabled = vendorIdHookEnabled,
     previewDemoMode = previewDemoMode,
 )
 
@@ -117,12 +122,15 @@ internal data class HardwareInfoSlice(
     val modelName: String,
     val modelNumber: String?,
     val firmwareVersion: String?,
+    val version2: String? = null,
+    val version3: String? = null,
     val hardwareRevision: String?,
     val serialNumber: String?,
     val leftSerialNumber: String?,
     val rightSerialNumber: String?,
     val aacpConnected: Boolean,
     val attConnected: Boolean,
+    val attReadBlocked: Boolean = false,
     val bleLidOpen: Boolean,
     val bleExactPrecision: Boolean,
     val connectedPeers: List<ConnectedPeerDevice>,
@@ -132,12 +140,15 @@ internal fun PodsUiState.toHardwareInfoSlice(): HardwareInfoSlice = HardwareInfo
     modelName = model.name,
     modelNumber = modelNumber,
     firmwareVersion = firmwareVersion,
+    version2 = version2,
+    version3 = version3,
     hardwareRevision = hardwareRevision,
     serialNumber = serialNumber,
     leftSerialNumber = leftSerialNumber,
     rightSerialNumber = rightSerialNumber,
     aacpConnected = aacpConnected,
     attConnected = attConnected,
+    attReadBlocked = attReadBlocked,
     bleLidOpen = bleLidOpen,
     bleExactPrecision = bleExactPrecision,
     connectedPeers = connectedPeers,
@@ -234,24 +245,97 @@ private fun ConnectionSettingsSection() {
     val context = LocalContext.current
     val autoConnect by AppSettings.autoConnectEnabled.state.collectAsState()
     val earPlayPause by AppSettings.earDetectionAutoPlayPause.state.collectAsState()
+    val caPauseMusic by AppSettings.caPauseMusic.state.collectAsState()
+    val caRelativeVolume by AppSettings.caRelativeVolume.state.collectAsState()
+    val caTargetVolume by AppSettings.caTargetVolumePercent.state.collectAsState()
+    val qsClickBehavior by AppSettings.qsClickBehavior.state.collectAsState()
+    val yieldForHearingAssist by AppSettings.autoEqYieldForHearingAssist.state.collectAsState()
+    val widgetMobileBattery by AppSettings.widgetMobileBatteryEnabled.state.collectAsState()
     val health = rememberPodsSlice(PodsUiState::toConnectionHealthSlice)
+    val totalRows = if (caPauseMusic) 8 else 10
     Column {
         CalmSectionLabel(stringResource(R.string.settings_connection))
         Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
             GroupedSwitchRow(
                 title = stringResource(R.string.settings_auto_connect),
                 checked = autoConnect,
-                onCheckedChange = {
-                    AppSettings.set(AppSettings.autoConnectEnabled, it)
-                    if (it) PodsService.startIfNeeded(context)
+                onCheckedChange = { enabled ->
+                    AppSettings.set(AppSettings.autoConnectEnabled, enabled)
+                    PodsRepository.updateControls { it.copy(autoConnectHardwareEnabled = enabled) }
+                    DiagnosticsLog.log("Settings", "Auto-connect → $enabled")
+                    if (enabled) PodsService.startIfNeeded(context)
                 },
-                shape = groupedRowShape(0, 3),
+                shape = groupedRowShape(0, totalRows),
             )
             GroupedSwitchRow(
                 title = stringResource(R.string.settings_ear_play_pause),
                 checked = earPlayPause,
-                onCheckedChange = { AppSettings.set(AppSettings.earDetectionAutoPlayPause, it) },
-                shape = groupedRowShape(1, 3),
+                onCheckedChange = { enabled ->
+                    AppSettings.set(AppSettings.earDetectionAutoPlayPause, enabled)
+                    PodsRepository.updateControls { it.copy(earDetectionHardwareEnabled = enabled) }
+                    DiagnosticsLog.log("Settings", "Ear detection auto play/pause → $enabled")
+                },
+                shape = groupedRowShape(1, totalRows),
+            )
+            GroupedSwitchRow(
+                title = stringResource(R.string.settings_ca_pause_music),
+                checked = caPauseMusic,
+                onCheckedChange = { enabled ->
+                    AppSettings.set(AppSettings.caPauseMusic, enabled)
+                    DiagnosticsLog.log("Settings", "CA pause music → $enabled")
+                },
+                shape = groupedRowShape(2, totalRows),
+            )
+            if (!caPauseMusic) {
+                GroupedSwitchRow(
+                    title = stringResource(R.string.settings_ca_relative_volume),
+                    checked = caRelativeVolume,
+                    onCheckedChange = { enabled ->
+                        AppSettings.set(AppSettings.caRelativeVolume, enabled)
+                    },
+                    shape = groupedRowShape(3, totalRows),
+                )
+                GroupedSliderRow(
+                    title = stringResource(R.string.settings_ca_target_volume),
+                    valueLabel = "$caTargetVolume%",
+                    value = caTargetVolume.toFloat(),
+                    valueRange = 10f..85f,
+                    onValueChange = { v ->
+                        AppSettings.set(AppSettings.caTargetVolumePercent, v.roundToInt())
+                    },
+                    shape = groupedRowShape(4, totalRows),
+                )
+            }
+            val nextIdx = if (caPauseMusic) 3 else 5
+            GroupedSegmentedRow(
+                title = stringResource(R.string.settings_qs_click),
+                options = listOf(
+                    stringResource(R.string.settings_qs_cycle),
+                    stringResource(R.string.settings_qs_sheet),
+                ),
+                selectedIndex = if (qsClickBehavior == "sheet") 1 else 0,
+                onSelect = { idx ->
+                    AppSettings.set(AppSettings.qsClickBehavior, if (idx == 1) "sheet" else "cycle")
+                },
+                shape = groupedRowShape(nextIdx, totalRows),
+            )
+            GroupedSwitchRow(
+                title = stringResource(R.string.settings_yield_hearing_assist),
+                checked = yieldForHearingAssist,
+                onCheckedChange = { enabled ->
+                    AppSettings.set(AppSettings.autoEqYieldForHearingAssist, enabled)
+                    PodsRepository.autoEq.setYieldForHearingAssist(enabled)
+                },
+                shape = groupedRowShape(nextIdx + 1, totalRows),
+            )
+            GroupedSwitchRow(
+                title = stringResource(R.string.settings_widget_phone_battery),
+                checked = widgetMobileBattery,
+                onCheckedChange = { enabled ->
+                    AppSettings.set(AppSettings.widgetMobileBatteryEnabled, enabled)
+                    PodsRepository.notifySettingsChanged()
+                },
+                shape = groupedRowShape(nextIdx + 2, totalRows),
             )
             GroupedSwitchRow(
                 title = stringResource(R.string.action_preview_demo),
@@ -262,7 +346,7 @@ private fun ConnectionSettingsSection() {
                         PodsRepository.toggleDemoPreview()
                     }
                 },
-                shape = groupedRowShape(2, 3),
+                shape = groupedRowShape(nextIdx + 3, totalRows),
             )
         }
     }
@@ -573,20 +657,32 @@ private fun HardwareInfoSheetHost(
     val peersText = info.connectedPeers
         .joinToString(", ") { it.type?.takeIf(String::isNotBlank) ?: it.mac }
         .ifBlank { none }
-    val rows = listOf(
-        stringResource(R.string.settings_hardware_model) to info.modelName,
-        stringResource(R.string.settings_hardware_model_number) to (info.modelNumber?.takeIf(String::isNotBlank) ?: none),
-        stringResource(R.string.settings_hardware_firmware) to (info.firmwareVersion?.takeIf(String::isNotBlank) ?: none),
-        stringResource(R.string.settings_hardware_revision) to (info.hardwareRevision?.takeIf(String::isNotBlank) ?: none),
-        stringResource(R.string.settings_hardware_serial) to (info.serialNumber?.takeIf(String::isNotBlank) ?: none),
-        stringResource(R.string.settings_hardware_left_serial) to (info.leftSerialNumber?.takeIf(String::isNotBlank) ?: none),
-        stringResource(R.string.settings_hardware_right_serial) to (info.rightSerialNumber?.takeIf(String::isNotBlank) ?: none),
-        stringResource(R.string.settings_hardware_link) to linkText,
-        stringResource(R.string.settings_hardware_peers) to peersText,
-        stringResource(R.string.health_rom) to compat.reason.localizedString(),
-        stringResource(R.string.health_hidden_api) to (if (health.hiddenApiExempted || compat.hiddenApiExempted) activeLabel else blockedLabel),
-        stringResource(R.string.health_xposed) to (if (health.xposedActive || compat.xposedActive) activeLabel else standbyLabel),
-    )
+    val attStatusText = when {
+        info.attReadBlocked -> blockedLabel
+        info.attConnected -> activeLabel
+        else -> standbyLabel
+    }
+    val rows = buildList {
+        add(stringResource(R.string.settings_hardware_model) to info.modelName)
+        add(stringResource(R.string.settings_hardware_model_number) to (info.modelNumber?.takeIf(String::isNotBlank) ?: none))
+        add(stringResource(R.string.settings_hardware_firmware) to (info.firmwareVersion?.takeIf(String::isNotBlank) ?: none))
+        if (!info.version2.isNullOrBlank()) {
+            add("Firmware v2" to info.version2)
+        }
+        if (!info.version3.isNullOrBlank()) {
+            add("Firmware v3" to info.version3)
+        }
+        add(stringResource(R.string.settings_hardware_revision) to (info.hardwareRevision?.takeIf(String::isNotBlank) ?: none))
+        add(stringResource(R.string.settings_hardware_serial) to (info.serialNumber?.takeIf(String::isNotBlank) ?: none))
+        add(stringResource(R.string.settings_hardware_left_serial) to (info.leftSerialNumber?.takeIf(String::isNotBlank) ?: none))
+        add(stringResource(R.string.settings_hardware_right_serial) to (info.rightSerialNumber?.takeIf(String::isNotBlank) ?: none))
+        add(stringResource(R.string.settings_hardware_link) to linkText)
+        add("ATT (PSM 0x001F)" to attStatusText)
+        add(stringResource(R.string.settings_hardware_peers) to peersText)
+        add(stringResource(R.string.health_rom) to compat.reason.localizedString())
+        add(stringResource(R.string.health_hidden_api) to (if (health.hiddenApiExempted || compat.hiddenApiExempted) activeLabel else blockedLabel))
+        add(stringResource(R.string.health_xposed) to (if (health.xposedActive || compat.xposedActive) activeLabel else standbyLabel))
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val finisher = rememberSheetFinisher(sheetState, onDismiss)

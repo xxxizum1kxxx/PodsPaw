@@ -37,6 +37,7 @@ import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.RootlessCompatibility
+import com.podspaw.protocol.XposedState
 import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.CalmSubPageHeader
 import com.podspaw.ui.components.GroupedActionRow
@@ -140,17 +141,27 @@ private fun CompatibilityAndPreviewSection(shortWindow: Boolean) {
                 GroupedActionRow(
                     title = stringResource(R.string.health_rom),
                     value = compat.reason.localizedString(),
-                    shape = groupedRowShape(0, 3),
+                    shape = groupedRowShape(0, 4),
                 )
                 GroupedActionRow(
                     title = stringResource(R.string.health_hidden_api),
                     value = if (hiddenOk) activeLabel else blockedLabel,
-                    shape = groupedRowShape(1, 3),
+                    shape = groupedRowShape(1, 4),
                 )
                 GroupedActionRow(
                     title = stringResource(R.string.health_xposed),
                     value = if (xposedOk) activeLabel else standbyLabel,
-                    shape = groupedRowShape(2, 3),
+                    shape = groupedRowShape(2, 4),
+                )
+                GroupedSwitchRow(
+                    title = stringResource(R.string.settings_vendor_id_hook),
+                    subtitle = stringResource(
+                        if (xposedOk) R.string.settings_vendor_id_hook_sub else R.string.settings_vendor_id_hook_needs_xposed,
+                    ),
+                    checked = health.vendorIdHookEnabled,
+                    enabled = xposedOk,
+                    onCheckedChange = { enabled -> XposedState.setVendorIdHook(enabled) },
+                    shape = groupedRowShape(3, 4),
                 )
             }
         }

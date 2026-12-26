@@ -351,4 +351,15 @@
     <string name="eq_action_keep_active">继续开启</string>
     <string name="eq_hardware_stack_warning">AirPods 硬件 3 段均衡已开启，可能与 Auto-EQ 叠加。</string>
     <string name="eq_hardware_flatten">拉平</string>
+    <string name="settings_ca_pause_music">说话时暂停媒体</string>
+    <string name="settings_ca_relative_volume">按当前音量比例压低</string>
+    <string name="settings_ca_target_volume">对话压低目标音量</string>
+    <string name="settings_qs_click">快捷磁贴点击行为</string>
+    <string name="settings_qs_cycle">循环切换模式</string>
+    <string name="settings_qs_sheet">打开控制面板</string>
+    <string name="settings_yield_hearing_assist">听力辅助时暂停 Auto-EQ</string>
+    <string name="settings_widget_phone_battery">小组件显示手机电量</string>
+    <string name="settings_vendor_id_hook">伪装为 Apple 设备（VendorID）</string>
+    <string name="settings_vendor_id_hook_sub">解锁 ATT 听力调节与智能切换，修改后需开关蓝牙生效。</string>
+    <string name="settings_vendor_id_hook_needs_xposed">需要 LSPosed 蓝牙作用域</string>
 </resources>
