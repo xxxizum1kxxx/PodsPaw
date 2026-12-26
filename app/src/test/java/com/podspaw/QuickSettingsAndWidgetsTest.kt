@@ -127,7 +127,7 @@ class QuickSettingsAndWidgetsTest {
         val src = File(projectRoot(), "app/src/main/java/com/podspaw/service/PodsQuickSettingsService.kt").readText()
         assertFalse("Tile must not use Tile.STATE_UNAVAILABLE when disconnected", src.contains("Tile.STATE_UNAVAILABLE"))
         assertTrue("Tile must use Tile.STATE_INACTIVE when disconnected", src.contains("Tile.STATE_INACTIVE"))
-        assertTrue("Tile must wake PodsService when disconnected", src.contains("PodsService.startIfNeeded"))
+        assertTrue("Tile must wake PodsService when disconnected", src.contains("PodsService.requestReconnect"))
         assertTrue("Tile must guard API 34+ startActivityAndCollapse(PendingIntent)", src.contains("Build.VERSION_CODES.UPSIDE_DOWN_CAKE"))
     }
 
@@ -137,7 +137,7 @@ class QuickSettingsAndWidgetsTest {
         assertTrue("Sheet must apply navigationBarsPadding()", src.contains("navigationBarsPadding()"))
         assertTrue("Sheet must render a disconnected state when !state.isConnected", src.contains("!state.isConnected"))
         assertTrue("Sheet disconnected state must be able to open MainActivity", src.contains("MainActivity::class.java"))
-        assertTrue("Sheet disconnected state must be able to wake PodsService", src.contains("PodsService.startIfNeeded"))
+        assertTrue("Sheet disconnected state must be able to wake PodsService", src.contains("PodsService.requestReconnect"))
     }
 
     @Test

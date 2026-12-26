@@ -1,5 +1,13 @@
 package com.podspaw.feature.dashboard
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,21 +55,30 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.ConnectionState
+import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.SliderWriteCoalescer
@@ -67,6 +86,7 @@ import com.podspaw.feature.eq.FrCurveCanvas
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.service.PodsService
 import com.podspaw.ui.components.AirPodsHeroArtwork
 import com.podspaw.ui.components.ListeningAuraMode
 import com.podspaw.ui.components.LocalBottomBarInset
@@ -90,8 +110,12 @@ fun DashboardScreen(
     onOpenControls: () -> Unit,
     onOpenHearing: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val liveState by PodsRepository.state.collectAsState()
-    val state = LocalPreviewPodsState.current ?: liveState
+    val previewOverride = LocalPreviewPodsState.current
+    val isPreview = previewOverride != null
+    val state = previewOverride ?: liveState
     val eqState by PodsRepository.autoEq.state.collectAsState()
     val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
     val wc = widthClass()
@@ -104,13 +128,73 @@ fun DashboardScreen(
     val showListeningModes = Capability.LISTENING_MODE in caps
     val smartAudioCaps = supportedSmartAudioCapabilities(caps)
 
-    val toggleEq: () -> Unit = {
-        if (!eqState.enabled) {
-            PodsRepository.autoEq.setEnabled(true)
-            PodsRepository.autoEq.setBypassed(false)
-        } else {
-            PodsRepository.autoEq.toggleBypass()
+    var btGranted by remember {
+        mutableStateOf(isPreview || PodsService.hasBluetoothPermissions(context))
+    }
+    var btDenied by remember { mutableStateOf(false) }
+
+    val btLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        val connectOk = result[Manifest.permission.BLUETOOTH_CONNECT] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+            PackageManager.PERMISSION_GRANTED
+        val scanOk = result[Manifest.permission.BLUETOOTH_SCAN] == true ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
+            PackageManager.PERMISSION_GRANTED
+        val granted = connectOk && scanOk
+        btGranted = granted
+        btDenied = !granted
+        if (granted) {
+            PodsService.requestReconnect(context)
         }
+    }
+
+    if (!isPreview) {
+        DisposableEffect(lifecycleOwner, context) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    val nowGranted = PodsService.hasBluetoothPermissions(context)
+                    val wasMissing = !btGranted ||
+                        PodsRepository.state.value.disconnectReason == DisconnectReason.MISSING_PERMISSION
+                    btGranted = nowGranted
+                    if (nowGranted) {
+                        btDenied = false
+                        if (wasMissing && AppSettings.onboardingCompleted.value) {
+                            PodsService.requestReconnect(context)
+                        }
+                    }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+    }
+
+    val effectiveDisconnectReason = when {
+        state.isConnected || state.connectionState == ConnectionState.CONNECTING -> DisconnectReason.NONE
+        !isPreview && !btGranted -> DisconnectReason.MISSING_PERMISSION
+        else -> state.disconnectReason
+    }
+
+    val onRequestBtPermission: () -> Unit = {
+        btLauncher.launch(
+            arrayOf(
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN,
+            ),
+        )
+    }
+    val onOpenAppSettings: () -> Unit = { openDashboardAppSettings(context) }
+    val onOpenBluetoothSettings: () -> Unit = { openDashboardBluetoothSettings(context) }
+    val onReconnect: () -> Unit = { PodsService.requestReconnect(context) }
+
+    val setQuickEqEnabled: (Boolean) -> Unit = { enabled ->
+        PodsRepository.autoEq.setQuickEnabled(enabled)
+        if (enabled && PodsRepository.autoEq.state.value.enabled) {
+            AppSettings.set(AppSettings.autoEqEnabled, true)
+        }
+        PodsRepository.notifySettingsChanged()
     }
 
     if (wc == WidthClass.Expanded || shortWindow) {
@@ -133,6 +217,12 @@ fun DashboardScreen(
                 item {
                     HeroStageCard(
                         state = state,
+                        disconnectReason = effectiveDisconnectReason,
+                        btPermissionDenied = btDenied,
+                        onRequestBtPermission = onRequestBtPermission,
+                        onOpenAppSettings = onOpenAppSettings,
+                        onOpenBluetoothSettings = onOpenBluetoothSettings,
+                        onReconnect = onReconnect,
                         auraTintEnabled = ancAuraTint,
                         compact = shortWindow,
                     )
@@ -152,7 +242,7 @@ fun DashboardScreen(
                     QuickAutoEqCard(
                         eqState = eqState,
                         onOpenEq = onOpenEq,
-                        onToggleBypass = toggleEq,
+                        onSetQuickEnabled = setQuickEqEnabled,
                     )
                 }
                 if (smartAudioCaps.isNotEmpty()) {
@@ -160,6 +250,7 @@ fun DashboardScreen(
                 }
                 item {
                     FeatureBentoSection(
+                        enabled = state.isConnected,
                         onOpenControls = onOpenControls,
                         onOpenHearing = onOpenHearing,
                     )
@@ -182,6 +273,12 @@ fun DashboardScreen(
             item {
                 HeroStageCard(
                     state = state,
+                    disconnectReason = effectiveDisconnectReason,
+                    btPermissionDenied = btDenied,
+                    onRequestBtPermission = onRequestBtPermission,
+                    onOpenAppSettings = onOpenAppSettings,
+                    onOpenBluetoothSettings = onOpenBluetoothSettings,
+                    onReconnect = onReconnect,
                     auraTintEnabled = ancAuraTint,
                     compact = false,
                 )
@@ -194,7 +291,7 @@ fun DashboardScreen(
                 QuickAutoEqCard(
                     eqState = eqState,
                     onOpenEq = onOpenEq,
-                    onToggleBypass = toggleEq,
+                    onSetQuickEnabled = setQuickEqEnabled,
                 )
             }
             if (smartAudioCaps.isNotEmpty()) {
@@ -202,6 +299,7 @@ fun DashboardScreen(
             }
             item {
                 FeatureBentoSection(
+                    enabled = state.isConnected,
                     onOpenControls = onOpenControls,
                     onOpenHearing = onOpenHearing,
                 )
@@ -210,21 +308,57 @@ fun DashboardScreen(
     }
 }
 
+private fun openDashboardAppSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
+private fun openDashboardBluetoothSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+}
+
 @Composable
 private fun HeroStageCard(
     state: PodsUiState,
+    disconnectReason: DisconnectReason,
+    btPermissionDenied: Boolean,
+    onRequestBtPermission: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onReconnect: () -> Unit,
     auraTintEnabled: Boolean,
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val richHaptics = rememberRichHaptics()
+    val isConnecting = state.connectionState == ConnectionState.CONNECTING
     val auraMode = when (state.listeningMode) {
         ListeningMode.OFF -> ListeningAuraMode.OFF
         ListeningMode.TRANSPARENCY -> ListeningAuraMode.TRANSPARENCY
         ListeningMode.ADAPTIVE -> ListeningAuraMode.ADAPTIVE
         ListeningMode.ANC -> ListeningAuraMode.ANC
     }
+    val artworkAlpha by animateFloatAsState(
+        targetValue = when (state.connectionState) {
+            ConnectionState.CONNECTED -> 1f
+            ConnectionState.CONNECTING -> 0.72f
+            ConnectionState.DISCONNECTED -> 0.42f
+        },
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "heroArtworkAlpha",
+    )
     Surface(
         modifier = modifier.fillMaxWidth().seamGraphic(),
         shape = ContinuousRoundedCornerShape(if (compact) 26.dp else 32.dp),
@@ -246,9 +380,11 @@ private fun HeroStageCard(
                     text = when {
                         state.previewDemoMode -> stringResource(R.string.status_demo)
                         state.isConnected -> stringResource(R.string.status_connected)
+                        isConnecting -> stringResource(R.string.status_connecting)
                         else -> stringResource(R.string.status_disconnected)
                     },
                     active = state.isConnected,
+                    connecting = isConnecting,
                 )
                 if (state.previewDemoMode) {
                     Surface(
@@ -272,57 +408,114 @@ private fun HeroStageCard(
             Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
             AirPodsHeroArtwork(
                 formFactor = state.model.formFactor,
-                auraMode = if (state.isConnected) auraMode else ListeningAuraMode.OFF,
-                leftInEar = state.earDetection.leftInEar || !state.isConnected,
-                rightInEar = state.earDetection.rightInEar || !state.isConnected,
-                chargingCaseOpen = state.bleLidOpen || state.caseBattery.isCharging,
-                auraTintEnabled = auraTintEnabled,
+                auraMode = if (state.isConnected && auraTintEnabled) auraMode else ListeningAuraMode.OFF,
+                leftInEar = state.isConnected && state.earDetection.leftInEar,
+                rightInEar = state.isConnected && state.earDetection.rightInEar,
+                chargingCaseOpen = state.isConnected && (state.bleLidOpen || state.caseBattery.isCharging),
+                auraTintEnabled = auraTintEnabled && state.isConnected,
+                modifier = Modifier.alpha(artworkAlpha),
                 size = if (compact) 132.dp else 192.dp,
             )
             Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
+
+            val heroTitle = when {
+                state.deviceName.isNotBlank() -> state.deviceName
+                isConnecting -> stringResource(R.string.status_connecting)
+                else -> stringResource(R.string.hero_not_connected_title)
+            }
+            val showModelSubtitle = (state.isConnected || isConnecting || state.deviceAddress != null) &&
+                !heroTitle.equals(state.model.shortName, ignoreCase = true)
 
             Column(
                 modifier = Modifier.seamText(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = state.deviceName,
+                    text = heroTitle,
                     style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (!state.deviceName.equals(state.model.shortName, ignoreCase = true)) {
-                        Text(
-                            text = state.model.shortName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
-                    if (state.firmwareVersion != null) {
-                        Surface(shape = CircleShape, color = scheme.surfaceContainerHighest) {
+                if (showModelSubtitle || state.firmwareVersion != null || state.isConnected) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (showModelSubtitle) {
                             Text(
-                                text = state.firmwareVersion,
-                                style = MaterialTheme.typography.labelSmall.centered(),
+                                text = state.model.shortName,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = scheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                        if (state.firmwareVersion != null) {
+                            Surface(shape = CircleShape, color = scheme.surfaceContainerHighest) {
+                                Text(
+                                    text = state.firmwareVersion,
+                                    style = MaterialTheme.typography.labelSmall.centered(),
+                                    color = scheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        if (state.isConnected) {
+                            val wearing = state.earDetection.leftInEar || state.earDetection.rightInEar
+                            Text(
+                                text = if (wearing) stringResource(R.string.status_in_ear) else stringResource(R.string.status_out_of_ear),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (wearing) scheme.primary else scheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Medium,
                             )
                         }
                     }
-                    if (state.isConnected) {
-                        val wearing = state.earDetection.leftInEar || state.earDetection.rightInEar
-                        Text(
-                            text = if (wearing) stringResource(R.string.status_in_ear) else stringResource(R.string.status_out_of_ear),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (wearing) scheme.primary else scheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium,
-                        )
+                }
+
+                if (!state.isConnected) {
+                    Spacer(Modifier.height(8.dp))
+                    val guidanceText = when {
+                        isConnecting -> stringResource(R.string.connecting_desc)
+                        disconnectReason == DisconnectReason.MISSING_PERMISSION ->
+                            stringResource(R.string.disconnect_missing_permission_desc)
+                        disconnectReason == DisconnectReason.BLUETOOTH_OFF ->
+                            stringResource(R.string.disconnect_bluetooth_off_desc)
+                        disconnectReason == DisconnectReason.NO_PAIRED_DEVICE ->
+                            stringResource(R.string.disconnect_no_paired_desc)
+                        disconnectReason == DisconnectReason.CONNECTION_FAILED ->
+                            stringResource(R.string.disconnect_connection_failed_desc)
+                        else -> stringResource(R.string.disconnect_ready_desc)
+                    }
+                    Text(
+                        text = guidanceText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (!isConnecting) {
+                        Spacer(Modifier.height(12.dp))
+                        val (ctaLabel, ctaAction) = when (disconnectReason) {
+                            DisconnectReason.MISSING_PERMISSION -> if (btPermissionDenied) {
+                                stringResource(R.string.action_open_app_settings) to onOpenAppSettings
+                            } else {
+                                stringResource(R.string.action_grant_permission) to onRequestBtPermission
+                            }
+                            DisconnectReason.BLUETOOTH_OFF,
+                            DisconnectReason.NO_PAIRED_DEVICE,
+                            -> stringResource(R.string.action_open_bt_settings) to onOpenBluetoothSettings
+                            DisconnectReason.CONNECTION_FAILED,
+                            DisconnectReason.NONE,
+                            -> stringResource(R.string.action_reconnect) to onReconnect
+                        }
+                        Button(
+                            onClick = {
+                                richHaptics.liftOff()
+                                ctaAction()
+                            },
+                        ) {
+                            Text(ctaLabel)
+                        }
                     }
                 }
             }
@@ -331,20 +524,32 @@ private fun HeroStageCard(
 }
 
 @Composable
-private fun StatusPill(text: String, active: Boolean) {
+private fun StatusPill(text: String, active: Boolean, connecting: Boolean = false) {
     val scheme = MaterialTheme.colorScheme
     val bg by animateColorAsState(
-        targetValue = if (active) scheme.primaryContainer else scheme.surfaceContainerHighest,
+        targetValue = when {
+            active -> scheme.primaryContainer
+            connecting -> scheme.secondaryContainer
+            else -> scheme.surfaceContainerHighest
+        },
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "statusBg",
     )
     val dot by animateColorAsState(
-        targetValue = if (active) scheme.onPrimaryContainer else scheme.outline,
+        targetValue = when {
+            active -> scheme.onPrimaryContainer
+            connecting -> scheme.onSecondaryContainer
+            else -> scheme.outline
+        },
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "statusDot",
     )
     val fg by animateColorAsState(
-        targetValue = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        targetValue = when {
+            active -> scheme.onPrimaryContainer
+            connecting -> scheme.onSecondaryContainer
+            else -> scheme.onSurfaceVariant
+        },
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "statusFg",
     )
@@ -362,6 +567,7 @@ private fun StatusPill(text: String, active: Boolean) {
 private fun ListeningModeSection(state: PodsUiState) {
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
+    val enabled = state.isConnected
     val supported = supportedListeningModes(
         capabilities = state.model.capabilities,
         allowOff = state.controls.allowOffListeningMode,
@@ -377,7 +583,10 @@ private fun ListeningModeSection(state: PodsUiState) {
         }
         mode to label
     }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         SectionLabel(stringResource(R.string.section_listening))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -392,7 +601,9 @@ private fun ListeningModeSection(state: PodsUiState) {
                 }
                 ToggleButton(
                     checked = checked,
+                    enabled = enabled,
                     onCheckedChange = {
+                        if (!enabled) return@ToggleButton
                         haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                         PodsRepository.setListeningMode(mode)
                     },
@@ -452,13 +663,16 @@ private fun ListeningModeSection(state: PodsUiState) {
                     }
                     Slider(
                         value = localAdaptiveStrength.toFloat(),
+                        enabled = enabled,
                         onValueChange = { raw ->
+                            if (!enabled) return@Slider
                             val next = raw.toInt()
                             isDraggingAdaptive = true
                             localAdaptiveStrength = next
                             adaptiveCoalescer.onValueChanged(next)
                         },
                         onValueChangeFinished = {
+                            if (!enabled) return@Slider
                             isDraggingAdaptive = false
                             adaptiveCoalescer.onValueChangeFinished(localAdaptiveStrength)
                         },
@@ -597,7 +811,7 @@ private fun InlineBatteryMeter(
 private fun QuickAutoEqCard(
     eqState: AutoEqUiState,
     onOpenEq: () -> Unit,
-    onToggleBypass: () -> Unit,
+    onSetQuickEnabled: (Boolean) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val isOn = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
@@ -647,15 +861,23 @@ private fun QuickAutoEqCard(
                                 color = scheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "${eqState.intensityPercent}%",
+                                text = if (eqState.inCallBypass) {
+                                    stringResource(R.string.eq_status_yielded_call)
+                                } else {
+                                    "${eqState.intensityPercent}%"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = scheme.primary,
+                                color = if (eqState.inCallBypass) scheme.onSurfaceVariant else scheme.primary,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
                     }
                 }
-                Switch(checked = isOn, onCheckedChange = { onToggleBypass() })
+                Switch(
+                    checked = isOn,
+                    enabled = !eqState.inCallBypass,
+                    onCheckedChange = onSetQuickEnabled,
+                )
             }
             Box(
                 modifier = Modifier
@@ -685,7 +907,11 @@ private fun SmartAudioSection(
 ) {
     if (supportedCapabilities.isEmpty()) return
     val haptic = LocalHapticFeedback.current
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val enabled = state.isConnected
+    Column(
+        modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         SectionLabel(stringResource(R.string.section_smart_audio))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             supportedCapabilities.forEach { capability ->
@@ -694,7 +920,9 @@ private fun SmartAudioSection(
                         icon = YoinSymbols.Mic,
                         label = stringResource(R.string.toggle_conversation_awareness),
                         checked = state.conversationalAwareness,
+                        enabled = enabled,
                         onClick = {
+                            if (!enabled) return@SmartChipTile
                             haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                             PodsRepository.setConversationalAwareness(!state.conversationalAwareness)
                         },
@@ -704,7 +932,9 @@ private fun SmartAudioSection(
                         icon = YoinSymbols.VolumeUp,
                         label = stringResource(R.string.toggle_personalized_volume),
                         checked = state.personalizedVolume,
+                        enabled = enabled,
                         onClick = {
+                            if (!enabled) return@SmartChipTile
                             haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                             PodsRepository.setPersonalizedVolume(!state.personalizedVolume)
                         },
@@ -714,7 +944,9 @@ private fun SmartAudioSection(
                         icon = YoinSymbols.Waves,
                         label = stringResource(R.string.toggle_loud_sound),
                         checked = state.loudSoundReduction,
+                        enabled = enabled,
                         onClick = {
+                            if (!enabled) return@SmartChipTile
                             haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
                             PodsRepository.setLoudSoundReduction(!state.loudSoundReduction)
                         },
@@ -732,22 +964,26 @@ private fun SmartChipTile(
     icon: ImageVector,
     label: String,
     checked: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val bg by animateColorAsState(
-        targetValue = if (checked) scheme.primaryContainer else scheme.surfaceContainer,
+        targetValue = if (enabled && checked) scheme.primaryContainer else scheme.surfaceContainer,
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "smartBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (checked) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        targetValue = if (enabled && checked) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "smartFg",
     )
     Surface(
-        modifier = modifier.height(78.dp).clip(ContinuousRoundedCornerShape(22.dp)).clickable { onClick() },
+        modifier = modifier
+            .height(78.dp)
+            .clip(ContinuousRoundedCornerShape(22.dp))
+            .clickable(enabled = enabled) { onClick() },
         shape = ContinuousRoundedCornerShape(22.dp),
         color = bg,
     ) {
@@ -767,16 +1003,21 @@ private fun SmartChipTile(
 
 @Composable
 private fun FeatureBentoSection(
+    enabled: Boolean,
     onOpenControls: () -> Unit,
     onOpenHearing: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         SectionLabel(stringResource(R.string.section_more))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BentoSquareCard(
                 icon = YoinSymbols.Headphones,
                 title = stringResource(R.string.entry_controls),
                 subtitle = stringResource(R.string.entry_controls_sub),
+                enabled = enabled,
                 onClick = onOpenControls,
                 modifier = Modifier.weight(1f),
             )
@@ -784,6 +1025,7 @@ private fun FeatureBentoSection(
                 icon = YoinSymbols.Sparkle,
                 title = stringResource(R.string.entry_hearing),
                 subtitle = stringResource(R.string.entry_hearing_sub),
+                enabled = enabled,
                 onClick = onOpenHearing,
                 modifier = Modifier.weight(1f),
             )
@@ -796,6 +1038,7 @@ private fun BentoSquareCard(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -804,7 +1047,7 @@ private fun BentoSquareCard(
         modifier = modifier
             .height(124.dp)
             .clip(ContinuousRoundedCornerShape(24.dp))
-            .clickable { onClick() },
+            .clickable(enabled = enabled) { onClick() },
         shape = ContinuousRoundedCornerShape(24.dp),
         color = scheme.surfaceContainer,
     ) {

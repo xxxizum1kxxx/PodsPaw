@@ -142,7 +142,7 @@ class PodsNotificationManager(private val context: Context) {
         showActions: Boolean,
     ): LiveRenderKey {
         val (title, body) = formatLiveNotificationContent(
-            deviceName = deviceName,
+            deviceName = deviceName.ifBlank { context.getString(R.string.app_name) },
             modeLabel = listeningMode.localizedLabel(context),
             batterySummary = batterySummary,
             eqTag = eqTag,
@@ -312,7 +312,7 @@ class PodsNotificationManager(private val context: Context) {
         if (!state.isConnected || !AppSettings.lowBatteryAlertEnabled.value) {
             manager.cancel(NOTIF_ID_BATTERY_ALERT)
         } else if (allowedToPost && lowBatteryAlerts.isNotEmpty()) {
-            val deviceName = lowBatteryAlerts.first().deviceName
+            val deviceName = lowBatteryAlerts.first().deviceName.ifBlank { context.getString(R.string.app_name) }
             val summary = lowBatteryAlerts.joinToString("   ") { alert ->
                 val label = when (alert.component) {
                     BatteryComponent.LEFT -> context.getString(R.string.battery_left)

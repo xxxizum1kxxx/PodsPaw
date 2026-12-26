@@ -45,7 +45,7 @@ class PodsQuickSettingsService : TileService() {
         if (PodsRepository.state.value.isConnected) {
             PodsRepository.cycleListeningMode()
         } else {
-            PodsService.startIfNeeded(this)
+            PodsService.requestReconnect(this)
             launchQuickSettingsSheet()
         }
         updateTile()

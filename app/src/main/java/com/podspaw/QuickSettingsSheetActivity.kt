@@ -35,7 +35,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
+import com.podspaw.feature.dashboard.supportedListeningModes
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
@@ -82,6 +84,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                             modifier = Modifier.padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
+                            val displayName = state.deviceName.ifBlank { stringResource(R.string.app_name) }
                             if (!state.isConnected) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -89,7 +92,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = state.deviceName,
+                                        text = displayName,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -115,7 +118,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     FilledTonalButton(
-                                        onClick = { PodsService.startIfNeeded(this@QuickSettingsSheetActivity) },
+                                        onClick = { PodsService.requestReconnect(this@QuickSettingsSheetActivity) },
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(
@@ -152,9 +155,12 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = state.deviceName,
+                                        text = displayName,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
                                     if (state.batterySummary.isNotBlank()) {
                                         Surface(shape = CircleShape, color = scheme.surfaceContainerHighest) {
@@ -167,57 +173,82 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                val modes = buildList {
-                                    if (state.controls.allowOffListeningMode) {
-                                        add(ListeningMode.OFF to stringResource(R.string.mode_off))
+                                val supportedModes = supportedListeningModes(
+                                    capabilities = state.model.capabilities,
+                                    allowOff = state.controls.allowOffListeningMode,
+                                    currentMode = state.listeningMode,
+                                )
+                                if (supportedModes.isNotEmpty()) {
+                                    val modes = supportedModes.map { mode ->
+                                        val label = when (mode) {
+                                            ListeningMode.OFF -> stringResource(R.string.mode_off)
+                                            ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
+                                            ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive)
+                                            ListeningMode.ANC -> stringResource(R.string.mode_anc_short)
+                                        }
+                                        mode to label
                                     }
-                                    add(ListeningMode.TRANSPARENCY to stringResource(R.string.mode_transparency_short))
-                                    add(ListeningMode.ADAPTIVE to stringResource(R.string.mode_adaptive))
-                                    add(ListeningMode.ANC to stringResource(R.string.mode_anc_short))
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                                ) {
-                                    modes.forEachIndexed { idx, (mode, label) ->
-                                        val checked = state.listeningMode == mode
-                                        ToggleButton(
-                                            checked = checked,
-                                            onCheckedChange = { PodsRepository.setListeningMode(mode) },
-                                            shapes = when (idx) {
-                                                0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                                modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                                else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                            },
-                                            colors = ToggleButtonDefaults.toggleButtonColors(
-                                                containerColor = scheme.surfaceContainer,
-                                                checkedContainerColor = scheme.primaryContainer,
-                                                checkedContentColor = scheme.onPrimaryContainer,
-                                            ),
-                                            contentPadding = PaddingValues(horizontal = 4.dp),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Text(
-                                                label,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                                    ) {
+                                        modes.forEachIndexed { idx, (mode, label) ->
+                                            val checked = state.listeningMode == mode
+                                            ToggleButton(
+                                                checked = checked,
+                                                onCheckedChange = { PodsRepository.setListeningMode(mode) },
+                                                shapes = when (idx) {
+                                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                                                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                                                },
+                                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                                    containerColor = scheme.surfaceContainer,
+                                                    checkedContainerColor = scheme.primaryContainer,
+                                                    checkedContentColor = scheme.onPrimaryContainer,
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 4.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text(
+                                                    label,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
                                         }
                                     }
                                 }
+                                val isEqOn = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = eqState.activeProfile.targetCurve.displayName,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
+                                    Column {
+                                        Text(
+                                            text = eqState.activeProfile.targetCurve.displayName,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        if (eqState.inCallBypass) {
+                                            Text(
+                                                text = stringResource(R.string.eq_status_yielded_call),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = scheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
                                     Switch(
-                                        checked = eqState.enabled && !eqState.bypassed,
-                                        onCheckedChange = { PodsRepository.autoEq.toggleBypass() },
+                                        checked = isEqOn,
+                                        enabled = !eqState.inCallBypass,
+                                        onCheckedChange = { enabled ->
+                                            PodsRepository.autoEq.setQuickEnabled(enabled)
+                                            if (enabled && PodsRepository.autoEq.state.value.enabled) {
+                                                AppSettings.set(AppSettings.autoEqEnabled, true)
+                                            }
+                                            PodsRepository.notifySettingsChanged()
+                                        },
                                     )
                                 }
                             }

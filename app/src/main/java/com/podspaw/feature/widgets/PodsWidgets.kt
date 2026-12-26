@@ -54,7 +54,7 @@ object PodsWidgetUpdater {
         )
         val rv = RemoteViews(context.packageName, R.layout.widget_battery).apply {
             setOnClickPendingIntent(R.id.widget_battery_root, openPending)
-            setTextViewText(R.id.widget_device_name, state.deviceName)
+            setTextViewText(R.id.widget_device_name, state.deviceName.ifBlank { context.getString(R.string.app_name) })
             setTextViewText(R.id.widget_left_label, context.getString(R.string.battery_left))
             setTextViewText(R.id.widget_right_label, context.getString(R.string.battery_right))
             setTextViewText(R.id.widget_case_label, context.getString(R.string.battery_case))
@@ -112,7 +112,7 @@ object PodsWidgetUpdater {
         )
 
         val rv = RemoteViews(context.packageName, R.layout.widget_noise_control).apply {
-            setTextViewText(R.id.widget_nc_title, state.deviceName)
+            setTextViewText(R.id.widget_nc_title, state.deviceName.ifBlank { context.getString(R.string.app_name) })
             setTextViewText(R.id.widget_nc_status, context.getString(R.string.status_disconnected))
             setViewVisibility(R.id.widget_nc_status, if (state.isConnected) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.widget_nc_header, sheetPending)
@@ -120,7 +120,11 @@ object PodsWidgetUpdater {
 
             setViewVisibility(
                 R.id.widget_mode_off,
-                if (state.controls.allowOffListeningMode) View.VISIBLE else View.GONE,
+                if (state.controls.allowOffListeningMode || state.listeningMode == ListeningMode.OFF) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                },
             )
 
             val buttons = listOf(
@@ -142,7 +146,9 @@ object PodsWidgetUpdater {
                     else -> R.color.widget_text_muted
                 }
                 setColorStateList(viewId, "setTextColor", textColorRes)
-                setOnClickPendingIntent(viewId, modePending(mode, req))
+                // Only invoke foreground service mode changes while connected; when disconnected
+                // open the quick recovery sheet to avoid API 34+ FGS permission crashes.
+                setOnClickPendingIntent(viewId, if (state.isConnected) modePending(mode, req) else sheetPending)
             }
         }
         ids.forEach { manager.updateAppWidget(it, rv) }

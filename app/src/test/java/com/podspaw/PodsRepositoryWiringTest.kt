@@ -10,11 +10,15 @@ import com.podspaw.data.ControlsConfig
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.AacpOpcodes
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.AttHandle
+import com.podspaw.protocol.AttStructs
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.StemPressBudType
+import com.podspaw.protocol.StemPressType
 import com.podspaw.protocol.TransparencyConfig
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -46,8 +50,13 @@ class PodsRepositoryWiringTest {
         PodsRepository.onPersistEqState = { persistCalls++ }
         PodsRepository.onStateUpdatedForNotification = { notifCalls++ }
         // Reset controls and hearing aid baseline deterministically without emitting wire packets.
+        PodsRepository.onConnected("AirPods Pro 2", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro2USBC)
         PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
         PodsRepository.updateHearingAid(HearingAidConfig(enabled = false), fromRemote = true)
+        sentAacp.clear()
+        sentAtt.clear()
+        persistCalls = 0
+        notifCalls = 0
     }
 
     @After
@@ -56,10 +65,12 @@ class PodsRepositoryWiringTest {
         PodsRepository.headphoneAccommodationClockMs = { System.currentTimeMillis() }
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSendAttWrite = null
+        PodsRepository.onCameraShutterTrigger = null
         PodsRepository.onPersistEqState = null
         PodsRepository.onStateUpdatedForNotification = null
         PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
         PodsRepository.updateHearingAid(HearingAidConfig(enabled = false), fromRemote = true)
+        PodsRepository.onDisconnected()
         PodsRepository.autoEq.updateTilt { PersonalTiltConfig() }
     }
 
@@ -228,6 +239,9 @@ class PodsRepositoryWiringTest {
         PodsRepository.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE_CONFIGS, byteArrayOf(0x0A))
         PodsRepository.applyRemoteControlCommand(ControlCommandId.SLEEP_DETECTION_CONFIG, byteArrayOf(0x01))
         PodsRepository.applyRemoteControlCommand(ControlCommandId.CROWN_ROTATION_DIRECTION, byteArrayOf(0x01))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_MODE, byteArrayOf(0x03, 0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CALL_MANAGEMENT_CONFIG, byteArrayOf(0x00, 0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.STEM_CONFIG, byteArrayOf(0x01))
         PodsRepository.applyRemoteControlCommand(ControlCommandId.HEARING_AID, byteArrayOf(0x01, 0x01))
 
         assertTrue("Remote sync must never echo AACP packets", sentAacp.isEmpty())
@@ -249,6 +263,10 @@ class PodsRepositoryWiringTest {
         assertEquals(0x0A, s.controls.listeningCycleMask)
         assertTrue(s.controls.pauseOnSleep)
         assertTrue(s.controls.crownRotationReversed)
+        assertEquals(StemPressAction.OFF, s.controls.rightPressAndHold)
+        assertEquals(StemPressAction.DIGITAL_ASSISTANT, s.controls.leftPressAndHold)
+        assertEquals(1, s.controls.muteCallAction)
+        assertTrue(s.controls.cameraControlEnabled)
         assertTrue(s.hearingAidConfig.enabled)
 
         PodsRepository.applyRemoteControlCommand(ControlCommandId.HEARING_ASSIST_CONFIG, byteArrayOf(0x02))
@@ -273,6 +291,57 @@ class PodsRepositoryWiringTest {
         notifCalls = 0
         PodsRepository.notifySettingsChanged()
         assertEquals(1, notifCalls)
+    }
+
+    @Test
+    fun rightPressAndHoldEditEncodesRightWithoutOverwritingLeft() {
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_MODE, byteArrayOf(0x01, 0x02))
+        sentAacp.clear()
+
+        PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.OFF) }
+
+        val clickHoldPayload = controlPackets().last { it.first == ControlCommandId.CLICK_HOLD_MODE }.second
+        assertEquals(3.toByte(), clickHoldPayload[0]) // right = OFF
+        assertEquals(2.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT preserved
+    }
+
+    @Test
+    fun cameraControlEnabledGatesStemPressShutterHandling() {
+        val triggered = mutableListOf<Pair<StemPressType, StemPressBudType>>()
+        PodsRepository.onCameraShutterTrigger = { type, bud -> triggered += type to bud }
+
+        PodsRepository.updateControls { it.copy(cameraControlEnabled = false) }
+        assertFalse(PodsRepository.onStemPress(StemPressType.SINGLE_PRESS, StemPressBudType.RIGHT))
+        assertTrue(triggered.isEmpty())
+
+        PodsRepository.updateControls { it.copy(cameraControlEnabled = true) }
+        assertTrue(PodsRepository.onStemPress(StemPressType.SINGLE_PRESS, StemPressBudType.RIGHT))
+        assertEquals(listOf(StemPressType.SINGLE_PRESS to StemPressBudType.RIGHT), triggered)
+        assertFalse(PodsRepository.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.LEFT))
+    }
+
+    @Test
+    fun hearingAidDisableEmitsToggleOffAndAttDecodePreservesDisabledState() {
+        PodsRepository.updateHearingAid(HearingAidConfig(enabled = true), fromRemote = true)
+        sentAacp.clear()
+        sentAtt.clear()
+
+        PodsRepository.updateHearingAid(HearingAidConfig(enabled = false))
+        val haToggle = controlPackets().last { it.first == ControlCommandId.HEARING_AID }.second
+        assertEquals(0x01.toByte(), haToggle[0])
+        assertEquals(0x02.toByte(), haToggle[1])
+
+        // Simulate inbound ATT Hearing Aid update while Hearing Aid power is OFF
+        sentAacp.clear()
+        sentAtt.clear()
+        val rawAtt = AttStructs.encodeHearingAid(HearingAidConfig(enabled = false, amplification = 0.4f))
+        val decoded = AttStructs.decodeHearingAid(rawAtt, currentEnabled = PodsRepository.state.value.hearingAidConfig.enabled)!!
+        PodsRepository.updateHearingAid(decoded, rawTemplate = rawAtt, fromRemote = true)
+
+        assertFalse("Inbound ATT update must not reset Hearing Aid enabled to true", PodsRepository.state.value.hearingAidConfig.enabled)
+        assertEquals(0.4f, PodsRepository.state.value.hearingAidConfig.amplification, 0.01f)
+        assertTrue(sentAacp.isEmpty())
+        assertTrue(sentAtt.isEmpty())
     }
 
     @Test
