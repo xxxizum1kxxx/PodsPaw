@@ -37,28 +37,39 @@
 - **Lower Sections**: Calm **Auto-EQ** quick row (profile name, mini curve, toggle), **Smart Audio** connected text-only toggle group (`Conversational Awareness`, `Personalized Volume`, `Loud Sound Reduction`), and two text-only entry blocks (**Controls & Gestures**, **Hearing & Transparency**) without icons or arrows.
 
 ### Sub-page: Controls & Gestures (`feature/controls`)
-- **Signature Visual**: Concentric live head-tracking dome reticle with tabular Pitch / Yaw / Roll readouts.
-- **Grouped Tonal Rows**: Head (`Head tracking`, `Head gestures`), Press & hold (Left/Right + stem cycle mask), Rhythm (press speed, hold duration, volume swipe), Calls (answer/mute/end), Microphone side, Wear (`One-bud ANC`, `Pause on sleep`, `Allow Off mode`, `Camera control`, `Crown reverse` on Max), and Name (opens `ModalBottomSheet` rename editor).
+Organized as a calm 4-group hub with dedicated Level-2 sub-pages (pushed via the multi-level `SubDestination` navigation stack with parent-revealing predictive back):
+- **Press & hold**: Left/Right stem actions and listening-mode cycle mask.
+- **Gestures & interaction**:
+  - **Head tracking & gestures** (Level-2 `HeadTrackingScreen`): concentric live head-tracking dome reticle with tabular Pitch / Yaw / Roll readouts, calibration status, `Head tracking` switch (auto-stopped on exit), and `Head gestures` switch with nested `Head gesture sound cues` toggle.
+  - **Press timing & touch** (Level-2 `StemTimingScreen`): `Press speed`, `Hold duration`, and model-gated `Volume swipe` with nested `Volume swipe speed`.
+  - Model-gated `Camera control` and `Reverse Digital Crown` switches.
+- **Calls & audio**:
+  - **Calls & microphone** (Level-2 `CallsAndMicScreen`): call actions (answer/mute/end) and microphone side (`Automatic` / `Right` / `Left`).
+  - Coalesced `Tone volume` slider, `One-bud ANC`, and `Allow Off mode` switches.
+- **Device & battery**: `Pause on sleep`, `Optimized battery charging`, `Device name` (opens `ModalBottomSheet` rename editor), and `Disconnect AirPods`.
 
 ### Sub-page: Hearing & Transparency (`feature/hearing`)
-- **Signature Visual**: Draggable 8-band Left/Right audiogram (`125 Hz – 8 kHz`, `0–60 dB HL`) with connected ear selector and accessible `-5` / `+5` dB step controls.
-- **Grouped Tonal Rows**: **Custom transparency** (enable switch + coalesced Amplification, Balance, Tone, Ambient noise reduction sliders, Conversation boost switch, Reset row), **Hearing aid** (enable switch + audiogram + coalesced Own voice slider, Media/Phone assist switches, Reset confirmation sheet + calm text-only safety notice), and **Hearing protection** (`Loud sound reduction`).
+Split into a scannable overview plus two focused Level-2 sub-pages:
+- **Overview (`HearingScreen`)**: ATT status notice (when unavailable or blocked), **Listening assistance** entries (**Custom transparency**, **Hearing aid** with live On/Off values), **Hearing protection** (`Loud sound reduction`, model-gated `Hearing Protection (PPE)`), and calm text-only safety notice.
+- **Custom transparency** (Level-2 `CustomTransparencyScreen`): master toggle collapsing **Sound tuning** (coalesced Amplification, Balance, Tone, Ambient noise reduction sliders) and **Speech & reset** (`Conversation boost` switch, Reset row).
+- **Hearing aid** (Level-2 `HearingAidScreen`): master toggle collapsing **Audiogram** (draggable 8-band L/R editor, `250 Hz – 8 kHz`, `0–60 dB HL`, connected ear selector, accessible `-5` / `+5` dB steppers), **Sound tuning** (Amplification, Balance, Tone, Ambient reduction, Own voice), and **Assistance & controls** (`Conversation boost`, `Swipe to control amplification`, `Media assist`, `Phone assist`, Reset confirmation `ModalBottomSheet`).
 - Continuous slider and audiogram drags coalesce outbound writes via `SliderWriteCoalescer` and commit immediately on release.
 
 ### Tab 2: Auto-EQ (`feature/eq`)
 - **Signature Visual**: Interactive logarithmic **FR Curve Canvas** (`20 Hz – 20 kHz`, `-15 dB` to `+15 dB`) with 4 toggleable curve layers (Raw, Target, Delta, Result) and draggable PEQ nodes in Pro mode.
 - **Simple / Pro Modes**: Connected segmented toggle in the header.
-- **Grouped Tonal Rows**: Target curve chips (built-in B&K 5128 / AutoEQ presets + custom presets), **Tone / Personal JM-1 tilt** sliders & treble guard switch, **Intensity & Engine** (`0%–150%` intensity slider, Auto-match switch, Global / Per-session segmented control), **Parametric bands** (connected tonal list, import/export Equalizer APO `.txt`, add/edit/delete/undo), and **Hardware 3-band EQ** (enable switch + coalesced Low/Mid/High sliders).
+- **Grouped Tonal Rows**: Target curve chips (built-in B&K 5128 / AutoEQ presets + custom presets), **Tone / Personal JM-1 tilt** sliders & treble guard switch, **Intensity & engine** (`0%–150%` intensity slider, Auto-match switch, Global / Per-session segmented control in Pro mode), **Parametric bands** (connected tonal list, import/export Equalizer APO `.txt`, add/edit/delete/undo), and **Hardware 3-band EQ** (master switch collapsing coalesced Low/Mid/High sliders and Reset row when disabled).
 
 ### Tab 3: Settings (`feature/settings`)
-Pure grouped tonal lists with zero hero graphics:
-- **Connection**: Auto-connect, Ear detection play/pause, Preview mode.
-- **Notifications**: Live status, Quick actions, Low-battery alert, Silent standby monitor.
-- **Appearance**: Theme mode, Color style, Morphing seed palette swatches, Seam style, Dynamic color, Mode aura tint, Side rail right (tablets).
-- **Diagnostics & Hardware**:
-  - **Hardware info** (`ModalBottomSheet` backed by isolated `HardwareInfoSlice`): model name, model number, firmware version, hardware revision, serial numbers (case, left, right), link status (`AACP`, `ATT`, `BLE 1%`), connected peers, and ROM / Hidden API / Xposed summary.
-  - **Advanced & diagnostics** (`AdvancedDiagnosticsScreen`): compatibility rows, Preview mode toggle, and live diagnostic log console (copy, share, clear).
-- **About**: Version (tap to copy), Open source licenses (`ModalBottomSheet`), Setup wizard (`OnboardingScreen`).
+Pure grouped tonal lists with zero hero graphics, organized as a 3-group hub routing to focused Level-2 sub-pages:
+- **Preferences**:
+  - **Playback & connection** (Level-2 `PlaybackSettingsScreen`): **Connection & wear** (`Auto-connect`, `Ear detection playback`), **Conversation awareness** (`Pause media while speaking`, nested `Relative volume ducking` and `Duck target volume` slider), and **Audio coexistence** (`Pause Auto-EQ for Hearing Assist`).
+  - **Notifications & system** (Level-2 `SystemSettingsScreen`): **Status notifications** (`Live status`, `Inline controls`, `Silent standby`), **Battery alerts** (`Low battery alert`, nested `Low battery threshold` slider), and **Quick Settings & widgets** (`Quick Settings tile tap`, `Show phone battery in widget`).
+  - **Appearance** (Level-2 `AppearanceSettingsScreen`): **Theme & color** (`Theme`, `Dynamic color`, `Color style`, morphing `Seed palette` swatches) and **Effects & layout** (`Mode aura tint`, `Top-bar seam`, tablet `Side rail on right`).
+- **Diagnostics**:
+  - **Hardware info** (`ModalBottomSheet` backed by isolated `HardwareInfoSlice`): model name, model number, firmware versions, hardware revision, serial numbers (case, left, right), link status (`AACP`, `ATT`, `BLE 1%`), ATT channel state, connected peers, and ROM / Hidden API / Xposed summary.
+  - **Advanced & diagnostics** (`AdvancedDiagnosticsScreen`): **Compatibility & hooks** (ROM, Hidden API, Xposed, Apple VendorID hook), **Testing** (single home for `Preview mode`), and **Diagnostics** live log console (copy, share, clear).
+- **About**: Version (tap to copy), Open source licenses (`ModalBottomSheet`), Setup guide (`OnboardingScreen`).
 
 ## 4. Adaptive Layout Breakpoints
 
