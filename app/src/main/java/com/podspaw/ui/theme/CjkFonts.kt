@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.fonts.FontFamily as PlatformFontFamily
 import android.graphics.fonts.Font as PlatformFont
 import android.graphics.fonts.FontStyle as PlatformFontStyle
-import android.os.Build
 import androidx.annotation.FontRes
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.AndroidFont
@@ -32,7 +31,7 @@ import kotlinx.coroutines.launch
  * squeezes CJK punctuation, which the downloaded cut does not.
  *
  * Each [Font] loads asynchronously: until it lands (or when it can't — offline, no Play
- * services, Android 9 and older), the family's plain resource font is used and Chinese comes
+ * services), the family's plain resource font is used and Chinese comes
  * from the system as before; never an error, never blank text. [preload] starts the download
  * at launch so the first page usually has it already.
  */
@@ -45,7 +44,6 @@ internal object CjkFonts {
     private val Weights = intArrayOf(400, 500, 600, 700)
 
     fun preload(context: Context) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val app = context.applicationContext
         scope.launch { if (neededAsync(app).await()) Weights.forEach { notoAsync(app, it) } }
     }
@@ -106,7 +104,6 @@ internal object CjkFonts {
         override fun loadBlocking(context: Context, font: AndroidFont): android.graphics.Typeface? = null
 
         override suspend fun awaitLoad(context: Context, font: AndroidFont): android.graphics.Typeface? {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
             val f = font as Font
             if (!neededAsync(context.applicationContext).await()) return null
             val noto = notoAsync(context.applicationContext, f.weight.weight).await() ?: return null

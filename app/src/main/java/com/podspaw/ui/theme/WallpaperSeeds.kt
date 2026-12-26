@@ -2,7 +2,6 @@ package com.podspaw.ui.theme
 
 import android.app.WallpaperManager
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -20,11 +19,10 @@ data class SeedPair(val primary: Int, val accent: Int?)
 /**
  * The wallpaper's two seeds for the expressive dynamic theme.
  *
- * - Primary: the system's own dynamic seed hue (`system_accent1`, API 31+), so
+ * - Primary: the system's own dynamic seed hue (`system_accent1`), so
  *   the app keeps the hue the launcher and Settings wear — including a colour
  *   the user picked in Wallpaper & style — only with Expressive's palettes
- *   instead of TonalSpot's grey ones. Before API 31: the wallpaper's first
- *   colour with a hue.
+ *   instead of TonalSpot's grey ones.
  * - Accent: the wallpaper's most vivid other colour ([WallpaperManager]'s
  *   primary / secondary / tertiary) whose hue stands apart from the primary;
  *   else the system tertiary seed (`system_accent3`); else none (Expressive's
@@ -80,7 +78,7 @@ internal object WallpaperSeeds {
 
     /** One process-wide listener on the application context. */
     fun ensureListening(context: Context) {
-        if (listening || Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
+        if (listening) return
         listening = true
         val app = context.applicationContext
         val handler = Handler(Looper.getMainLooper())
@@ -99,7 +97,8 @@ internal object WallpaperSeeds {
     }
 
     private fun read(context: Context): SeedPair? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return null
+        // A system palette that exists but is monochrome: keep it as it is.
+        val system = systemSeeds(context) ?: return null
         val wallpaper = runCatching {
             WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
         }.getOrNull()
@@ -109,13 +108,7 @@ internal object WallpaperSeeds {
             wallpaper?.tertiaryColor,
         ).map { it.toArgb() }
 
-        val system = systemSeeds(context)
-        val primary = when {
-            system != null -> system.first
-            // A system palette that exists but is monochrome: keep it as it is.
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> return null
-            else -> wallpaperColors.firstOrNull { Hct.fromInt(it).chroma >= WallpaperMinChroma } ?: return null
-        }
+        val primary = system.first
         val primaryHct = Hct.fromInt(primary)
         val accent = wallpaperColors
             .map { Hct.fromInt(it) }
@@ -123,13 +116,12 @@ internal object WallpaperSeeds {
             .filter { ExpressiveColorSchemeFactory.hueDistance(it.hue, primaryHct.hue) >= AccentHueGap }
             .maxByOrNull { it.chroma }
             ?.toInt()
-            ?: system?.second
+            ?: system.second
         return SeedPair(primary, accent)
     }
 
-    /** (accent1, accent3) of the system palette, null below API 31 or when it is monochrome. */
+    /** (accent1, accent3) of the system palette, or null when it is monochrome. */
     private fun systemSeeds(context: Context): Pair<Int, Int?>? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
         return runCatching {
             val primary = context.getColor(android.R.color.system_accent1_500)
             if (Hct.fromInt(primary).chroma < SystemMinChroma) return@runCatching null
