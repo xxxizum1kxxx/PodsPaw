@@ -64,6 +64,7 @@ fun FrCurveCanvas(
     selectedBandIndex: Int? = null,
     onSelectBand: ((Int) -> Unit)? = null,
     onDragBand: ((index: Int, newFreqHz: Double, newGainDb: Double) -> Unit)? = null,
+    onDragEnd: (() -> Unit)? = null,
     active: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -221,7 +222,10 @@ fun FrCurveCanvas(
                         draggedIdx = candidate
                     }
                 },
-                onDragEnd = { draggedIdx = -1 },
+                onDragEnd = {
+                    draggedIdx = -1
+                    onDragEnd?.invoke()
+                },
                 onDragCancel = { draggedIdx = -1 },
                 onDrag = { change, _ ->
                     if (draggedIdx in bands.indices) {

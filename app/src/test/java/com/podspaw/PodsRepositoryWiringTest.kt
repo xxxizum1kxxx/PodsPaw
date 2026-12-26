@@ -1,6 +1,11 @@
 package com.podspaw
 
+import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.audio.eq.FilterType
+import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersonalTiltConfig
+import com.podspaw.audio.eq.TargetCurve
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.ControlsConfig
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.StemPressAction
@@ -168,6 +173,39 @@ class PodsRepositoryWiringTest {
         persistCalls = 0
         PodsRepository.autoEq.updateTilt { PersonalTiltConfig(bassShelfDb = 2.0f) }
         assertTrue("Expected onPersistEqState to fire on tilt update", persistCalls > 0)
+    }
+
+    @Test
+    fun selectedProfileIdPersistsAcrossSelectBandEditImportAndDelete() {
+        val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+        PodsRepository.selectProfile(pro3)
+        assertEquals(pro3.id, AppSettings.autoEqSelectedProfileId.value)
+
+        // Band edit forks built-in into custom preset and persists its new ID
+        val forked = PodsRepository.autoEq.createEditableCopy(
+            pro3,
+            pro3.bands + PeqBand(FilterType.PEAKING, 1000.0, 1.0, 1.4),
+        )
+        PodsRepository.autoEq.updateActiveProfileBands(forked)
+        assertEquals(forked.id, AppSettings.autoEqSelectedProfileId.value)
+
+        // Import adds custom profile and persists its ID
+        val imported = pro3.copy(
+            id = "custom_import_wiring_test",
+            name = "Imported Test",
+            targetCurve = TargetCurve.CUSTOM,
+            isBuiltIn = false,
+        )
+        PodsRepository.autoEq.addCustomProfile(imported)
+        assertEquals(imported.id, AppSettings.autoEqSelectedProfileId.value)
+
+        // Deleting active imported profile falls back to its modelKey default and persists it
+        PodsRepository.autoEq.deleteCustomProfile(imported.id)
+        assertEquals("pro3_jm1_tilt", AppSettings.autoEqSelectedProfileId.value)
+
+        // Clean up forked preset so repo singleton stays clean
+        PodsRepository.autoEq.deleteCustomProfile(forked.id)
+        PodsRepository.selectProfile(BuiltInEqCatalog.defaultForModel("airpods_pro_2"))
     }
 
     @Test

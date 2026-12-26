@@ -88,6 +88,15 @@
     <string name="eq_copied">Copied</string>
     <string name="eq_imported">Imported</string>
     <string name="eq_import_empty">No valid filter lines found</string>
+    <string name="eq_import_blank">Paste an Equalizer APO profile first</string>
+    <string name="eq_import_name_label">Preset name (optional)</string>
+    <string name="eq_import_name_hint">e.g. Warm Bass</string>
+    <string name="eq_manage_preset">Manage custom preset</string>
+    <string name="eq_preset_name_label">Preset name</string>
+    <string name="eq_preset_name_empty">Enter a preset name</string>
+    <string name="eq_preset_deleted">Deleted</string>
+    <string name="eq_preset_renamed">Renamed</string>
+    <string name="eq_edit_preset">Edit preset</string>
     <string name="eq_band_freq">Frequency</string>
     <string name="eq_band_gain">Gain</string>
     <string name="eq_band_q">Q factor</string>

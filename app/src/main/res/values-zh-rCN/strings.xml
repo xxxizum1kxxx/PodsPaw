@@ -88,6 +88,15 @@
     <string name="eq_copied">已复制</string>
     <string name="eq_imported">已导入</string>
     <string name="eq_import_empty">未识别到有效滤波行</string>
+    <string name="eq_import_blank">请先粘贴 Equalizer APO 配置</string>
+    <string name="eq_import_name_label">预设名称（可选）</string>
+    <string name="eq_import_name_hint">例如 温暖低频</string>
+    <string name="eq_manage_preset">管理自定义预设</string>
+    <string name="eq_preset_name_label">预设名称</string>
+    <string name="eq_preset_name_empty">请输入预设名称</string>
+    <string name="eq_preset_deleted">已删除</string>
+    <string name="eq_preset_renamed">已重命名</string>
+    <string name="eq_edit_preset">编辑预设</string>
     <string name="eq_band_freq">频率</string>
     <string name="eq_band_gain">增益</string>
     <string name="eq_band_q">Q 值</string>
