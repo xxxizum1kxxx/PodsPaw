@@ -350,4 +350,13 @@ class ExpressiveBackdropCacheTest {
         assertEquals(0.14f, lightBlooms[1].alpha, 1e-5f)
         assertEquals(0.07f, lightBlooms[2].alpha, 1e-5f)
     }
+
+    @Test
+    fun expressivePageBackgroundSubscribesDrawPhaseToSnapshotStates() {
+        var root = File(System.getProperty("user.dir") ?: ".")
+        if (root.name == "app") root = root.parentFile ?: root
+        val bg = File(root, "app/src/main/java/com/podspaw/ui/components/ExpressivePageBackground.kt").readText()
+        assertTrue("settledPalette must use mutableStateOf", bg.contains("val settledPalette = remember { mutableStateOf(targetPalette) }"))
+        assertTrue("drawBehind must unconditionally read crossfadeProgress.value", bg.contains("val animProgress = crossfadeProgress.value"))
+    }
 }

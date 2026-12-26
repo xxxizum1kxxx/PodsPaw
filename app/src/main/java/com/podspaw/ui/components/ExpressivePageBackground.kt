@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -220,8 +221,6 @@ internal class BackdropLayerCache<Layer>(
     }
 }
 
-private class PaletteHolder(var value: BackdropPalette)
-
 /**
  * Yoin's expressive page wash, behind [content]: a vertical wash from
  * `lerp(surfaceContainer, accent, 0.18)` at the top through `surface` to
@@ -272,7 +271,7 @@ fun ExpressivePageBackground(
         )
     }
     val crossfadeProgress = remember { Animatable(1f) }
-    val settledPalette = remember { PaletteHolder(targetPalette) }
+    val settledPalette = remember { mutableStateOf(targetPalette) }
 
     LaunchedEffect(targetPalette) {
         if (targetPalette == settledPalette.value) return@LaunchedEffect
@@ -309,9 +308,13 @@ fun ExpressivePageBackground(
                     val active = cache.activeLayer ?: return@drawBehind
                     val previous = cache.previousLayer
                     val cacheSize = cache.activeCacheSize
+                    // Always read both snapshot states so drawBehind stays subscribed
+                    // even on the initial frame before LaunchedEffect snaps progress to 0f.
+                    val animProgress = crossfadeProgress.value
+                    val currentSettled = settledPalette.value
                     val progress = if (previous != null) {
-                        if (settledPalette.value == targetPalette) {
-                            crossfadeProgress.value.coerceIn(0f, 1f)
+                        if (currentSettled == targetPalette) {
+                            animProgress.coerceIn(0f, 1f)
                         } else {
                             // LaunchedEffect has not snapped progress to 0f yet;
                             // hold the previous snapshot so the new palette never flashes.
