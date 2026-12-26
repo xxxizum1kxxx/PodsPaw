@@ -5,35 +5,39 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.graphics.shapes.Morph
-import com.podspaw.ui.theme.MorphShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.background
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.toPath
 import com.podspaw.ui.theme.YoinMotion
 
 enum class AirPodsFormFactor {
@@ -79,12 +83,12 @@ fun AirPodsHeroArtwork(
             ListeningAuraMode.OFF -> scheme.surfaceContainerHighest
         }
     }
-    val auraColor by animateColorAsState(
+    val auraColorState = animateColorAsState(
         targetValue = targetAuraColor,
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "auraColor",
     )
-    val auraRotation by animateFloatAsState(
+    val auraRotationState = animateFloatAsState(
         targetValue = when (auraMode) {
             ListeningAuraMode.OFF -> 0f
             ListeningAuraMode.TRANSPARENCY -> 24f
@@ -94,33 +98,35 @@ fun AirPodsHeroArtwork(
         animationSpec = YoinMotion.slowSpatialSpec(),
         label = "auraRotation",
     )
-    val budLiftLeft by animateDpAsState(
+    val budLiftLeftState = animateDpAsState(
         targetValue = if (leftInEar) (-6).dp else 4.dp,
         animationSpec = YoinMotion.defaultSpatialSpec(),
         label = "budLiftLeft",
     )
-    val budLiftRight by animateDpAsState(
+    val budLiftRightState = animateDpAsState(
         targetValue = if (rightInEar) (-6).dp else 4.dp,
         animationSpec = YoinMotion.defaultSpatialSpec(),
         label = "budLiftRight",
     )
-    val auraProgress by animateFloatAsState(
+    val auraProgressState = animateFloatAsState(
         targetValue = if (auraMode == ListeningAuraMode.OFF) 0f else 1f,
         animationSpec = YoinMotion.defaultSpatialSpec(),
         label = "auraMorph",
     )
-    val targetPolygon = when (auraMode) {
-        ListeningAuraMode.ANC -> MaterialShapes.Cookie7Sided
-        ListeningAuraMode.TRANSPARENCY -> MaterialShapes.SoftBurst
-        ListeningAuraMode.ADAPTIVE -> MaterialShapes.Clover4Leaf
-        ListeningAuraMode.OFF -> MaterialShapes.Circle
+    val auraMorph = remember(auraMode) {
+        val targetPolygon = when (auraMode) {
+            ListeningAuraMode.ANC -> MaterialShapes.Cookie7Sided
+            ListeningAuraMode.TRANSPARENCY -> MaterialShapes.SoftBurst
+            ListeningAuraMode.ADAPTIVE -> MaterialShapes.Clover4Leaf
+            ListeningAuraMode.OFF -> MaterialShapes.Circle
+        }
+        Morph(MaterialShapes.Circle, targetPolygon)
     }
-    val auraMorph = remember(targetPolygon) { Morph(MaterialShapes.Circle, targetPolygon) }
-    val auraShape = remember(auraMorph, auraProgress) { MorphShape(auraMorph, auraProgress.coerceIn(0f, 1f)) }
 
     val bodyColor = Color(0xFFF6F7FB)
     val shadeColor = Color(0xFFD5DAE8)
     val detailColor = Color(0xFF23283A).copy(alpha = 0.78f)
+    val innerRingColor = scheme.surface.copy(alpha = 0.45f)
     val accentColor = if (!auraTintEnabled) {
         scheme.outline
     } else {
@@ -131,7 +137,7 @@ fun AirPodsHeroArtwork(
             ListeningAuraMode.OFF -> scheme.outline
         }
     }
-    val animatedAccent by animateColorAsState(
+    val animatedAccentState = animateColorAsState(
         targetValue = accentColor,
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "artworkAccent",
@@ -145,30 +151,79 @@ fun AirPodsHeroArtwork(
         Box(
             modifier = Modifier
                 .fillMaxSize(0.92f)
-                .rotate(auraRotation)
-                .clip(auraShape)
-                .background(auraColor),
+                .graphicsLayer { rotationZ = auraRotationState.value }
+                .drawWithCache {
+                    val scaleMatrix = android.graphics.Matrix().apply {
+                        setScale(this@drawWithCache.size.width, this@drawWithCache.size.height)
+                    }
+                    val androidPath = android.graphics.Path()
+                    val composePath = androidPath.asComposePath()
+                    var lastProgress = Float.NaN
+                    onDrawBehind {
+                        val color = auraColorState.value
+                        val progress = auraProgressState.value.coerceIn(0f, 1f)
+                        if (auraMode == ListeningAuraMode.OFF && progress <= 0f) {
+                            drawCircle(color = color)
+                        } else {
+                            if (progress != lastProgress) {
+                                lastProgress = progress
+                                androidPath.rewind()
+                                auraMorph.toPath(progress, androidPath)
+                                androidPath.transform(scaleMatrix)
+                            }
+                            drawPath(path = composePath, color = color)
+                        }
+                    }
+                },
         )
         // Subtle inner ring echoing acoustic wave isolation
         Box(
             modifier = Modifier
                 .fillMaxSize(0.66f)
-                .rotate(-auraRotation * 0.5f)
-                .clip(androidx.compose.foundation.shape.CircleShape)
-                .background(scheme.surface.copy(alpha = 0.45f)),
+                .graphicsLayer { rotationZ = -auraRotationState.value * 0.5f }
+                .clip(CircleShape)
+                .drawBehind { drawRect(innerRingColor) },
         )
 
         if (formFactor == AirPodsFormFactor.MAX) {
-            Canvas(modifier = Modifier.fillMaxSize(0.76f).aspectRatio(1f)) {
-                drawAirPodsMax(bodyColor, shadeColor, detailColor, animatedAccent)
-            }
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize(0.76f)
+                    .aspectRatio(1f)
+                    .drawWithCache {
+                        val w = this.size.width
+                        val h = this.size.height
+                        val archPath = Path().apply {
+                            moveTo(w * 0.18f, h * 0.52f)
+                            cubicTo(w * 0.16f, h * 0.06f, w * 0.84f, h * 0.06f, w * 0.82f, h * 0.52f)
+                        }
+                        val outerHeadbandStroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round)
+                        val innerHeadbandStroke = Stroke(width = w * 0.03f, cap = StrokeCap.Round)
+                        onDrawBehind {
+                            drawAirPodsMax(
+                                archPath = archPath,
+                                outerHeadbandStroke = outerHeadbandStroke,
+                                innerHeadbandStroke = innerHeadbandStroke,
+                                bodyColor = bodyColor,
+                                shadeColor = shadeColor,
+                                detailColor = detailColor,
+                                accentColor = animatedAccentState.value,
+                            )
+                        }
+                    },
+            )
         } else {
             val isPro = formFactor != AirPodsFormFactor.STANDARD
             // Left earbud
             Canvas(
                 modifier = Modifier
                     .fillMaxSize(0.48f)
-                    .offset(x = (-size * 0.195f), y = budLiftLeft - 2.dp)
+                    .offset {
+                        IntOffset(
+                            x = (-size * 0.195f).roundToPx(),
+                            y = (budLiftLeftState.value - 2.dp).roundToPx(),
+                        )
+                    }
                     .alpha(if (leftInEar) 1f else 0.78f),
             ) {
                 drawSingleAirPod(
@@ -177,14 +232,19 @@ fun AirPodsHeroArtwork(
                     bodyColor = bodyColor,
                     shadeColor = shadeColor,
                     detailColor = detailColor,
-                    accentColor = animatedAccent,
+                    accentColor = animatedAccentState.value,
                 )
             }
             // Right earbud
             Canvas(
                 modifier = Modifier
                     .fillMaxSize(0.48f)
-                    .offset(x = (size * 0.195f), y = budLiftRight - 2.dp)
+                    .offset {
+                        IntOffset(
+                            x = (size * 0.195f).roundToPx(),
+                            y = (budLiftRightState.value - 2.dp).roundToPx(),
+                        )
+                    }
                     .alpha(if (rightInEar) 1f else 0.78f),
             ) {
                 drawSingleAirPod(
@@ -193,7 +253,7 @@ fun AirPodsHeroArtwork(
                     bodyColor = bodyColor,
                     shadeColor = shadeColor,
                     detailColor = detailColor,
-                    accentColor = animatedAccent,
+                    accentColor = animatedAccentState.value,
                 )
             }
             // Optional open-case hint LED pill near bottom
@@ -205,7 +265,7 @@ fun AirPodsHeroArtwork(
                         .offset(y = (-size * 0.16f)),
                 ) {
                     drawRoundRect(
-                        color = animatedAccent,
+                        color = animatedAccentState.value,
                         cornerRadius = CornerRadius(this.size.height / 2f),
                     )
                 }
@@ -298,6 +358,9 @@ private fun DrawScope.drawSingleAirPod(
 }
 
 private fun DrawScope.drawAirPodsMax(
+    archPath: Path,
+    outerHeadbandStroke: Stroke,
+    innerHeadbandStroke: Stroke,
     bodyColor: Color,
     shadeColor: Color,
     detailColor: Color,
@@ -305,21 +368,17 @@ private fun DrawScope.drawAirPodsMax(
 ) {
     val w = size.width
     val h = size.height
-    val archPath = Path().apply {
-        moveTo(w * 0.18f, h * 0.52f)
-        cubicTo(w * 0.16f, h * 0.06f, w * 0.84f, h * 0.06f, w * 0.82f, h * 0.52f)
-    }
     // Headband outer arc
     drawPath(
         path = archPath,
         color = shadeColor,
-        style = Stroke(width = w * 0.09f, cap = StrokeCap.Round),
+        style = outerHeadbandStroke,
     )
     // Inner breathable mesh canopy hint
     drawPath(
         path = archPath,
         color = accentColor.copy(alpha = 0.45f),
-        style = Stroke(width = w * 0.03f, cap = StrokeCap.Round),
+        style = innerHeadbandStroke,
     )
     // Left & Right earcups
     val cupW = w * 0.24f
