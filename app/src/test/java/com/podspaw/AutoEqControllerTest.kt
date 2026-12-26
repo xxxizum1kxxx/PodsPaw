@@ -500,4 +500,21 @@ class AutoEqControllerTest {
             AppSettings.set(key, 100)
         }
     }
+
+    @Test
+    fun disconnectedTiltAndBandEditsComputeExactProjectedPreamp() {
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val basePreamp = controller.state.value.projectedPreampDb
+        controller.updateTilt { PersonalTiltConfig(bassShelfDb = 5.0f, spectralTiltDbPerOct = 0.0f) }
+        val expected = GraphicEqProjector.project(
+            controller.state.value.activeProfile,
+            controller.state.value.intensityPercent,
+            controller.state.value.tilt,
+        ).preampDb
+        assertEquals(expected, controller.state.value.projectedPreampDb, 1e-6)
+        assertNotEquals(basePreamp, controller.state.value.projectedPreampDb, 1e-6)
+    }
 }

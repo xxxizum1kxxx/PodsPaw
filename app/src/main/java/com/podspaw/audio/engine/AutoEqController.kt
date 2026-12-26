@@ -139,7 +139,11 @@ class AutoEqController(
             val next = if (!nextBase.shouldAttachBackend) {
                 nextBase.copy(
                     engineStatus = computeEngineStatus(nextBase, targetSessions = emptySet()),
-                    projectedPreampDb = estimatePreampDb(nextBase),
+                    projectedPreampDb = GraphicEqProjector.project(
+                        nextBase.activeProfile,
+                        nextBase.intensityPercent,
+                        nextBase.tilt,
+                    ).preampDb,
                 )
             } else {
                 nextBase
@@ -239,15 +243,20 @@ class AutoEqController(
     }
 
     fun selectProfile(profile: AutoEqProfile) {
-        val changed = synchronized(lock) {
+        var profileChanged = false
+        var selectionChanged = false
+        synchronized(lock) {
             val current = _state.value
-            if (current.activeProfile == profile) return
+            profileChanged = current.activeProfile != profile
+            selectionChanged = current.modelProfileSelection[profile.modelKey] != profile.id
+            if (!profileChanged && !selectionChanged) return
             val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
             _state.value = current.copy(activeProfile = profile, modelProfileSelection = updatedMap)
-            true
         }
-        if (changed) {
+        if (profileChanged) {
             scheduleReconcile(immediateDisable = false)
+        }
+        if (profileChanged || selectionChanged) {
             persist()
         }
     }
@@ -620,7 +629,7 @@ class AutoEqController(
         }
 
         val status = computeEngineStatus(s, targetSessions)
-        val nextPreampDb = projected?.preampDb ?: estimatePreampDb(s)
+        val nextPreampDb = (projected ?: GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)).preampDb
 
         synchronized(lock) {
             _state.update {
@@ -660,11 +669,4 @@ class AutoEqController(
         }
         backends.clear()
     }
-
-    private fun estimatePreampDb(s: AutoEqUiState): Double =
-        if (s.intensityPercent == 0 && s.tilt == PersonalTiltConfig()) {
-            0.0
-        } else {
-            s.activeProfile.preampDb * (s.intensityPercent / 100.0)
-        }
 }
