@@ -5,6 +5,7 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.AacpPacketWriter
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BluetoothAacpClient
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.ListeningMode
@@ -46,15 +47,18 @@ class AacpWriterAndCoalescingTest {
     fun setUp() {
         sentPackets.clear()
         PodsRepository.onSendAacpPacket = { sentPackets += it }
+        PodsRepository.onConnected("AirPods Pro 2", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro2USBC)
         PodsRepository.setListeningMode(ListeningMode.OFF, fromRemote = true)
         PodsRepository.setConversationalAwareness(false, fromRemote = true)
         PodsRepository.setAdaptiveStrength(50, fromRemote = true)
         PodsRepository.updateHardwareEq(HardwareCustomEq(), fromRemote = true)
+        sentPackets.clear()
     }
 
     @After
     fun tearDown() {
         PodsRepository.onSendAacpPacket = null
+        PodsRepository.onDisconnected()
     }
 
     @Test

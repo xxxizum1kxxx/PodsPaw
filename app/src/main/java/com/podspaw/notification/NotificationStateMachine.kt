@@ -43,6 +43,7 @@ sealed interface NotificationActionEffect {
 class NotificationStateMachine {
     private val alertedComponents = mutableSetOf<BatteryComponent>()
     private var wasConnected = false
+    private var lastLiveEffect: NotificationActionEffect? = null
 
     fun evaluate(
         state: PodsUiState,
@@ -63,11 +64,11 @@ class NotificationStateMachine {
         }
         wasConnected = isConnected
 
-        // 1. Live Status channel (strictly silent; zero error/connecting spam)
-        if (!liveStatusEnabled) {
-            effects += NotificationActionEffect.DismissLiveStatus
+        // 1. Live Status channel (strictly silent; zero error/connecting spam; deduplicated)
+        val desiredLiveEffect: NotificationActionEffect = if (!liveStatusEnabled) {
+            NotificationActionEffect.DismissLiveStatus
         } else if (isConnected) {
-            effects += NotificationActionEffect.ShowLiveStatus(
+            NotificationActionEffect.ShowLiveStatus(
                 deviceName = state.deviceName,
                 listeningMode = state.listeningMode,
                 leftBattery = state.leftBattery,
@@ -77,9 +78,14 @@ class NotificationStateMachine {
                 showActions = liveActionsEnabled,
             )
         } else if (silentStandbyEnabled) {
-            effects += NotificationActionEffect.ShowStandbyStatus
+            NotificationActionEffect.ShowStandbyStatus
         } else {
-            effects += NotificationActionEffect.DismissLiveStatus
+            NotificationActionEffect.DismissLiveStatus
+        }
+
+        if (desiredLiveEffect != lastLiveEffect) {
+            effects += desiredLiveEffect
+            lastLiveEffect = desiredLiveEffect
         }
 
         // 2. Low-battery alert channel (connected only; once-per-discharge-cycle hysteresis)
@@ -111,9 +117,15 @@ class NotificationStateMachine {
         return effects
     }
 
+    /** Clears only the live-status deduplication latch while preserving low-battery alert hysteresis. */
+    fun invalidateLiveStatus() {
+        lastLiveEffect = null
+    }
+
     fun resetCycle() {
         alertedComponents.clear()
         wasConnected = false
+        lastLiveEffect = null
     }
 
     companion object {

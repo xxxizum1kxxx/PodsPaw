@@ -1,5 +1,6 @@
 package com.podspaw.protocol
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
@@ -8,6 +9,8 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import com.podspaw.data.DiagnosticsLog
 import java.util.Base64
 
@@ -166,12 +169,19 @@ class BleProximityScanner(
     }
 
     @SuppressLint("MissingPermission")
-    fun start() {
-        if (callback != null) return
+    fun start(): Boolean {
+        if (callback != null) return true
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            DiagnosticsLog.log("BLE", "Scan start deferred: missing BLUETOOTH_SCAN permission")
+            return false
+        }
         loadKeysIfNeeded()
-        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return
-        if (!adapter.isEnabled) return
-        scanner = adapter.bluetoothLeScanner ?: return
+        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return false
+        if (!adapter.isEnabled) return false
+        val leScanner = adapter.bluetoothLeScanner ?: return false
+        scanner = leScanner
 
         val mfg = ByteArray(27).also { it[0] = 0x07; it[1] = 0x19 }
         val mask = ByteArray(27).also { it[0] = -1; it[1] = -1 }
@@ -196,23 +206,37 @@ class BleProximityScanner(
 
             override fun onScanFailed(errorCode: Int) {
                 DiagnosticsLog.log("BLE", "Scan failed: error=$errorCode")
+                callback = null
+                scanner = null
             }
         }
         callback = cb
-        runCatching {
-            scanner?.startScan(listOf(filter), settings, cb)
+        return runCatching {
+            leScanner.startScan(listOf(filter), settings, cb)
             DiagnosticsLog.log("BLE", "Proximity scanner started")
-        }.onFailure { t ->
+            true
+        }.getOrElse { t ->
             DiagnosticsLog.log("BLE", "Scan start skipped: ${t.message}")
             callback = null
+            scanner = null
+            false
         }
+    }
+
+    fun restart(): Boolean {
+        stop()
+        return start()
     }
 
     @SuppressLint("MissingPermission")
     fun stop() {
-        val cb = callback ?: return
-        runCatching { scanner?.stopScan(cb) }
+        val cb = callback
         callback = null
+        val leScanner = scanner
+        scanner = null
+        if (cb != null) {
+            runCatching { leScanner?.stopScan(cb) }
+        }
     }
 
     private fun handleScanResult(result: ScanResult) {

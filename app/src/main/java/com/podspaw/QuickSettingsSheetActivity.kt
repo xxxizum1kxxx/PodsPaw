@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -81,7 +82,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = state.deviceName,
+                                    text = state.deviceName.ifBlank { stringResource(R.string.app_name) },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -122,6 +123,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                             checkedContainerColor = scheme.primaryContainer,
                                             checkedContentColor = scheme.onPrimaryContainer,
                                         ),
+                                        contentPadding = PaddingValues(horizontal = 4.dp),
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(

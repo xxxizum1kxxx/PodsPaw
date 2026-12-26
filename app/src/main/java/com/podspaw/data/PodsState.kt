@@ -19,6 +19,14 @@ enum class ConnectionState {
     CONNECTED,
 }
 
+enum class DisconnectReason {
+    NONE,
+    MISSING_PERMISSION,
+    BLUETOOTH_OFF,
+    NO_PAIRED_DEVICE,
+    CONNECTION_FAILED,
+}
+
 enum class StemPressAction {
     NOISE_CONTROL,
     DIGITAL_ASSISTANT,
@@ -53,11 +61,12 @@ data class ControlsConfig(
 
 data class PodsUiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
+    val disconnectReason: DisconnectReason = DisconnectReason.NONE,
     val aacpConnected: Boolean = false,
     val attConnected: Boolean = false,
     val bleLidOpen: Boolean = false,
     val bleExactPrecision: Boolean = false,
-    val deviceName: String = "AirPods Pro",
+    val deviceName: String = "",
     val deviceAddress: String? = null,
     val model: AirPodsModelSpec = AirPodsModels.AirPodsPro2USBC,
     val modelNumber: String? = null,

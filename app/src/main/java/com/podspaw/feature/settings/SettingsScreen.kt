@@ -2,7 +2,6 @@ package com.podspaw.feature.settings
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Intent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +30,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -59,13 +57,11 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.BuildConfig
 import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
-import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.feature.controls.SegmentedSettingCard
 import com.podspaw.feature.controls.SwitchCardRow
 import com.podspaw.feature.dashboard.EntryRow
 import com.podspaw.feature.dashboard.SectionLabel
-import com.podspaw.protocol.RootlessCompatibility
 import com.podspaw.service.PodsService
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.SheetButtonLabel
@@ -83,6 +79,7 @@ import com.podspaw.ui.components.seam.currentSeamTopStyle
 import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
+import com.podspaw.ui.components.useSideRail
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
@@ -94,13 +91,17 @@ import com.podspaw.ui.theme.localizedString
 import com.podspaw.ui.theme.rememberRichHaptics
 
 @Composable
-fun SettingsScreen(onOpenOnboarding: () -> Unit) {
+fun SettingsScreen(
+    onOpenOnboarding: () -> Unit,
+    onOpenAdvancedDiagnostics: () -> Unit,
+) {
     val context = LocalContext.current
     val toast = rememberToast()
     val richHaptics = rememberRichHaptics()
     val haptics = LocalHapticFeedback.current
     val wc = widthClass()
     val shortWindow = isShortWindow()
+    val showSideRail = useSideRail()
     val bottomInset = LocalBottomBarInset.current
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
@@ -121,16 +122,75 @@ fun SettingsScreen(onOpenOnboarding: () -> Unit) {
 
     val autoConnect by AppSettings.autoConnectEnabled.state.collectAsState()
     val earPlayPause by AppSettings.earDetectionAutoPlayPause.state.collectAsState()
-    val logLines by DiagnosticsLog.lines.collectAsState()
     val livePodsState by PodsRepository.state.collectAsState()
     val podsState = LocalPreviewPodsState.current ?: livePodsState
 
     var showLicenses by remember { mutableStateOf(false) }
     val copiedLabel = stringResource(R.string.eq_copied)
-    val clearedLabel = stringResource(R.string.settings_logs_cleared)
     val doneLabel = stringResource(R.string.done)
 
-    val appearanceAndNotif: @Composable () -> Unit = {
+    val connectionAndNotif: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel(stringResource(R.string.settings_connection))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SwitchCardRow(
+                        title = stringResource(R.string.settings_auto_connect),
+                        checked = autoConnect,
+                        onChange = {
+                            AppSettings.set(AppSettings.autoConnectEnabled, it)
+                            if (it) PodsService.startIfNeeded(context)
+                        },
+                    )
+                    SwitchCardRow(
+                        title = stringResource(R.string.settings_ear_play_pause),
+                        checked = earPlayPause,
+                        onChange = { AppSettings.set(AppSettings.earDetectionAutoPlayPause, it) },
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel(stringResource(R.string.settings_notifications))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SwitchCardRow(
+                        title = stringResource(R.string.settings_notif_live),
+                        checked = notifLive,
+                        onChange = {
+                            AppSettings.set(AppSettings.liveNotificationEnabled, it)
+                            PodsRepository.onStateUpdatedForNotification?.invoke(podsState)
+                        },
+                    )
+                    SwitchCardRow(
+                        title = stringResource(R.string.settings_notif_actions),
+                        checked = notifActions,
+                        onChange = {
+                            AppSettings.set(AppSettings.liveNotificationActions, it)
+                            PodsRepository.onStateUpdatedForNotification?.invoke(podsState)
+                        },
+                    )
+                    SwitchCardRow(
+                        title = stringResource(R.string.settings_notif_low_battery),
+                        checked = notifBattery,
+                        onChange = {
+                            AppSettings.set(AppSettings.lowBatteryAlertEnabled, it)
+                            PodsRepository.onStateUpdatedForNotification?.invoke(podsState)
+                        },
+                    )
+                    SwitchCardRow(
+                        title = stringResource(R.string.settings_notif_standby),
+                        checked = notifStandby,
+                        onChange = {
+                            AppSettings.set(AppSettings.silentStandbyMonitor, it)
+                            PodsRepository.onStateUpdatedForNotification?.invoke(podsState)
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    val appearanceAdvancedAbout: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel(stringResource(R.string.settings_appearance))
@@ -221,150 +281,26 @@ fun SettingsScreen(onOpenOnboarding: () -> Unit) {
                         checked = ancAuraTint,
                         onChange = { AppSettings.set(AppSettings.ancAuraTint, it) },
                     )
-                    SwitchCardRow(
-                        title = stringResource(R.string.settings_rail_right),
-                        checked = railRight,
-                        onChange = { AppSettings.set(SideRailRight, it) },
-                    )
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(stringResource(R.string.settings_notifications))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SwitchCardRow(
-                        title = stringResource(R.string.settings_notif_live),
-                        checked = notifLive,
-                        onChange = {
-                            AppSettings.set(AppSettings.liveNotificationEnabled, it)
-                            PodsRepository.onStateUpdatedForNotification?.invoke(podsState)
-                        },
-                    )
-                    SwitchCardRow(
-                        title = stringResource(R.string.settings_notif_actions),
-                        checked = notifActions,
-                        onChange = {
-                            AppSettings.set(AppSettings.liveNotificationActions, it)
-                            PodsRepository.onStateUpdatedForNotification?.invoke(podsState)
-                        },
-                    )
-                    SwitchCardRow(
-                        title = stringResource(R.string.settings_notif_low_battery),
-                        checked = notifBattery,
-                        onChange = {
-                            AppSettings.set(AppSettings.lowBatteryAlertEnabled, it)
-                            PodsRepository.onStateUpdatedForNotification?.invoke(podsState)
-                        },
-                    )
-                    SwitchCardRow(
-                        title = stringResource(R.string.settings_notif_standby),
-                        checked = notifStandby,
-                        onChange = {
-                            AppSettings.set(AppSettings.silentStandbyMonitor, it)
-                            PodsRepository.onStateUpdatedForNotification?.invoke(podsState)
-                        },
-                    )
-                }
-            }
-        }
-    }
-
-    val connectionDiagAbout: @Composable () -> Unit = {
-        val compat = remember(podsState.rootlessSupported, podsState.hiddenApiExempted, podsState.xposedActive) {
-            RootlessCompatibility.evaluate()
-        }
-        val activeLabel = stringResource(R.string.health_active)
-        val blockedLabel = stringResource(R.string.health_blocked)
-        val standbyLabel = stringResource(R.string.health_standby)
-        val hiddenOk = podsState.hiddenApiExempted || compat.hiddenApiExempted
-        val xposedOk = podsState.xposedActive || compat.xposedActive
-
-        Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(stringResource(R.string.settings_connection))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ContinuousRoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column(modifier = Modifier.padding(16.dp).seamText(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HealthRow(stringResource(R.string.health_rom), compat.reason.localizedString(), podsState.rootlessSupported || compat.rootlessSupported)
-                        HealthRow(stringResource(R.string.health_hidden_api), if (hiddenOk) activeLabel else blockedLabel, hiddenOk)
-                        HealthRow(stringResource(R.string.health_xposed), if (xposedOk) activeLabel else standbyLabel, xposedOk)
+                    if (showSideRail) {
+                        SwitchCardRow(
+                            title = stringResource(R.string.settings_rail_right),
+                            checked = railRight,
+                            onChange = { AppSettings.set(SideRailRight, it) },
+                        )
                     }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    SwitchCardRow(
-                        title = stringResource(R.string.settings_auto_connect),
-                        checked = autoConnect,
-                        onChange = {
-                            AppSettings.set(AppSettings.autoConnectEnabled, it)
-                            if (it) PodsService.startIfNeeded(context)
-                        },
-                    )
-                    SwitchCardRow(
-                        title = stringResource(R.string.settings_ear_play_pause),
-                        checked = earPlayPause,
-                        onChange = { AppSettings.set(AppSettings.earDetectionAutoPlayPause, it) },
-                    )
                 }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionLabel(stringResource(R.string.settings_diagnostics))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ContinuousRoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val preview = if (LocalPreviewPodsState.current != null) {
-                            listOf(
-                                "03:12:04 [Pods] Connected: AirPods Pro 2 (A3047)",
-                                "03:12:05 [AACP] Handshake + EQ capability ok",
-                                "03:12:05 [ATT] Transparency 104B read ok",
-                                "03:12:06 [AutoEq] mode=GLOBAL profile=pro2_jm1_tilt active",
-                            ).joinToString("\n")
-                        } else {
-                            logLines.takeLast(6).joinToString("\n")
-                                .ifBlank { stringResource(R.string.settings_logs_empty) }
-                        }
-                        Text(preview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        val tonalColors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val dumpHeader = "PodsPaw ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH}) Connected=${podsState.isConnected}"
-                            FilledTonalButton(
-                                colors = tonalColors,
-                                onClick = {
-                                    val cm = context.getSystemService(ClipboardManager::class.java)
-                                    cm?.setPrimaryClip(ClipData.newPlainText("PodsPaw Diagnostics", DiagnosticsLog.dumpText(dumpHeader)))
-                                    richHaptics.liftOff()
-                                    toast(copiedLabel)
-                                },
-                            ) { Text(stringResource(R.string.settings_copy_diag)) }
-                            FilledTonalButton(
-                                colors = tonalColors,
-                                onClick = {
-                                    val share = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, DiagnosticsLog.dumpText(dumpHeader))
-                                    }
-                                    context.startActivity(Intent.createChooser(share, null))
-                                },
-                            ) { Text(stringResource(R.string.settings_share_diag)) }
-                            TextButton(onClick = {
-                                DiagnosticsLog.clear()
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                toast(clearedLabel)
-                            }) {
-                                Text(stringResource(R.string.settings_clear_logs))
-                            }
-                        }
-                    }
-                }
+                EntryRow(
+                    icon = YoinSymbols.Memory,
+                    title = stringResource(R.string.settings_advanced_diagnostics),
+                    subtitle = stringResource(R.string.settings_advanced_diagnostics_sub),
+                    topRounded = true,
+                    bottomRounded = true,
+                    onClick = onOpenAdvancedDiagnostics,
+                )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -427,7 +363,7 @@ fun SettingsScreen(onOpenOnboarding: () -> Unit) {
                         modifier = Modifier.seamText(),
                     )
                 }
-                item { appearanceAndNotif() }
+                item { connectionAndNotif() }
             }
             LazyColumn(
                 state = rightState,
@@ -435,7 +371,7 @@ fun SettingsScreen(onOpenOnboarding: () -> Unit) {
                 contentPadding = PaddingValues(top = if (shortWindow) 8.dp else 16.dp, bottom = bottomInset + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 20.dp),
             ) {
-                item { connectionDiagAbout() }
+                item { appearanceAdvancedAbout() }
             }
         }
     } else {
@@ -457,8 +393,8 @@ fun SettingsScreen(onOpenOnboarding: () -> Unit) {
                     modifier = Modifier.seamText(),
                 )
             }
-            item { appearanceAndNotif() }
-            item { connectionDiagAbout() }
+            item { connectionAndNotif() }
+            item { appearanceAdvancedAbout() }
         }
     }
 
@@ -549,30 +485,6 @@ private fun MorphSeedSwatch(
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = -progress * 40f },
-            )
-        }
-    }
-}
-
-@Composable
-private fun HealthRow(label: String, value: String, ok: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        Surface(
-            shape = CircleShape,
-            color = if (ok) scheme.primaryContainer else scheme.surfaceContainerHighest,
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = if (ok) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             )
         }
     }
