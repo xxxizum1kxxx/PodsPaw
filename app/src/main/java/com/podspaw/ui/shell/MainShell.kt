@@ -50,6 +50,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -163,13 +164,78 @@ enum class SubDestination {
     ADVANCED_DIAGNOSTICS,
 }
 
+internal fun pushSubDestination(
+    stack: List<SubDestination>,
+    destination: SubDestination,
+): List<SubDestination> {
+    if (destination == SubDestination.NONE) return stack
+    if (stack.lastOrNull() == destination) return stack
+    return stack + destination
+}
+
+internal fun popSubDestination(stack: List<SubDestination>): List<SubDestination> =
+    if (stack.isEmpty()) stack else stack.dropLast(1)
+
+private val SubDestinationStackSaver = listSaver<List<SubDestination>, String>(
+    save = { list -> list.map { it.name } },
+    restore = { names ->
+        names.mapNotNull { name ->
+            runCatching { SubDestination.valueOf(name) }.getOrNull()
+                ?.takeIf { it != SubDestination.NONE }
+        }
+    },
+)
+
+private class NavTransitionState(
+    var lastSize: Int,
+    var lastNonEmptySub: SubDestination,
+)
+
 @Composable
 fun MainShell(
     initialTab: PodsTab = PodsTab.PODS,
     initialSub: SubDestination = SubDestination.NONE,
+    initialStack: List<SubDestination> = emptyList(),
 ) {
+    val seedStack = remember(initialSub, initialStack) {
+        if (initialStack.isNotEmpty()) {
+            initialStack.filter { it != SubDestination.NONE }
+        } else if (initialSub != SubDestination.NONE) {
+            listOf(initialSub)
+        } else {
+            emptyList()
+        }
+    }
     var currentTab by rememberSaveable { mutableStateOf(initialTab) }
-    var subDestination by rememberSaveable { mutableStateOf(initialSub) }
+    var navStack by rememberSaveable(stateSaver = SubDestinationStackSaver) {
+        mutableStateOf(seedStack)
+    }
+    val navTransition = remember {
+        NavTransitionState(
+            lastSize = seedStack.size,
+            lastNonEmptySub = seedStack.lastOrNull() ?: SubDestination.NONE,
+        )
+    }
+    val topSub = navStack.lastOrNull() ?: SubDestination.NONE
+    if (topSub != SubDestination.NONE) {
+        navTransition.lastNonEmptySub = topSub
+    }
+    val isPopping = navStack.size < navTransition.lastSize
+    navTransition.lastSize = navStack.size
+    val displayedSub = if (topSub != SubDestination.NONE) topSub else navTransition.lastNonEmptySub
+
+    val pushSub: (SubDestination) -> Unit = { dest ->
+        val next = pushSubDestination(navStack, dest)
+        if (next != navStack) {
+            navStack = next
+        }
+    }
+    val popSub: () -> Unit = {
+        if (navStack.isNotEmpty()) {
+            navStack = popSubDestination(navStack)
+        }
+    }
+
     val showSideRail = useSideRail()
     val shortWindow = isShortWindow()
     val railRight by SideRailRight.state.collectAsState()
@@ -210,8 +276,8 @@ fun MainShell(
     var backProgress by remember { mutableFloatStateOf(0f) }
     var backEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
     val backSettle = remember { Animatable(0f) }
-    val canDismissSub = subDestination != SubDestination.NONE &&
-        (subDestination != SubDestination.ONBOARDING || onboardingCompleted)
+    val canDismissSub = navStack.isNotEmpty() &&
+        (topSub != SubDestination.ONBOARDING || onboardingCompleted)
 
     PredictiveBackHandler(enabled = canDismissSub) { progressFlow ->
         try {
@@ -220,7 +286,7 @@ fun MainShell(
                 backProgress = YoinMotion.backGestureEasing.transform(event.progress)
             }
             backProgress = 0f
-            subDestination = SubDestination.NONE
+            popSub()
             richHaptics.liftOff()
         } catch (_: CancellationException) {
             backSettle.snapTo(backProgress)
@@ -236,7 +302,7 @@ fun MainShell(
         LocalPageBackdrop provides tintedBackdrop,
     ) {
         ProvideSeamBarField {
-            SeamBarFieldShown(shown = !showSideRail && subDestination == SubDestination.NONE)
+            SeamBarFieldShown(shown = !showSideRail && navStack.isEmpty())
             ExpressivePageBackground(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     val contentBlock: @Composable (Modifier) -> Unit = { mod ->
@@ -263,22 +329,22 @@ fun MainShell(
                                             },
                                             onOpenControls = {
                                                 richHaptics.liftOff()
-                                                subDestination = SubDestination.CONTROLS
+                                                pushSub(SubDestination.CONTROLS)
                                             },
                                             onOpenHearing = {
                                                 richHaptics.liftOff()
-                                                subDestination = SubDestination.HEARING
+                                                pushSub(SubDestination.HEARING)
                                             },
                                         )
                                         PodsTab.EQ -> AutoEqScreen()
                                         PodsTab.SETTINGS -> SettingsScreen(
                                             onOpenOnboarding = {
                                                 richHaptics.liftOff()
-                                                subDestination = SubDestination.ONBOARDING
+                                                pushSub(SubDestination.ONBOARDING)
                                             },
                                             onOpenAdvancedDiagnostics = {
                                                 richHaptics.liftOff()
-                                                subDestination = SubDestination.ADVANCED_DIAGNOSTICS
+                                                pushSub(SubDestination.ADVANCED_DIAGNOSTICS)
                                             },
                                         )
                                     }
@@ -287,13 +353,15 @@ fun MainShell(
                         }
                     }
 
-                    // Beneath layer (main tabs) with gentle parallax reveal during predictive back
-                    val beneathMod = if (subDestination != SubDestination.NONE && backProgress > 0f) {
-                        Modifier.graphicsLayer {
-                            val dir = if (backEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
-                            translationX = dir * (1f - backProgress) * 48.dp.toPx()
-                            alpha = 0.72f + 0.28f * backProgress
-                        }
+                    val beneathParallaxMod: Modifier = Modifier.graphicsLayer {
+                        val dir = if (backEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
+                        translationX = dir * (1f - backProgress) * 48.dp.toPx()
+                        alpha = 0.72f + 0.28f * backProgress
+                    }
+
+                    // Beneath layer (main tabs) with gentle parallax reveal during predictive back from depth 1
+                    val beneathMod = if (navStack.size == 1 && backProgress > 0f) {
+                        beneathParallaxMod
                     } else {
                         Modifier
                     }
@@ -344,12 +412,30 @@ fun MainShell(
 
                     // Pushed sub-destination layer with animated enter/exit AND live predictive-back transform
                     AnimatedVisibility(
-                        visible = subDestination != SubDestination.NONE,
+                        visible = navStack.isNotEmpty(),
                         enter = YoinMotion.fadeIn(YoinMotionRole.Expressive) +
                             YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 4 },
                         exit = YoinMotion.fadeOut(YoinMotionRole.Expressive) +
                             YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { it / 3 },
                     ) {
+                        // Show the real parent sub-page beneath during multi-level predictive back
+                        if (navStack.size >= 2 && backProgress > 0f) {
+                            val parentSub = navStack[navStack.size - 2]
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(beneathParallaxMod)
+                                    .background(MaterialTheme.colorScheme.surface),
+                            ) {
+                                SubDestinationContent(
+                                    destination = parentSub,
+                                    onBack = {},
+                                    onPush = {},
+                                    onOnboardingDone = {},
+                                )
+                            }
+                        }
+
                         val scale = 1f - backProgress * (1f - BackMotionTokens.PopPageScaleTarget)
                         val corner = BackMotionTokens.PopPageCornerRadius * backProgress
                         val shiftDir = if (backEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
@@ -365,24 +451,38 @@ fun MainShell(
                                 }
                                 .background(MaterialTheme.colorScheme.surface),
                         ) {
-                            when (subDestination) {
-                                SubDestination.CONTROLS -> ControlsScreen(onBack = {
-                                    richHaptics.liftOff()
-                                    subDestination = SubDestination.NONE
-                                })
-                                SubDestination.HEARING -> HearingScreen(onBack = {
-                                    richHaptics.liftOff()
-                                    subDestination = SubDestination.NONE
-                                })
-                                SubDestination.ONBOARDING -> OnboardingScreen(onDone = {
-                                    richHaptics.celebrate()
-                                    subDestination = SubDestination.NONE
-                                })
-                                SubDestination.ADVANCED_DIAGNOSTICS -> AdvancedDiagnosticsScreen(onBack = {
-                                    richHaptics.liftOff()
-                                    subDestination = SubDestination.NONE
-                                })
-                                SubDestination.NONE -> Unit
+                            AnimatedContent(
+                                targetState = displayedSub,
+                                transitionSpec = {
+                                    if (isPopping) {
+                                        (YoinMotion.fadeIn(YoinMotionRole.Standard) +
+                                            YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { -it / 5 }) togetherWith
+                                            (YoinMotion.fadeOut(YoinMotionRole.Expressive) +
+                                                YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { it / 4 })
+                                    } else {
+                                        (YoinMotion.fadeIn(YoinMotionRole.Expressive) +
+                                            YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 4 }) togetherWith
+                                            (YoinMotion.fadeOut(YoinMotionRole.Standard) +
+                                                YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { -it / 6 })
+                                    }
+                                },
+                                label = "subDestinationContent",
+                            ) { dest ->
+                                SubDestinationContent(
+                                    destination = dest,
+                                    onBack = {
+                                        richHaptics.liftOff()
+                                        popSub()
+                                    },
+                                    onPush = { next ->
+                                        richHaptics.liftOff()
+                                        pushSub(next)
+                                    },
+                                    onOnboardingDone = {
+                                        richHaptics.celebrate()
+                                        popSub()
+                                    },
+                                )
                             }
                         }
                     }
@@ -434,6 +534,22 @@ fun MainShell(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SubDestinationContent(
+    destination: SubDestination,
+    onBack: () -> Unit,
+    onPush: (SubDestination) -> Unit,
+    onOnboardingDone: () -> Unit,
+) {
+    when (destination) {
+        SubDestination.CONTROLS -> ControlsScreen(onBack = onBack)
+        SubDestination.HEARING -> HearingScreen(onBack = onBack)
+        SubDestination.ONBOARDING -> OnboardingScreen(onDone = onOnboardingDone)
+        SubDestination.ADVANCED_DIAGNOSTICS -> AdvancedDiagnosticsScreen(onBack = onBack)
+        SubDestination.NONE -> Unit
     }
 }
 
