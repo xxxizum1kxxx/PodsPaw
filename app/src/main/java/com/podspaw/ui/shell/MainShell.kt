@@ -56,6 +56,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,6 +71,7 @@ import androidx.graphics.shapes.Morph
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.feature.controls.ControlsScreen
@@ -76,6 +79,7 @@ import com.podspaw.feature.dashboard.DashboardScreen
 import com.podspaw.feature.eq.AutoEqScreen
 import com.podspaw.feature.hearing.HearingScreen
 import com.podspaw.feature.onboarding.OnboardingScreen
+import com.podspaw.feature.settings.AdvancedDiagnosticsScreen
 import com.podspaw.feature.settings.SettingsScreen
 import com.podspaw.ui.components.ExpressivePageBackground
 import com.podspaw.ui.components.LocalBottomBarInset
@@ -120,8 +124,8 @@ fun <T> rememberPodsSlice(selector: (PodsUiState) -> T): T {
     return if (preview != null) {
         selector(preview)
     } else {
-        val initial = remember { selector(PodsRepository.state.value) }
-        val flow = remember { PodsRepository.state.selectDistinct(selector) }
+        val initial = remember(selector) { selector(PodsRepository.state.value) }
+        val flow = remember(selector) { PodsRepository.state.selectDistinct(selector) }
         flow.collectAsState(initial = initial).value
     }
 }
@@ -132,8 +136,8 @@ fun <T> rememberPodsSlice(selector: (PodsUiState) -> T): T {
  */
 @Composable
 fun <T> rememberAutoEqSlice(selector: (AutoEqUiState) -> T): T {
-    val initial = remember { selector(PodsRepository.autoEq.state.value) }
-    val flow = remember { PodsRepository.autoEq.state.selectDistinct(selector) }
+    val initial = remember(selector) { selector(PodsRepository.autoEq.state.value) }
+    val flow = remember(selector) { PodsRepository.autoEq.state.selectDistinct(selector) }
     return flow.collectAsState(initial = initial).value
 }
 
@@ -152,6 +156,7 @@ enum class SubDestination {
     CONTROLS,
     HEARING,
     ONBOARDING,
+    ADVANCED_DIAGNOSTICS,
 }
 
 @Composable
@@ -167,13 +172,16 @@ fun MainShell(
     val snackbarHostState = remember { SnackbarHostState() }
     val toastScope = rememberCoroutineScope()
     val richHaptics = rememberRichHaptics()
+    val onboardingCompleted by AppSettings.onboardingCompleted.state.collectAsState()
 
     // Real AOSP-grade edge-swipe predictive back state for pushed sub-destinations
     var backProgress by remember { mutableFloatStateOf(0f) }
     var backEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
     val backSettle = remember { Animatable(0f) }
+    val canDismissSub = subDestination != SubDestination.NONE &&
+        (subDestination != SubDestination.ONBOARDING || onboardingCompleted)
 
-    PredictiveBackHandler(enabled = subDestination != SubDestination.NONE) { progressFlow ->
+    PredictiveBackHandler(enabled = canDismissSub) { progressFlow ->
         try {
             progressFlow.collect { event ->
                 backEdge = event.swipeEdge
@@ -235,6 +243,10 @@ fun MainShell(
                                                 richHaptics.liftOff()
                                                 subDestination = SubDestination.ONBOARDING
                                             },
+                                            onOpenAdvancedDiagnostics = {
+                                                richHaptics.liftOff()
+                                                subDestination = SubDestination.ADVANCED_DIAGNOSTICS
+                                            },
                                         )
                                     }
                                 }
@@ -266,6 +278,22 @@ fun MainShell(
                     } else {
                         Box(modifier = Modifier.fillMaxSize().then(beneathMod)) {
                             contentBlock(Modifier.fillMaxSize())
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                                MaterialTheme.colorScheme.surface,
+                                            ),
+                                        ),
+                                    )
+                                    .navigationBarsPadding()
+                                    .height(if (shortWindow) 72.dp else 92.dp),
+                            )
                             PodsFloatingNavBar(
                                 currentTab = currentTab,
                                 compactBar = shortWindow,
@@ -315,6 +343,10 @@ fun MainShell(
                                 })
                                 SubDestination.ONBOARDING -> OnboardingScreen(onDone = {
                                     richHaptics.celebrate()
+                                    subDestination = SubDestination.NONE
+                                })
+                                SubDestination.ADVANCED_DIAGNOSTICS -> AdvancedDiagnosticsScreen(onBack = {
+                                    richHaptics.liftOff()
                                     subDestination = SubDestination.NONE
                                 })
                                 SubDestination.NONE -> Unit

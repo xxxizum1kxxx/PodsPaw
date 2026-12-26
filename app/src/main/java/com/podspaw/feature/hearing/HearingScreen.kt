@@ -88,10 +88,10 @@ import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.rememberSheetProperties
-import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.components.seam.seamGraphic
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.widthClass
+import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.withTabularFigures
@@ -103,30 +103,6 @@ internal enum class AudiogramEarMode {
     RIGHT,
     BOTH,
 }
-
-@Immutable
-internal data class TransparencySlice(
-    val config: TransparencyConfig,
-)
-
-@Immutable
-internal data class HearingAidSlice(
-    val config: HearingAidConfig,
-)
-
-@Immutable
-internal data class LoudSoundProtectionSlice(
-    val loudSoundReduction: Boolean,
-)
-
-internal fun PodsUiState.toTransparencySlice(): TransparencySlice =
-    TransparencySlice(config = transparencyConfig)
-
-internal fun PodsUiState.toHearingAidSlice(): HearingAidSlice =
-    HearingAidSlice(config = hearingAidConfig)
-
-internal fun PodsUiState.toLoudSoundProtectionSlice(): LoudSoundProtectionSlice =
-    LoudSoundProtectionSlice(loudSoundReduction = loudSoundReduction)
 
 internal val AUDIOGRAM_FREQUENCIES_HZ = listOf(125, 250, 500, 1000, 2000, 4000, 6000, 8000)
 internal val AUDIOGRAM_LABELS = listOf("125", "250", "500", "1k", "2k", "4k", "6k", "8k")
@@ -219,6 +195,31 @@ internal fun classifySignedDirection(value: Float, deadzone: Float = 0.02f): Pai
     val pct = (abs(clamped) * 100f).roundToInt().coerceIn(1, 100)
     return (if (clamped < 0f) -1 else 1) to pct
 }
+
+@Immutable
+internal data class TransparencySlice(
+    val config: TransparencyConfig,
+)
+
+@Immutable
+internal data class HearingAidSlice(
+    val config: HearingAidConfig,
+)
+
+@Immutable
+internal data class LoudSoundProtectionSlice(
+    val loudSoundReduction: Boolean,
+)
+
+internal fun PodsUiState.toTransparencySlice(): TransparencySlice =
+    TransparencySlice(config = transparencyConfig)
+
+internal fun PodsUiState.toHearingAidSlice(): HearingAidSlice =
+    HearingAidSlice(config = hearingAidConfig)
+
+internal fun PodsUiState.toLoudSoundProtectionSlice(): LoudSoundProtectionSlice =
+    LoudSoundProtectionSlice(loudSoundReduction = loudSoundReduction)
+
 @Composable
 fun HearingScreen(onBack: () -> Unit) {
     val wc = widthClass()
@@ -254,7 +255,8 @@ fun HearingScreen(onBack: () -> Unit) {
                     contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    item { HearingAidAndProtectionColumn() }
+                    item { HearingAidSection() }
+                    item { LoudSoundProtectionSection() }
                 }
             }
         }
@@ -267,12 +269,13 @@ fun HearingScreen(onBack: () -> Unit) {
                 .navigationBarsPadding()
                 .readingWidth(max = 760.dp)
                 .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item { SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack) }
             item { TransparencySection() }
-            item { HearingAidAndProtectionColumn() }
+            item { HearingAidSection() }
+            item { LoudSoundProtectionSection() }
         }
     }
 }
@@ -408,14 +411,6 @@ private fun TransparencySection() {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun HearingAidAndProtectionColumn() {
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        HearingAidSection()
-        HearingProtectionSection()
     }
 }
 
@@ -607,7 +602,7 @@ private fun HearingAidSection() {
 }
 
 @Composable
-private fun HearingProtectionSection() {
+private fun LoudSoundProtectionSection() {
     val slice = rememberPodsSlice(PodsUiState::toLoudSoundProtectionSlice)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.hearing_protection))

@@ -20,6 +20,14 @@ enum class ConnectionState {
     CONNECTED,
 }
 
+enum class DisconnectReason {
+    NONE,
+    MISSING_PERMISSION,
+    BLUETOOTH_OFF,
+    NO_PAIRED_DEVICE,
+    CONNECTION_FAILED,
+}
+
 enum class StemPressAction {
     NOISE_CONTROL,
     DIGITAL_ASSISTANT,
@@ -56,11 +64,12 @@ data class ControlsConfig(
 @Immutable
 data class PodsUiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
+    val disconnectReason: DisconnectReason = DisconnectReason.NONE,
     val aacpConnected: Boolean = false,
     val attConnected: Boolean = false,
     val bleLidOpen: Boolean = false,
     val bleExactPrecision: Boolean = false,
-    val deviceName: String = "AirPods Pro",
+    val deviceName: String = "",
     val deviceAddress: String? = null,
     val model: AirPodsModelSpec = AirPodsModels.AirPodsPro2USBC,
     val modelNumber: String? = null,
@@ -91,10 +100,13 @@ data class PodsUiState(
 ) {
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
 
-    val batterySummary: String
-        get() = buildList {
-            if (leftBattery.isAvailable) add("L ${leftBattery.level}%")
-            if (rightBattery.isAvailable) add("R ${rightBattery.level}%")
-            if (caseBattery.isAvailable) add("Case ${caseBattery.level}%")
-        }.joinToString("  ")
+    fun formatBatterySummary(
+        leftLabel: String,
+        rightLabel: String,
+        caseLabel: String,
+    ): String = buildList {
+        if (leftBattery.isAvailable) add("$leftLabel ${leftBattery.level}%")
+        if (rightBattery.isAvailable) add("$rightLabel ${rightBattery.level}%")
+        if (caseBattery.isAvailable) add("$caseLabel ${caseBattery.level}%")
+    }.joinToString("  ")
 }
