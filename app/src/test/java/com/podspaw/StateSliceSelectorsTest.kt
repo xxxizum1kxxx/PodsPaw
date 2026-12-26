@@ -26,6 +26,7 @@ import com.podspaw.feature.hearing.toHearingAidSlice
 import com.podspaw.feature.hearing.toLoudSoundProtectionSlice
 import com.podspaw.feature.hearing.toTransparencySlice
 import com.podspaw.feature.settings.toConnectionHealthSlice
+import com.podspaw.feature.settings.toHardwareInfoSlice
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
@@ -77,6 +78,7 @@ class StateSliceSelectorsTest {
         val (accessibility, _) = collectSliceCount(flow, PodsUiState::toAccessibilitySwitchesSlice)
         val (stemsAndCalls, _) = collectSliceCount(flow, PodsUiState::toStemsAndCallsSlice)
         val (connectionHealth, _) = collectSliceCount(flow, PodsUiState::toConnectionHealthSlice)
+        val (hardwareInfo, _) = collectSliceCount(flow, PodsUiState::toHardwareInfoSlice)
 
         // Emit three battery telemetry frames
         flow.value = flow.value.copy(
@@ -104,6 +106,7 @@ class StateSliceSelectorsTest {
         assertEquals("AccessibilitySwitchesSlice should not emit on battery updates", 1, accessibility.size)
         assertEquals("StemsAndCallsSlice should not emit on battery updates", 1, stemsAndCalls.size)
         assertEquals("ConnectionHealthSlice should not emit on battery updates", 1, connectionHealth.size)
+        assertEquals("HardwareInfoSlice should not emit on battery updates", 1, hardwareInfo.size)
     }
 
     @Test
@@ -255,8 +258,17 @@ class StateSliceSelectorsTest {
             "dashboard/DashboardScreen.kt" to "fun DashboardScreen(",
             "eq/AutoEqScreen.kt" to "fun AutoEqScreen(",
             "settings/SettingsScreen.kt" to "fun SettingsScreen(",
+            "settings/SettingsSubScreens.kt" to "fun PlaybackSettingsScreen(",
+            "settings/SettingsSubScreens.kt" to "fun SystemSettingsScreen(",
+            "settings/SettingsSubScreens.kt" to "fun AppearanceSettingsScreen(",
+            "settings/AdvancedDiagnosticsScreen.kt" to "fun AdvancedDiagnosticsScreen(",
             "hearing/HearingScreen.kt" to "fun HearingScreen(",
+            "hearing/HearingSubScreens.kt" to "fun CustomTransparencyScreen(",
+            "hearing/HearingSubScreens.kt" to "fun HearingAidScreen(",
             "controls/ControlsScreen.kt" to "fun ControlsScreen(",
+            "controls/ControlsSubScreens.kt" to "fun HeadTrackingScreen(",
+            "controls/ControlsSubScreens.kt" to "fun StemTimingScreen(",
+            "controls/ControlsSubScreens.kt" to "fun CallsAndMicScreen(",
         )
 
         for ((relPath, signature) in screens) {

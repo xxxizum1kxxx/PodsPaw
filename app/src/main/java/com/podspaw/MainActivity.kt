@@ -125,10 +125,11 @@ private fun PreviewShell(
     dark: Boolean,
     tab: PodsTab = PodsTab.PODS,
     sub: SubDestination = SubDestination.NONE,
+    stack: List<SubDestination> = emptyList(),
 ) {
     CompositionLocalProvider(LocalPreviewPodsState provides state) {
         PodsTheme(darkOverride = dark, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
-            MainShell(initialTab = tab, initialSub = sub)
+            MainShell(initialTab = tab, initialSub = sub, initialStack = stack)
         }
     }
 }
@@ -209,4 +210,114 @@ private fun HearingPhoneLightPreview() {
 @Composable
 private fun SettingsPhoneZhPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.SETTINGS)
+}
+
+@Preview(name = "Head Tracking Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun HeadTrackingPhoneDarkPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.CONTROLS, SubDestination.HEAD_TRACKING),
+    )
+}
+
+@Preview(name = "Stem Timing Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun StemTimingPhoneDarkPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.CONTROLS, SubDestination.STEM_TIMING),
+    )
+}
+
+@Preview(name = "Calls And Mic Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun CallsAndMicPhoneDarkPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.CONTROLS, SubDestination.CALLS_AND_MIC),
+    )
+}
+
+@Preview(name = "Custom Transparency Phone Light", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun CustomTransparencyPhoneLightPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = false,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.HEARING, SubDestination.CUSTOM_TRANSPARENCY),
+    )
+}
+
+@Preview(name = "Hearing Aid Phone Light", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun HearingAidPhoneLightPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = false,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.HEARING, SubDestination.HEARING_AID),
+    )
+}
+
+@Preview(name = "Hearing Aid Tablet Light", widthDp = 1280, heightDp = 800, showBackground = true)
+@Composable
+private fun HearingAidTabletLightPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = false,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.HEARING, SubDestination.HEARING_AID),
+    )
+}
+
+@Preview(name = "Playback Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun PlaybackSettingsPhoneZhPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.SETTINGS_PLAYBACK),
+    )
+}
+
+@Preview(name = "System Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun SystemSettingsPhoneZhPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.SETTINGS_SYSTEM),
+    )
+}
+
+@Preview(name = "Appearance Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AppearanceSettingsPhoneZhPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.SETTINGS_APPEARANCE),
+    )
+}
+
+@Preview(name = "Advanced Diagnostics Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun AdvancedDiagnosticsPhoneDarkPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.ADVANCED_DIAGNOSTICS),
+    )
 }
