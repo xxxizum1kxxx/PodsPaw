@@ -78,6 +78,10 @@ class BluetoothAacpClient(
         },
     )
     private var attConnectJob: Job? = null
+    private val packetWriter = AacpPacketWriter(
+        scope = scope,
+        onWriteError = { t -> DiagnosticsLog.log("AACP", "Send failed: ${t.message}") },
+    )
     @Volatile private var aacpSocket: BluetoothSocket? = null
     @Volatile private var aacpOut: OutputStream? = null
 
@@ -163,19 +167,7 @@ class BluetoothAacpClient(
         cancel(null)
     }
 
-    fun send(packet: ByteArray): Boolean {
-        val out = aacpOut ?: return false
-        return try {
-            synchronized(this) {
-                out.write(packet)
-                out.flush()
-            }
-            true
-        } catch (t: Throwable) {
-            DiagnosticsLog.log("AACP", "Send failed: ${t.message}")
-            false
-        }
-    }
+    fun send(packet: ByteArray): Boolean = packetWriter.enqueue(packet)
 
     fun writeAtt(handle: AttHandle, data: ByteArray) {
         if (!attEngine.isConnected) return
@@ -201,7 +193,9 @@ class BluetoothAacpClient(
             aacpSocket = sock
             sock.connect()
             established = true
-            aacpOut = sock.outputStream
+            val out = sock.outputStream
+            aacpOut = out
+            packetWriter.attach(out)
             framer.reset()
             headEngine.reset()
 
@@ -274,12 +268,12 @@ class BluetoothAacpClient(
             if (read <= 0) break
             val frames = framer.feed(chunk, read)
             for (frame in frames) {
-                handleFrame(frame)
+                handleIncomingFrame(frame)
             }
         }
     }
 
-    private fun handleFrame(frame: ByteArray) {
+    internal fun handleIncomingFrame(frame: ByteArray) {
         if (frame.size < 6 || frame[0] != AacpOpcodes.HEADER_BYTE_0) return
         when (val opcode = frame[4]) {
             AacpOpcodes.BATTERY_INFO -> {
@@ -363,6 +357,7 @@ class BluetoothAacpClient(
     }
 
     private fun closeAacp() {
+        packetWriter.detach()
         runCatching { aacpOut?.close() }
         runCatching { aacpSocket?.close() }
         aacpOut = null
