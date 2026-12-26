@@ -84,10 +84,11 @@ class HearingScreenLogicTest {
 
     @Test
     fun formatAudiogramFrequencyIncludesHzAndKHzUnits() {
-        assertEquals(8, AUDIOGRAM_FREQUENCIES_HZ.size)
-        assertEquals("125 Hz", formatAudiogramFrequency(125))
+        assertEquals(listOf(250, 500, 1000, 2000, 3000, 4000, 6000, 8000), AUDIOGRAM_FREQUENCIES_HZ)
+        assertEquals("250 Hz", formatAudiogramFrequency(250))
         assertEquals("500 Hz", formatAudiogramFrequency(500))
         assertEquals("1 kHz", formatAudiogramFrequency(1000))
+        assertEquals("3 kHz", formatAudiogramFrequency(3000))
         assertEquals("8 kHz", formatAudiogramFrequency(8000))
     }
 

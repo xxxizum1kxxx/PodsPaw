@@ -76,6 +76,7 @@ import com.podspaw.R
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.SliderWriteCoalescer
+import com.podspaw.protocol.Capability
 import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.TransparencyConfig
 import com.podspaw.ui.components.CalmSectionLabel
@@ -106,8 +107,8 @@ internal enum class AudiogramEarMode {
     BOTH,
 }
 
-internal val AUDIOGRAM_FREQUENCIES_HZ = listOf(125, 250, 500, 1000, 2000, 4000, 6000, 8000)
-internal val AUDIOGRAM_LABELS = listOf("125", "250", "500", "1k", "2k", "4k", "6k", "8k")
+internal val AUDIOGRAM_FREQUENCIES_HZ = listOf(250, 500, 1000, 2000, 3000, 4000, 6000, 8000)
+internal val AUDIOGRAM_LABELS = listOf("250", "500", "1k", "2k", "3k", "4k", "6k", "8k")
 internal const val AUDIOGRAM_MIN_DB = 0f
 internal const val AUDIOGRAM_MAX_DB = 60f
 internal const val AUDIOGRAM_STEP_DB = 5f
@@ -204,23 +205,44 @@ internal data class TransparencySlice(
 )
 
 @Immutable
+internal data class AttStatusSlice(
+    val attConnected: Boolean,
+    val attReadBlocked: Boolean,
+    val xposedActive: Boolean,
+)
+
+@Immutable
 internal data class HearingAidSlice(
     val config: HearingAidConfig,
+    val hpsGainSwipe: Boolean = false,
 )
 
 @Immutable
 internal data class LoudSoundProtectionSlice(
     val loudSoundReduction: Boolean,
+    val ppeWorkspaceProtection: Boolean = false,
+    val supportsPpe: Boolean = false,
 )
+
+internal fun PodsUiState.toAttStatusSlice(): AttStatusSlice =
+    AttStatusSlice(
+        attConnected = attConnected,
+        attReadBlocked = attReadBlocked,
+        xposedActive = xposedActive,
+    )
 
 internal fun PodsUiState.toTransparencySlice(): TransparencySlice =
     TransparencySlice(config = transparencyConfig)
 
 internal fun PodsUiState.toHearingAidSlice(): HearingAidSlice =
-    HearingAidSlice(config = hearingAidConfig)
+    HearingAidSlice(config = hearingAidConfig, hpsGainSwipe = controls.hpsGainSwipe)
 
 internal fun PodsUiState.toLoudSoundProtectionSlice(): LoudSoundProtectionSlice =
-    LoudSoundProtectionSlice(loudSoundReduction = loudSoundReduction)
+    LoudSoundProtectionSlice(
+        loudSoundReduction = loudSoundReduction,
+        ppeWorkspaceProtection = controls.ppeWorkspaceProtection,
+        supportsPpe = Capability.PPE in model.capabilities,
+    )
 
 @Composable
 fun HearingScreen(onBack: () -> Unit) {
@@ -249,6 +271,7 @@ fun HearingScreen(onBack: () -> Unit) {
                     contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
+                    item { AttStatusBanner() }
                     item { TransparencySection() }
                 }
                 LazyColumn(
@@ -275,6 +298,7 @@ fun HearingScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item { CalmSubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack) }
+            item { AttStatusBanner() }
             item { TransparencySection() }
             item { HearingAidSection() }
             item { LoudSoundProtectionSection() }
@@ -448,10 +472,35 @@ private fun TransparencySection() {
     }
 }
 
+@Composable
+private fun AttStatusBanner() {
+    val att = rememberPodsSlice(PodsUiState::toAttStatusSlice)
+    if (att.attConnected && !att.attReadBlocked) return
+    val scheme = MaterialTheme.colorScheme
+    val message = if (att.attReadBlocked) {
+        stringResource(R.string.hearing_att_blocked_notice)
+    } else {
+        stringResource(R.string.hearing_att_unavailable_notice)
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = ContinuousRoundedCornerShape(16.dp),
+        color = scheme.tertiaryContainer,
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onTertiaryContainer,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HearingAidSection() {
-    val h = rememberPodsSlice(PodsUiState::toHearingAidSlice).config
+    val haSlice = rememberPodsSlice(PodsUiState::toHearingAidSlice)
+    val h = haSlice.config
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var local by remember { mutableStateOf(h) }
@@ -467,14 +516,45 @@ private fun HearingAidSection() {
         }
     }
     var earMode by remember { mutableStateOf(AudiogramEarMode.BOTH) }
-    var selectedBand by remember { mutableIntStateOf(3) } // 1 kHz default
+    var selectedBand by remember { mutableIntStateOf(2) } // 1 kHz default (index 2 in 250..8k)
     var showResetHearingAidSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(local.enabled) {
         if (!local.enabled) showResetHearingAidSheet = false
     }
 
-    val totalRows = if (local.enabled) 6 else 1
+    val balanceCenterLabel = stringResource(R.string.hearing_balance_center)
+    val balanceLeftTemplate = stringResource(R.string.hearing_balance_left, 0)
+    val balanceRightTemplate = stringResource(R.string.hearing_balance_right, 0)
+    val toneNeutralLabel = stringResource(R.string.hearing_tone_neutral)
+    val toneDarkerTemplate = stringResource(R.string.hearing_tone_darker, 0)
+    val toneBrighterTemplate = stringResource(R.string.hearing_tone_brighter, 0)
+    val formatSignedPct: (Float) -> String = { v ->
+        val pct = (v.coerceIn(-1f, 1f) * 100f).roundToInt()
+        if (pct > 0) "+$pct%" else "$pct%"
+    }
+    val formatPct: (Float) -> String = { v ->
+        "${(v.coerceIn(0f, 1f) * 100f).roundToInt()}%"
+    }
+    val formatBalance: (Float) -> String = { value ->
+        val (dir, pct) = classifySignedDirection(value)
+        when (dir) {
+            -1 -> balanceLeftTemplate.replace("0%", "$pct%")
+            1 -> balanceRightTemplate.replace("0%", "$pct%")
+            else -> balanceCenterLabel
+        }
+    }
+    val formatTone: (Float) -> String = { value ->
+        val (dir, pct) = classifySignedDirection(value)
+        when (dir) {
+            -1 -> toneDarkerTemplate.replace("0%", "$pct%")
+            1 -> toneBrighterTemplate.replace("0%", "$pct%")
+            else -> toneNeutralLabel
+        }
+    }
+
+    val expandedRows = 12
+    val totalRows = if (local.enabled) expandedRows else 1
 
     Column {
         CalmSectionLabel(stringResource(R.string.hearing_aid))
@@ -500,7 +580,7 @@ private fun HearingAidSection() {
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth().seamGraphic(),
-                    shape = groupedRowShape(1, 6),
+                    shape = groupedRowShape(1, expandedRows),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -539,8 +619,86 @@ private fun HearingAidSection() {
                 }
 
                 GroupedSliderRow(
+                    title = stringResource(R.string.hearing_amplification),
+                    valueLabel = formatSignedPct(local.amplification),
+                    value = local.amplification,
+                    valueRange = -1f..1f,
+                    onValueChange = { v ->
+                        isDragging = true
+                        val updated = local.copy(amplification = v)
+                        local = updated
+                        coalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(local)
+                    },
+                    shape = groupedRowShape(2, expandedRows),
+                )
+                GroupedSliderRow(
+                    title = stringResource(R.string.hearing_balance),
+                    valueLabel = formatBalance(local.balance),
+                    value = local.balance,
+                    valueRange = -1f..1f,
+                    onValueChange = { v ->
+                        isDragging = true
+                        val updated = local.copy(balance = v)
+                        local = updated
+                        coalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(local)
+                    },
+                    shape = groupedRowShape(3, expandedRows),
+                )
+                GroupedSliderRow(
+                    title = stringResource(R.string.hearing_tone),
+                    valueLabel = formatTone(local.tone),
+                    value = local.tone,
+                    valueRange = -1f..1f,
+                    onValueChange = { v ->
+                        isDragging = true
+                        val updated = local.copy(tone = v)
+                        local = updated
+                        coalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(local)
+                    },
+                    shape = groupedRowShape(4, expandedRows),
+                )
+                GroupedSliderRow(
+                    title = stringResource(R.string.hearing_ambient_nr),
+                    valueLabel = formatPct(local.ambientNoiseReduction),
+                    value = local.ambientNoiseReduction,
+                    valueRange = 0f..1f,
+                    onValueChange = { v ->
+                        isDragging = true
+                        val updated = local.copy(ambientNoiseReduction = v)
+                        local = updated
+                        coalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(local)
+                    },
+                    shape = groupedRowShape(5, expandedRows),
+                )
+                GroupedSwitchRow(
+                    title = stringResource(R.string.hearing_conv_boost),
+                    checked = local.conversationBoost,
+                    onCheckedChange = { enabled ->
+                        val updated = local.copy(conversationBoost = enabled)
+                        local = updated
+                        coalescer.commitNow(updated)
+                    },
+                    shape = groupedRowShape(6, expandedRows),
+                )
+                GroupedSliderRow(
                     title = stringResource(R.string.hearing_own_voice),
-                    valueLabel = "${(local.ownVoiceAmplification.coerceIn(0f, 1f) * 100f).roundToInt()}%",
+                    valueLabel = formatPct(local.ownVoiceAmplification),
                     value = local.ownVoiceAmplification,
                     valueRange = 0f..1f,
                     onValueChange = { v ->
@@ -553,7 +711,15 @@ private fun HearingAidSection() {
                         isDragging = false
                         coalescer.onValueChangeFinished(local)
                     },
-                    shape = groupedRowShape(2, 6),
+                    shape = groupedRowShape(7, expandedRows),
+                )
+                GroupedSwitchRow(
+                    title = stringResource(R.string.hearing_hps_gain_swipe),
+                    checked = haSlice.hpsGainSwipe,
+                    onCheckedChange = { enabled ->
+                        PodsRepository.updateControls { it.copy(hpsGainSwipe = enabled) }
+                    },
+                    shape = groupedRowShape(8, expandedRows),
                 )
                 GroupedSwitchRow(
                     title = stringResource(R.string.hearing_media_assist),
@@ -563,7 +729,7 @@ private fun HearingAidSection() {
                         local = updated
                         coalescer.commitNow(updated)
                     },
-                    shape = groupedRowShape(3, 6),
+                    shape = groupedRowShape(9, expandedRows),
                 )
                 GroupedSwitchRow(
                     title = stringResource(R.string.hearing_phone_assist),
@@ -573,7 +739,7 @@ private fun HearingAidSection() {
                         local = updated
                         coalescer.commitNow(updated)
                     },
-                    shape = groupedRowShape(4, 6),
+                    shape = groupedRowShape(10, expandedRows),
                 )
                 GroupedActionRow(
                     title = stringResource(R.string.hearing_reset),
@@ -588,7 +754,7 @@ private fun HearingAidSection() {
                             coalescer.commitNow(reset)
                         }
                     },
-                    shape = groupedRowShape(5, 6),
+                    shape = groupedRowShape(11, expandedRows),
                 )
             }
         }
@@ -652,14 +818,26 @@ private fun HearingAidSection() {
 @Composable
 private fun LoudSoundProtectionSection() {
     val slice = rememberPodsSlice(PodsUiState::toLoudSoundProtectionSlice)
+    val rowCount = if (slice.supportsPpe) 2 else 1
     Column {
         CalmSectionLabel(stringResource(R.string.hearing_protection))
-        GroupedSwitchRow(
-            title = stringResource(R.string.toggle_loud_sound),
-            checked = slice.loudSoundReduction,
-            onCheckedChange = { PodsRepository.setLoudSoundReduction(it) },
-            shape = groupedRowShape(0, 1),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            GroupedSwitchRow(
+                title = stringResource(R.string.toggle_loud_sound),
+                checked = slice.loudSoundReduction,
+                onCheckedChange = { PodsRepository.setLoudSoundReduction(it) },
+                shape = groupedRowShape(0, rowCount),
+            )
+            if (slice.supportsPpe) {
+                GroupedSwitchRow(
+                    title = stringResource(R.string.hearing_ppe_protection),
+                    subtitle = stringResource(R.string.hearing_ppe_protection_sub),
+                    checked = slice.ppeWorkspaceProtection,
+                    onCheckedChange = { PodsRepository.setPpeWorkspaceProtection(it) },
+                    shape = groupedRowShape(1, rowCount),
+                )
+            }
+        }
     }
 }
 

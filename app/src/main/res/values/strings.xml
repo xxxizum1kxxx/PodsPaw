@@ -338,4 +338,9 @@
     <string name="onboarding_start">Start</string>
     <string name="hearing_ear_left">L</string>
     <string name="hearing_ear_right">R</string>
+    <string name="hearing_att_unavailable_notice">ATT channel is offline. Custom Transparency, Hearing Aid audiogram, and ATT Loud Sound Reduction require Apple VendorID spoofing (root + LSPosed).</string>
+    <string name="hearing_att_blocked_notice">AirPods rejected ATT reads (0x0E). Enable the Apple VendorID hook in Advanced diagnostics and toggle Bluetooth to unlock ATT hearing features.</string>
+    <string name="hearing_hps_gain_swipe">Swipe to control amplification</string>
+    <string name="hearing_ppe_protection">Hearing Protection (PPE)</string>
+    <string name="hearing_ppe_protection_sub">AirPods Pro 3 certified workplace noise reduction</string>
 </resources>

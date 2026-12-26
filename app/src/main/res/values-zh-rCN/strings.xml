@@ -338,4 +338,9 @@
     <string name="onboarding_start">开始使用</string>
     <string name="hearing_ear_left">左</string>
     <string name="hearing_ear_right">右</string>
+    <string name="hearing_att_unavailable_notice">ATT 通道未连接。自定义通透、助听器听力图与 ATT 强声降低需要 Apple VendorID 伪装（Root 与 LSPosed）。</string>
+    <string name="hearing_att_blocked_notice">AirPods 拒绝了 ATT 读取（0x0E）。请在高级诊断中开启 Apple VendorID Hook 并开关一次蓝牙以解锁。</string>
+    <string name="hearing_hps_gain_swipe">滑动调节放大增益</string>
+    <string name="hearing_ppe_protection">听力保护（PPE）</string>
+    <string name="hearing_ppe_protection_sub">AirPods Pro 3 认证工作环境降噪</string>
 </resources>
