@@ -60,7 +60,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -1023,47 +1022,6 @@ private fun QuietEntryBlock(
             )
         }
     }
-}
-
-// Temporary compatibility helpers until SettingsScreen/ControlsScreen/HearingScreen finish migrating in Commits 5-8.
-@Composable
-internal fun EntryRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    topRounded: Boolean,
-    bottomRounded: Boolean,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = when {
-        topRounded && bottomRounded -> ContinuousRoundedCornerShape(24.dp)
-        topRounded -> androidx.compose.foundation.shape.RoundedCornerShape(
-            topStart = 24.dp, topEnd = 24.dp, bottomStart = 6.dp, bottomEnd = 6.dp,
-        )
-        bottomRounded -> androidx.compose.foundation.shape.RoundedCornerShape(
-            topStart = 6.dp, topEnd = 6.dp, bottomStart = 24.dp, bottomEnd = 24.dp,
-        )
-        else -> ContinuousRoundedCornerShape(6.dp)
-    }
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(shape).clickable { onClick() },
-        shape = shape,
-        color = scheme.surfaceContainer,
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(text = title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Normal, color = scheme.onSurface)
-            Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-internal fun SectionLabel(text: String) {
-    CalmSectionLabel(text = text)
 }
 
 internal fun supportedListeningModes(

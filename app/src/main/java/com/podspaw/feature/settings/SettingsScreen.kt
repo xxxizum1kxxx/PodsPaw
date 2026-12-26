@@ -20,7 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -60,16 +62,20 @@ import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
-import com.podspaw.feature.controls.SegmentedSettingCard
-import com.podspaw.feature.controls.SwitchCardRow
-import com.podspaw.feature.dashboard.EntryRow
-import com.podspaw.feature.dashboard.SectionLabel
+import com.podspaw.protocol.ConnectedPeerDevice
+import com.podspaw.protocol.RootlessCompatibility
 import com.podspaw.service.PodsService
+import com.podspaw.ui.components.CalmSectionLabel
+import com.podspaw.ui.components.GroupedActionRow
+import com.podspaw.ui.components.GroupedRowGap
+import com.podspaw.ui.components.GroupedSegmentedRow
+import com.podspaw.ui.components.GroupedSwitchRow
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.SheetButtonLabel
 import com.podspaw.ui.components.SheetInsets
 import com.podspaw.ui.components.SideRailRight
 import com.podspaw.ui.components.WidthClass
+import com.podspaw.ui.components.groupedRowShape
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.rememberSheetFinisher
@@ -83,7 +89,7 @@ import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.useSideRail
 import com.podspaw.ui.components.widthClass
-import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.MorphShape
 import com.podspaw.ui.theme.ThemeSettings
 import com.podspaw.ui.theme.YoinMotion
@@ -104,6 +110,37 @@ internal fun PodsUiState.toConnectionHealthSlice(): ConnectionHealthSlice = Conn
     hiddenApiExempted = hiddenApiExempted,
     xposedActive = xposedActive,
     previewDemoMode = previewDemoMode,
+)
+
+@Immutable
+internal data class HardwareInfoSlice(
+    val modelName: String,
+    val modelNumber: String?,
+    val firmwareVersion: String?,
+    val hardwareRevision: String?,
+    val serialNumber: String?,
+    val leftSerialNumber: String?,
+    val rightSerialNumber: String?,
+    val aacpConnected: Boolean,
+    val attConnected: Boolean,
+    val bleLidOpen: Boolean,
+    val bleExactPrecision: Boolean,
+    val connectedPeers: List<ConnectedPeerDevice>,
+)
+
+internal fun PodsUiState.toHardwareInfoSlice(): HardwareInfoSlice = HardwareInfoSlice(
+    modelName = model.name,
+    modelNumber = modelNumber,
+    firmwareVersion = firmwareVersion,
+    hardwareRevision = hardwareRevision,
+    serialNumber = serialNumber,
+    leftSerialNumber = leftSerialNumber,
+    rightSerialNumber = rightSerialNumber,
+    aacpConnected = aacpConnected,
+    attConnected = attConnected,
+    bleLidOpen = bleLidOpen,
+    bleExactPrecision = bleExactPrecision,
+    connectedPeers = connectedPeers,
 )
 
 @Composable
@@ -197,21 +234,35 @@ private fun ConnectionSettingsSection() {
     val context = LocalContext.current
     val autoConnect by AppSettings.autoConnectEnabled.state.collectAsState()
     val earPlayPause by AppSettings.earDetectionAutoPlayPause.state.collectAsState()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.settings_connection))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SwitchCardRow(
+    val health = rememberPodsSlice(PodsUiState::toConnectionHealthSlice)
+    Column {
+        CalmSectionLabel(stringResource(R.string.settings_connection))
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            GroupedSwitchRow(
                 title = stringResource(R.string.settings_auto_connect),
                 checked = autoConnect,
-                onChange = {
+                onCheckedChange = {
                     AppSettings.set(AppSettings.autoConnectEnabled, it)
                     if (it) PodsService.startIfNeeded(context)
                 },
+                shape = groupedRowShape(0, 3),
             )
-            SwitchCardRow(
+            GroupedSwitchRow(
                 title = stringResource(R.string.settings_ear_play_pause),
                 checked = earPlayPause,
-                onChange = { AppSettings.set(AppSettings.earDetectionAutoPlayPause, it) },
+                onCheckedChange = { AppSettings.set(AppSettings.earDetectionAutoPlayPause, it) },
+                shape = groupedRowShape(1, 3),
+            )
+            GroupedSwitchRow(
+                title = stringResource(R.string.action_preview_demo),
+                subtitle = stringResource(R.string.settings_preview_mode_sub),
+                checked = health.previewDemoMode,
+                onCheckedChange = { enabled ->
+                    if (enabled != health.previewDemoMode) {
+                        PodsRepository.toggleDemoPreview()
+                    }
+                },
+                shape = groupedRowShape(2, 3),
             )
         }
     }
@@ -223,40 +274,44 @@ private fun NotificationSettingsSection() {
     val notifActions by AppSettings.liveNotificationActions.state.collectAsState()
     val notifBattery by AppSettings.lowBatteryAlertEnabled.state.collectAsState()
     val notifStandby by AppSettings.silentStandbyMonitor.state.collectAsState()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.settings_notifications))
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SwitchCardRow(
+    Column {
+        CalmSectionLabel(stringResource(R.string.settings_notifications))
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            GroupedSwitchRow(
                 title = stringResource(R.string.settings_notif_live),
                 checked = notifLive,
-                onChange = {
+                onCheckedChange = {
                     AppSettings.set(AppSettings.liveNotificationEnabled, it)
                     PodsRepository.notifySettingsChanged()
                 },
+                shape = groupedRowShape(0, 4),
             )
-            SwitchCardRow(
+            GroupedSwitchRow(
                 title = stringResource(R.string.settings_notif_actions),
                 checked = notifActions,
-                onChange = {
+                onCheckedChange = {
                     AppSettings.set(AppSettings.liveNotificationActions, it)
                     PodsRepository.notifySettingsChanged()
                 },
+                shape = groupedRowShape(1, 4),
             )
-            SwitchCardRow(
+            GroupedSwitchRow(
                 title = stringResource(R.string.settings_notif_low_battery),
                 checked = notifBattery,
-                onChange = {
+                onCheckedChange = {
                     AppSettings.set(AppSettings.lowBatteryAlertEnabled, it)
                     PodsRepository.notifySettingsChanged()
                 },
+                shape = groupedRowShape(2, 4),
             )
-            SwitchCardRow(
+            GroupedSwitchRow(
                 title = stringResource(R.string.settings_notif_standby),
                 checked = notifStandby,
-                onChange = {
+                onCheckedChange = {
                     AppSettings.set(AppSettings.silentStandbyMonitor, it)
                     PodsRepository.notifySettingsChanged()
                 },
+                shape = groupedRowShape(3, 4),
             )
         }
     }
@@ -273,101 +328,105 @@ private fun AppearanceSettingsSection() {
     val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
     val railRight by SideRailRight.state.collectAsState()
     val seamStyle = currentSeamTopStyle()
+    val totalRows = if (showSideRail) 7 else 6
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.settings_appearance))
-        SegmentedSettingCard(
-            title = stringResource(R.string.settings_theme_mode),
-            options = listOf(
-                stringResource(R.string.settings_theme_system),
-                stringResource(R.string.settings_theme_light),
-                stringResource(R.string.settings_theme_dark),
-            ),
-            selectedIndex = themeMode,
-            onSelect = { AppSettings.set(AppSettings.themeMode, it) },
-        )
-        SegmentedSettingCard(
-            title = stringResource(R.string.settings_color_style),
-            options = listOf(
-                stringResource(R.string.settings_style_expressive),
-                stringResource(R.string.settings_style_system),
-            ),
-            selectedIndex = colorStyle,
-            onSelect = { AppSettings.set(ThemeSettings.colorStyle, it) },
-        )
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = ContinuousRoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+    Column {
+        CalmSectionLabel(stringResource(R.string.settings_appearance))
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            GroupedSegmentedRow(
+                title = stringResource(R.string.settings_theme_mode),
+                options = listOf(
+                    stringResource(R.string.settings_theme_system),
+                    stringResource(R.string.settings_theme_light),
+                    stringResource(R.string.settings_theme_dark),
+                ),
+                selectedIndex = themeMode,
+                onSelect = { AppSettings.set(AppSettings.themeMode, it) },
+                shape = groupedRowShape(0, totalRows),
+            )
+            GroupedSegmentedRow(
+                title = stringResource(R.string.settings_color_style),
+                options = listOf(
+                    stringResource(R.string.settings_style_expressive),
+                    stringResource(R.string.settings_style_system),
+                ),
+                selectedIndex = colorStyle,
+                onSelect = { AppSettings.set(ThemeSettings.colorStyle, it) },
+                shape = groupedRowShape(1, totalRows),
+            )
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = groupedRowShape(2, totalRows),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.settings_seed_palette),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (dynamicColor) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_seed_palette),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        if (dynamicColor) {
                             Text(
                                 text = stringResource(R.string.settings_seed_overridden),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(ThemeSettings.presetSeeds) { colorInt ->
+                            val selected = seedColor == colorInt && !dynamicColor
+                            MorphSeedSwatch(
+                                color = Color(colorInt),
+                                selected = selected,
+                                muted = dynamicColor,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    AppSettings.set(AppSettings.dynamicColor, false)
+                                    AppSettings.set(AppSettings.seedColor, colorInt)
+                                },
                             )
                         }
                     }
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(ThemeSettings.presetSeeds) { colorInt ->
-                        val selected = seedColor == colorInt && !dynamicColor
-                        MorphSeedSwatch(
-                            color = Color(colorInt),
-                            selected = selected,
-                            muted = dynamicColor,
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                AppSettings.set(AppSettings.dynamicColor, false)
-                                AppSettings.set(AppSettings.seedColor, colorInt)
-                            },
-                        )
-                    }
-                }
             }
-        }
-        SegmentedSettingCard(
-            title = stringResource(R.string.settings_seam_style),
-            options = listOf(
-                stringResource(R.string.seam_tide),
-                stringResource(R.string.seam_dots),
-                stringResource(R.string.seam_cookie),
-            ),
-            selectedIndex = SeamTopStyle.entries.indexOf(seamStyle).coerceAtLeast(0),
-            onSelect = { idx -> SeamTopPreference.select(SeamTopStyle.entries[idx]) },
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            SwitchCardRow(
+            GroupedSegmentedRow(
+                title = stringResource(R.string.settings_seam_style),
+                options = listOf(
+                    stringResource(R.string.seam_tide),
+                    stringResource(R.string.seam_dots),
+                    stringResource(R.string.seam_cookie),
+                ),
+                selectedIndex = SeamTopStyle.entries.indexOf(seamStyle).coerceAtLeast(0),
+                onSelect = { idx -> SeamTopPreference.select(SeamTopStyle.entries[idx]) },
+                shape = groupedRowShape(3, totalRows),
+            )
+            GroupedSwitchRow(
                 title = stringResource(R.string.settings_dynamic_color),
                 checked = dynamicColor,
-                onChange = { AppSettings.set(AppSettings.dynamicColor, it) },
+                onCheckedChange = { AppSettings.set(AppSettings.dynamicColor, it) },
+                shape = groupedRowShape(4, totalRows),
             )
-            SwitchCardRow(
+            GroupedSwitchRow(
                 title = stringResource(R.string.settings_anc_aura),
                 checked = ancAuraTint,
-                onChange = { AppSettings.set(AppSettings.ancAuraTint, it) },
+                onCheckedChange = { AppSettings.set(AppSettings.ancAuraTint, it) },
+                shape = groupedRowShape(5, totalRows),
             )
             if (showSideRail) {
-                SwitchCardRow(
+                GroupedSwitchRow(
                     title = stringResource(R.string.settings_rail_right),
                     checked = railRight,
-                    onChange = { AppSettings.set(SideRailRight, it) },
+                    onCheckedChange = { AppSettings.set(SideRailRight, it) },
+                    shape = groupedRowShape(6, totalRows),
                 )
             }
         }
@@ -384,57 +443,65 @@ private fun AdvancedAndAboutSection(
     val toast = rememberToast()
     val richHaptics = rememberRichHaptics()
     var showLicenses by remember { mutableStateOf(false) }
+    var showHardwareInfo by remember { mutableStateOf(false) }
     val copiedLabel = stringResource(R.string.eq_copied)
     val doneLabel = stringResource(R.string.done)
 
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionLabel(stringResource(R.string.settings_diagnostics))
-            EntryRow(
-                icon = YoinSymbols.Memory,
-                title = stringResource(R.string.settings_advanced_diagnostics),
-                subtitle = stringResource(R.string.settings_advanced_diagnostics_sub),
-                topRounded = true,
-                bottomRounded = true,
-                onClick = onOpenAdvancedDiagnostics,
-            )
+        Column {
+            CalmSectionLabel(stringResource(R.string.settings_diagnostics))
+            Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+                GroupedActionRow(
+                    title = stringResource(R.string.settings_hardware_info),
+                    subtitle = stringResource(R.string.settings_hardware_info_sub),
+                    onClick = { showHardwareInfo = true },
+                    shape = groupedRowShape(0, 2),
+                )
+                GroupedActionRow(
+                    title = stringResource(R.string.settings_advanced_diagnostics),
+                    subtitle = stringResource(R.string.settings_advanced_diagnostics_sub),
+                    onClick = onOpenAdvancedDiagnostics,
+                    shape = groupedRowShape(1, 2),
+                )
+            }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionLabel(stringResource(R.string.settings_about))
+        Column {
+            CalmSectionLabel(stringResource(R.string.settings_about))
             val versionLine = "${BuildConfig.VERSION_NAME}  ${BuildConfig.GIT_HASH}"
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                EntryRow(
-                    icon = YoinSymbols.Info,
+            Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+                GroupedActionRow(
                     title = stringResource(R.string.settings_version),
-                    subtitle = versionLine,
-                    topRounded = true,
-                    bottomRounded = false,
+                    value = versionLine,
                     onClick = {
                         val cm = context.getSystemService(ClipboardManager::class.java)
                         cm?.setPrimaryClip(ClipData.newPlainText("PodsPaw Version", "PodsPaw $versionLine"))
                         richHaptics.liftOff()
                         toast(copiedLabel)
                     },
+                    shape = groupedRowShape(0, 3),
                 )
-                EntryRow(
-                    icon = YoinSymbols.Code,
+                GroupedActionRow(
                     title = stringResource(R.string.settings_licenses),
                     subtitle = "GPL-3.0  LibrePods  Yoin  PiliPaw  AutoEq",
-                    topRounded = false,
-                    bottomRounded = false,
                     onClick = { showLicenses = true },
+                    shape = groupedRowShape(1, 3),
                 )
-                EntryRow(
-                    icon = YoinSymbols.Paw,
+                GroupedActionRow(
                     title = stringResource(R.string.settings_onboarding),
                     subtitle = stringResource(R.string.onboarding_bt),
-                    topRounded = false,
-                    bottomRounded = true,
                     onClick = onOpenOnboarding,
+                    shape = groupedRowShape(2, 3),
                 )
             }
         }
+    }
+
+    if (showHardwareInfo) {
+        HardwareInfoSheetHost(
+            doneLabel = doneLabel,
+            onDismiss = { showHardwareInfo = false },
+        )
     }
 
     if (showLicenses) {
@@ -477,6 +544,94 @@ private fun AdvancedAndAboutSection(
                         done = finisher.doneLabel("licenses"),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HardwareInfoSheetHost(
+    doneLabel: String,
+    onDismiss: () -> Unit,
+) {
+    val info = rememberPodsSlice(PodsUiState::toHardwareInfoSlice)
+    val health = rememberPodsSlice(PodsUiState::toConnectionHealthSlice)
+    val compat = remember(health.rootlessSupported, health.hiddenApiExempted, health.xposedActive) {
+        RootlessCompatibility.evaluate()
+    }
+    val none = stringResource(R.string.settings_hardware_none)
+    val activeLabel = stringResource(R.string.health_active)
+    val blockedLabel = stringResource(R.string.health_blocked)
+    val standbyLabel = stringResource(R.string.health_standby)
+    val linkParts = buildList {
+        if (info.aacpConnected) add("AACP")
+        if (info.attConnected) add("ATT")
+        if (info.bleExactPrecision) add("BLE 1%")
+        else if (info.bleLidOpen) add("BLE")
+    }
+    val linkText = linkParts.joinToString("  ").ifBlank { none }
+    val peersText = info.connectedPeers
+        .joinToString(", ") { it.type?.takeIf(String::isNotBlank) ?: it.mac }
+        .ifBlank { none }
+    val rows = listOf(
+        stringResource(R.string.settings_hardware_model) to info.modelName,
+        stringResource(R.string.settings_hardware_model_number) to (info.modelNumber?.takeIf(String::isNotBlank) ?: none),
+        stringResource(R.string.settings_hardware_firmware) to (info.firmwareVersion?.takeIf(String::isNotBlank) ?: none),
+        stringResource(R.string.settings_hardware_revision) to (info.hardwareRevision?.takeIf(String::isNotBlank) ?: none),
+        stringResource(R.string.settings_hardware_serial) to (info.serialNumber?.takeIf(String::isNotBlank) ?: none),
+        stringResource(R.string.settings_hardware_left_serial) to (info.leftSerialNumber?.takeIf(String::isNotBlank) ?: none),
+        stringResource(R.string.settings_hardware_right_serial) to (info.rightSerialNumber?.takeIf(String::isNotBlank) ?: none),
+        stringResource(R.string.settings_hardware_link) to linkText,
+        stringResource(R.string.settings_hardware_peers) to peersText,
+        stringResource(R.string.health_rom) to compat.reason.localizedString(),
+        stringResource(R.string.health_hidden_api) to (if (health.hiddenApiExempted || compat.hiddenApiExempted) activeLabel else blockedLabel),
+        stringResource(R.string.health_xposed) to (if (health.xposedActive || compat.xposedActive) activeLabel else standbyLabel),
+    )
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val finisher = rememberSheetFinisher(sheetState, onDismiss)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        contentWindowInsets = SheetInsets,
+        properties = rememberSheetProperties(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = sheetBottomPadding(16.dp)),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.settings_hardware_info),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+                rows.forEachIndexed { idx, (label, value) ->
+                    GroupedActionRow(
+                        title = label,
+                        value = value,
+                        shape = groupedRowShape(idx, rows.size),
+                    )
+                }
+            }
+            FilledTonalButton(
+                enabled = !finisher.finishing,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                onClick = { finisher.finish("hw", doneLabel) },
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                SheetButtonLabel(
+                    text = stringResource(R.string.close),
+                    done = finisher.doneLabel("hw"),
+                )
             }
         }
     }

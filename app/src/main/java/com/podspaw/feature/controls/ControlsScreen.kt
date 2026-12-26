@@ -635,44 +635,6 @@ private fun DeviceNameGroup() {
     }
 }
 
-// Temporary delegates while HearingScreen and SettingsScreen finish migrating in Commits 6-8.
-@Composable
-internal fun SubPageHeader(title: String, onBack: () -> Unit) {
-    CalmSubPageHeader(title = title, onBack = onBack)
-}
-
-@Composable
-internal fun SwitchCardRow(
-    title: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-    subtitle: String? = null,
-) {
-    GroupedSwitchRow(
-        title = title,
-        subtitle = subtitle,
-        checked = checked,
-        onCheckedChange = onChange,
-        shape = groupedRowShape(0, 1),
-    )
-}
-
-@Composable
-internal fun SegmentedSettingCard(
-    title: String,
-    options: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-) {
-    GroupedSegmentedRow(
-        title = title,
-        options = options,
-        selectedIndex = selectedIndex,
-        onSelect = onSelect,
-        shape = groupedRowShape(0, 1),
-    )
-}
-
 internal data class ControlsVisibility(
     val showCycleMask: Boolean,
     val showCycleAdaptive: Boolean,

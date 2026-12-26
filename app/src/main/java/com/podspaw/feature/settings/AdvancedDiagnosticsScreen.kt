@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
@@ -26,28 +25,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.podspaw.BuildConfig
 import com.podspaw.R
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
-import com.podspaw.feature.controls.SubPageHeader
-import com.podspaw.feature.controls.SwitchCardRow
-import com.podspaw.feature.dashboard.SectionLabel
 import com.podspaw.protocol.RootlessCompatibility
+import com.podspaw.ui.components.CalmSectionLabel
+import com.podspaw.ui.components.CalmSubPageHeader
+import com.podspaw.ui.components.GroupedActionRow
+import com.podspaw.ui.components.GroupedRowGap
+import com.podspaw.ui.components.GroupedSwitchRow
 import com.podspaw.ui.components.WidthClass
+import com.podspaw.ui.components.groupedRowShape
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.rememberToast
-import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
@@ -72,7 +71,7 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
-            SubPageHeader(
+            CalmSubPageHeader(
                 title = stringResource(R.string.settings_advanced_diagnostics),
                 onBack = onBack,
             )
@@ -111,7 +110,7 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item {
-                SubPageHeader(
+                CalmSubPageHeader(
                     title = stringResource(R.string.settings_advanced_diagnostics),
                     onBack = onBack,
                 )
@@ -135,42 +134,37 @@ private fun CompatibilityAndPreviewSection(shortWindow: Boolean) {
     val xposedOk = health.xposedActive || compat.xposedActive
 
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionLabel(stringResource(R.string.settings_connection))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = ContinuousRoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Column(modifier = Modifier.padding(16.dp).seamText(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HealthRow(
-                        label = stringResource(R.string.health_rom),
-                        value = compat.reason.localizedString(),
-                        ok = health.rootlessSupported || compat.rootlessSupported,
-                    )
-                    HealthRow(
-                        label = stringResource(R.string.health_hidden_api),
-                        value = if (hiddenOk) activeLabel else blockedLabel,
-                        ok = hiddenOk,
-                    )
-                    HealthRow(
-                        label = stringResource(R.string.health_xposed),
-                        value = if (xposedOk) activeLabel else standbyLabel,
-                        ok = xposedOk,
-                    )
-                }
+        Column {
+            CalmSectionLabel(stringResource(R.string.settings_connection))
+            Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+                GroupedActionRow(
+                    title = stringResource(R.string.health_rom),
+                    value = compat.reason.localizedString(),
+                    shape = groupedRowShape(0, 3),
+                )
+                GroupedActionRow(
+                    title = stringResource(R.string.health_hidden_api),
+                    value = if (hiddenOk) activeLabel else blockedLabel,
+                    shape = groupedRowShape(1, 3),
+                )
+                GroupedActionRow(
+                    title = stringResource(R.string.health_xposed),
+                    value = if (xposedOk) activeLabel else standbyLabel,
+                    shape = groupedRowShape(2, 3),
+                )
             }
         }
 
-        SwitchCardRow(
+        GroupedSwitchRow(
             title = stringResource(R.string.action_preview_demo),
             subtitle = stringResource(R.string.settings_preview_mode_sub),
             checked = health.previewDemoMode,
-            onChange = { enabled ->
+            onCheckedChange = { enabled ->
                 if (enabled != health.previewDemoMode) {
                     PodsRepository.toggleDemoPreview()
                 }
             },
+            shape = groupedRowShape(0, 1),
         )
     }
 }
@@ -186,11 +180,11 @@ private fun DiagnosticsConsoleSection() {
     val copiedLabel = stringResource(R.string.eq_copied)
     val clearedLabel = stringResource(R.string.settings_logs_cleared)
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.settings_diagnostics))
+    Column {
+        CalmSectionLabel(stringResource(R.string.settings_diagnostics))
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = ContinuousRoundedCornerShape(22.dp),
+            shape = ContinuousRoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -244,30 +238,6 @@ private fun DiagnosticsConsoleSection() {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun HealthRow(label: String, value: String, ok: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        Surface(
-            shape = CircleShape,
-            color = if (ok) scheme.primaryContainer else scheme.surfaceContainerHighest,
-        ) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                color = if (ok) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            )
         }
     }
 }
