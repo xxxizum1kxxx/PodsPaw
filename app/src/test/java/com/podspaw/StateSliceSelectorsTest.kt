@@ -1,0 +1,281 @@
+package com.podspaw
+
+import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.ControlsConfig
+import com.podspaw.data.DiagnosticsLog
+import com.podspaw.data.PodsUiState
+import com.podspaw.feature.controls.toAccessibilitySwitchesSlice
+import com.podspaw.feature.controls.toDeviceNameSlice
+import com.podspaw.feature.controls.toHeadOrientationSlice
+import com.podspaw.feature.controls.toStemsAndCallsSlice
+import com.podspaw.feature.dashboard.toBatteryBentoSlice
+import com.podspaw.feature.dashboard.toHeroStageSlice
+import com.podspaw.feature.dashboard.toListeningModeSlice
+import com.podspaw.feature.dashboard.toQuickAutoEqSlice
+import com.podspaw.feature.dashboard.toSmartAudioSlice
+import com.podspaw.feature.eq.toEqHeroSlice
+import com.podspaw.feature.eq.toEqModelKey
+import com.podspaw.feature.eq.toHardwareEqSlice
+import com.podspaw.feature.eq.toIntensityAndEngineSlice
+import com.podspaw.feature.eq.toParametricBandsSlice
+import com.podspaw.feature.eq.toPersonalTiltSlice
+import com.podspaw.feature.eq.toTargetCurveSlice
+import com.podspaw.feature.hearing.toHearingAidSlice
+import com.podspaw.feature.hearing.toLoudSoundProtectionSlice
+import com.podspaw.feature.hearing.toTransparencySlice
+import com.podspaw.feature.settings.toConnectionHealthSlice
+import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.BatteryStatus
+import com.podspaw.protocol.HearingAidConfig
+import com.podspaw.protocol.TransparencyConfig
+import com.podspaw.ui.shell.selectDistinct
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class StateSliceSelectorsTest {
+
+    private fun <S, T> TestScope.collectSliceCount(
+        source: StateFlow<S>,
+        selector: (S) -> T,
+    ): Pair<MutableList<T>, kotlinx.coroutines.Job> {
+        val values = mutableListOf<T>()
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            source.selectDistinct(selector).collect { values += it }
+        }
+        return values to job
+    }
+
+    @Test
+    fun batteryUpdateEmitsOnlyBatteryBentoSliceAcrossAllScreens() = runTest {
+        val flow = MutableStateFlow(PodsUiState())
+
+        val (hero, _) = collectSliceCount(flow, PodsUiState::toHeroStageSlice)
+        val (listening, _) = collectSliceCount(flow, PodsUiState::toListeningModeSlice)
+        val (battery, _) = collectSliceCount(flow, PodsUiState::toBatteryBentoSlice)
+        val (smartAudio, _) = collectSliceCount(flow, PodsUiState::toSmartAudioSlice)
+        val (eqModelKey, _) = collectSliceCount(flow, PodsUiState::toEqModelKey)
+        val (hardwareEq, _) = collectSliceCount(flow, PodsUiState::toHardwareEqSlice)
+        val (transparency, _) = collectSliceCount(flow, PodsUiState::toTransparencySlice)
+        val (hearingAid, _) = collectSliceCount(flow, PodsUiState::toHearingAidSlice)
+        val (loudSound, _) = collectSliceCount(flow, PodsUiState::toLoudSoundProtectionSlice)
+        val (headOrientation, _) = collectSliceCount(flow, PodsUiState::toHeadOrientationSlice)
+        val (deviceName, _) = collectSliceCount(flow, PodsUiState::toDeviceNameSlice)
+        val (accessibility, _) = collectSliceCount(flow, PodsUiState::toAccessibilitySwitchesSlice)
+        val (stemsAndCalls, _) = collectSliceCount(flow, PodsUiState::toStemsAndCallsSlice)
+        val (connectionHealth, _) = collectSliceCount(flow, PodsUiState::toConnectionHealthSlice)
+
+        // Emit three battery telemetry frames
+        flow.value = flow.value.copy(
+            leftBattery = BatteryReading(BatteryComponent.LEFT, 85, BatteryStatus.NOT_CHARGING),
+            rightBattery = BatteryReading(BatteryComponent.RIGHT, 82, BatteryStatus.NOT_CHARGING),
+        )
+        flow.value = flow.value.copy(
+            leftBattery = BatteryReading(BatteryComponent.LEFT, 84, BatteryStatus.NOT_CHARGING),
+        )
+        flow.value = flow.value.copy(
+            caseBattery = BatteryReading(BatteryComponent.CASE, 60, BatteryStatus.NOT_CHARGING),
+        )
+
+        assertEquals("BatteryBentoSlice should emit initial + 3 updates", 4, battery.size)
+        assertEquals("HeroStageSlice should not emit on battery level updates", 1, hero.size)
+        assertEquals("ListeningModeSlice should not emit on battery updates", 1, listening.size)
+        assertEquals("SmartAudioSlice should not emit on battery updates", 1, smartAudio.size)
+        assertEquals("EqModelKey should not emit on battery updates", 1, eqModelKey.size)
+        assertEquals("HardwareEqSlice should not emit on battery updates", 1, hardwareEq.size)
+        assertEquals("TransparencySlice should not emit on battery updates", 1, transparency.size)
+        assertEquals("HearingAidSlice should not emit on battery updates", 1, hearingAid.size)
+        assertEquals("LoudSoundProtectionSlice should not emit on battery updates", 1, loudSound.size)
+        assertEquals("HeadOrientationSlice should not emit on battery updates", 1, headOrientation.size)
+        assertEquals("DeviceNameSlice should not emit on battery updates", 1, deviceName.size)
+        assertEquals("AccessibilitySwitchesSlice should not emit on battery updates", 1, accessibility.size)
+        assertEquals("StemsAndCallsSlice should not emit on battery updates", 1, stemsAndCalls.size)
+        assertEquals("ConnectionHealthSlice should not emit on battery updates", 1, connectionHealth.size)
+    }
+
+    @Test
+    fun adaptiveStrengthTicksEmitOnlyListeningModeSlice() = runTest {
+        val flow = MutableStateFlow(PodsUiState())
+
+        val (hero, _) = collectSliceCount(flow, PodsUiState::toHeroStageSlice)
+        val (listening, _) = collectSliceCount(flow, PodsUiState::toListeningModeSlice)
+        val (battery, _) = collectSliceCount(flow, PodsUiState::toBatteryBentoSlice)
+        val (smartAudio, _) = collectSliceCount(flow, PodsUiState::toSmartAudioSlice)
+
+        flow.value = flow.value.copy(adaptiveStrength = 60)
+        flow.value = flow.value.copy(adaptiveStrength = 75)
+
+        assertEquals(3, listening.size)
+        assertEquals(1, hero.size)
+        assertEquals(1, battery.size)
+        assertEquals(1, smartAudio.size)
+    }
+
+    @Test
+    fun autoEqIntensityDragEmitsOnlyHeroIntensityAndQuickCardSlices() = runTest {
+        val flow = MutableStateFlow(AutoEqUiState())
+
+        val (hero, _) = collectSliceCount(flow, AutoEqUiState::toEqHeroSlice)
+        val (targetCurve, _) = collectSliceCount(flow, AutoEqUiState::toTargetCurveSlice)
+        val (tilt, _) = collectSliceCount(flow, AutoEqUiState::toPersonalTiltSlice)
+        val (intensity, _) = collectSliceCount(flow, AutoEqUiState::toIntensityAndEngineSlice)
+        val (bands, _) = collectSliceCount(flow, AutoEqUiState::toParametricBandsSlice)
+        val (quickCard, _) = collectSliceCount(flow, AutoEqUiState::toQuickAutoEqSlice)
+
+        flow.value = flow.value.copy(intensityPercent = 80, projectedPreampDb = -3.8)
+        flow.value = flow.value.copy(intensityPercent = 65, projectedPreampDb = -3.1)
+
+        assertEquals(3, hero.size)
+        assertEquals(3, intensity.size)
+        assertEquals(3, quickCard.size)
+        assertEquals("TargetCurveSlice must stay idle during intensity drags", 1, targetCurve.size)
+        assertEquals("PersonalTiltSlice must stay idle during intensity drags", 1, tilt.size)
+        assertEquals("ParametricBandsSlice must stay idle during intensity drags", 1, bands.size)
+
+        // Switching active profile emits TargetCurve + Bands + Hero + QuickCard, not Intensity or Tilt
+        val otherProfile = BuiltInEqCatalog.forModel("airpods_pro_2").first { it.id != flow.value.activeProfile.id }
+        flow.value = flow.value.copy(activeProfile = otherProfile)
+        assertEquals(2, targetCurve.size)
+        assertEquals(2, bands.size)
+        assertEquals(3, intensity.size)
+        assertEquals(1, tilt.size)
+    }
+
+    @Test
+    fun hearingSliderDragsEmitOnlyActiveSectionSlice() = runTest {
+        val flow = MutableStateFlow(PodsUiState())
+
+        val (transparency, _) = collectSliceCount(flow, PodsUiState::toTransparencySlice)
+        val (hearingAid, _) = collectSliceCount(flow, PodsUiState::toHearingAidSlice)
+        val (loudSound, _) = collectSliceCount(flow, PodsUiState::toLoudSoundProtectionSlice)
+
+        flow.value = flow.value.copy(
+            transparencyConfig = TransparencyConfig(enabled = true, amplification = 0.4f),
+        )
+        flow.value = flow.value.copy(
+            transparencyConfig = TransparencyConfig(enabled = true, amplification = 0.6f),
+        )
+
+        assertEquals(3, transparency.size)
+        assertEquals("HearingAidSlice must not emit during transparency slider drags", 1, hearingAid.size)
+        assertEquals("LoudSoundProtectionSlice must not emit during transparency slider drags", 1, loudSound.size)
+
+        flow.value = flow.value.copy(
+            hearingAidConfig = HearingAidConfig(enabled = true, ownVoiceAmplification = 0.5f),
+        )
+
+        assertEquals(3, transparency.size)
+        assertEquals(2, hearingAid.size)
+        assertEquals(1, loudSound.size)
+    }
+
+    @Test
+    fun headOrientationUpdatesDoNotEmitSiblingControlsSlices() = runTest {
+        val flow = MutableStateFlow(PodsUiState())
+
+        val (headOrientation, _) = collectSliceCount(flow, PodsUiState::toHeadOrientationSlice)
+        val (deviceName, _) = collectSliceCount(flow, PodsUiState::toDeviceNameSlice)
+        val (accessibility, _) = collectSliceCount(flow, PodsUiState::toAccessibilitySwitchesSlice)
+        val (stemsAndCalls, _) = collectSliceCount(flow, PodsUiState::toStemsAndCallsSlice)
+
+        flow.value = flow.value.copy(
+            controls = flow.value.controls.copy(headPitchDeg = 12f, headYawDeg = -8f),
+        )
+        flow.value = flow.value.copy(
+            controls = flow.value.controls.copy(headPitchDeg = 18f, headYawDeg = -4f),
+        )
+
+        assertEquals(3, headOrientation.size)
+        assertEquals(1, deviceName.size)
+        assertEquals(1, accessibility.size)
+        assertEquals(1, stemsAndCalls.size)
+    }
+
+    @Test
+    fun diagnosticsLogEmissionIsIsolatedFromSettingsAndPodsState() = runTest {
+        DiagnosticsLog.clear()
+        val podsFlow = MutableStateFlow(PodsUiState())
+
+        val (diagLines, _) = collectSliceCount(DiagnosticsLog.lines) { it }
+        val (connectionHealth, _) = collectSliceCount(podsFlow, PodsUiState::toConnectionHealthSlice)
+        val (themeMode, _) = collectSliceCount(AppSettings.themeMode.state) { it }
+        val (notifLive, _) = collectSliceCount(AppSettings.liveNotificationEnabled.state) { it }
+
+        DiagnosticsLog.log("Test", "frame 1")
+        DiagnosticsLog.log("Test", "frame 2")
+
+        assertEquals(3, diagLines.size)
+        assertEquals(1, connectionHealth.size)
+        assertEquals(1, themeMode.size)
+        assertEquals(1, notifLive.size)
+        DiagnosticsLog.clear()
+    }
+
+    @Test
+    fun coreStateModelsAreAnnotatedImmutable() {
+        var root = File(System.getProperty("user.dir") ?: ".")
+        if (root.name == "app") root = root.parentFile ?: root
+        val podsStateSrc = File(root, "app/src/main/java/com/podspaw/data/PodsState.kt").readText()
+        val autoEqSrc = File(root, "app/src/main/java/com/podspaw/audio/engine/AutoEqController.kt").readText()
+
+        assertTrue(
+            "PodsUiState must be annotated @Immutable",
+            Regex("""@Immutable\s+data class PodsUiState\b""").containsMatchIn(podsStateSrc),
+        )
+        assertTrue(
+            "ControlsConfig must be annotated @Immutable",
+            Regex("""@Immutable\s+data class ControlsConfig\b""").containsMatchIn(podsStateSrc),
+        )
+        assertTrue(
+            "AutoEqUiState must be annotated @Immutable",
+            Regex("""@Immutable\s+data class AutoEqUiState\b""").containsMatchIn(autoEqSrc),
+        )
+    }
+
+    @Test
+    fun screenRootsDoNotCollectMonolithicStateFlowsDirectly() {
+        var root = File(System.getProperty("user.dir") ?: ".")
+        if (root.name == "app") root = root.parentFile ?: root
+        val featureDir = File(root, "app/src/main/java/com/podspaw/feature")
+
+        val screens = listOf(
+            "dashboard/DashboardScreen.kt" to "fun DashboardScreen(",
+            "eq/AutoEqScreen.kt" to "fun AutoEqScreen(",
+            "settings/SettingsScreen.kt" to "fun SettingsScreen(",
+            "hearing/HearingScreen.kt" to "fun HearingScreen(",
+            "controls/ControlsScreen.kt" to "fun ControlsScreen(",
+        )
+
+        for ((relPath, signature) in screens) {
+            val content = File(featureDir, relPath).readText()
+            val startIdx = content.indexOf(signature)
+            assertTrue("Expected $signature in $relPath", startIdx >= 0)
+            // Extract body of the root composable up to the next top-level @Composable / fun declaration
+            val nextDecl = Regex("""\n(?:@Composable|private fun |internal fun |fun )""")
+                .find(content, startIndex = startIdx + signature.length)
+            val rootBody = if (nextDecl != null) content.substring(startIdx, nextDecl.range.first) else content.substring(startIdx)
+
+            assertFalse("$relPath root must not collect PodsRepository.state", rootBody.contains("PodsRepository.state.collectAsState"))
+            assertFalse("$relPath root must not collect PodsRepository.autoEq.state", rootBody.contains("PodsRepository.autoEq.state.collectAsState"))
+            assertFalse("$relPath root must not collect DiagnosticsLog.lines", rootBody.contains("DiagnosticsLog.lines.collectAsState"))
+        }
+
+        val autoEqContent = File(featureDir, "eq/AutoEqScreen.kt").readText()
+        assertFalse("AutoEqScreen must not define root curveAndControls lambda", autoEqContent.contains("val curveAndControls:"))
+        assertFalse("AutoEqScreen must not define root bandsAndHardware lambda", autoEqContent.contains("val bandsAndHardware:"))
+        assertTrue("AutoEqScreen must hoist EQ_FREQ_TICKS", autoEqContent.contains("private val EQ_FREQ_TICKS ="))
+    }
+}

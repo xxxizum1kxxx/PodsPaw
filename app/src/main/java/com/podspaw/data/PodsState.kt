@@ -1,5 +1,6 @@
 package com.podspaw.data
 
+import androidx.compose.runtime.Immutable
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
@@ -33,6 +34,7 @@ enum class StemPressAction {
     OFF,
 }
 
+@Immutable
 data class ControlsConfig(
     val leftPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
     val rightPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
@@ -59,6 +61,7 @@ data class ControlsConfig(
     val lastHeadGesture: HeadGesture? = null,
 )
 
+@Immutable
 data class PodsUiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
     val disconnectReason: DisconnectReason = DisconnectReason.NONE,

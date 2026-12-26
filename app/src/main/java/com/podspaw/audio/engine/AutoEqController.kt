@@ -1,5 +1,6 @@
 package com.podspaw.audio.engine
 
+import androidx.compose.runtime.Immutable
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.EqProfileStore
@@ -30,6 +31,7 @@ enum class EqUndoAction {
     PROFILE_RESET,
 }
 
+@Immutable
 sealed interface AutoEqEngineStatus {
     data object Active127Band : AutoEqEngineStatus
     data object DegradedLegacyFallback : AutoEqEngineStatus
@@ -41,6 +43,7 @@ sealed interface AutoEqEngineStatus {
     data class EngineFailed(val reason: String? = null) : AutoEqEngineStatus
 }
 
+@Immutable
 data class AutoEqUiState(
     val enabled: Boolean = true,
     val autoMatch: Boolean = true,
