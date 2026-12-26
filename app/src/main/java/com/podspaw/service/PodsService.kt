@@ -8,6 +8,7 @@ import android.app.Service
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
@@ -19,6 +20,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
@@ -58,6 +60,7 @@ class PodsService : Service() {
     private lateinit var audioManager: AudioManager
     private lateinit var aacpClient: BluetoothAacpClient
     private lateinit var mediaController: EarDetectionMediaController
+    private lateinit var headGestureCallController: HeadGestureCallController
     private lateinit var sessionTracker: ActiveMediaSessionTracker
     private lateinit var bluetoothCoordinator: BluetoothEventCoordinator
     private val pendingDevicesByAddress = HashMap<String, BluetoothDevice>()
@@ -101,7 +104,9 @@ class PodsService : Service() {
                     rememberDevice(device)
                     bluetoothCoordinator.onAclConnected(candidate)
                 }
-                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> {
+                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
+                BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
+                -> {
                     val state = intent.getIntExtra(
                         BluetoothProfile.EXTRA_STATE,
                         BluetoothProfile.STATE_DISCONNECTED,
@@ -110,6 +115,22 @@ class PodsService : Service() {
                     val candidate = toCandidate(device) ?: return
                     rememberDevice(device)
                     bluetoothCoordinator.onA2dpConnectionStateChanged(state, candidate)
+                }
+                BluetoothDevice.ACTION_UUID -> {
+                    val device = extractBluetoothDevice(intent) ?: return
+                    val candidate = toCandidate(device) ?: return
+                    rememberDevice(device)
+                    bluetoothCoordinator.onAclConnected(candidate)
+                }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                        status == BatteryManager.BATTERY_STATUS_FULL
+                    if (level >= 0) {
+                        PodsRepository.updatePhoneBattery((level * 100 / scale).coerceIn(0, 100), charging)
+                    }
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     val device = extractBluetoothDevice(intent)
@@ -227,6 +248,11 @@ class PodsService : Service() {
             context = this,
             onConversationAwareness = { status -> mediaController.onConversationAwarenessStatus(status) },
         )
+        headGestureCallController = HeadGestureCallController(
+            context = this,
+            onStartHeadTracking = { aacpClient.setHeadTracking(true) },
+            onStopHeadTracking = { aacpClient.setHeadTracking(false) },
+        )
         bluetoothCoordinator = BluetoothEventCoordinator(
             isAutoConnectEnabled = { AppSettings.autoConnectEnabled.value },
             onConnectDevice = { address ->
@@ -266,8 +292,11 @@ class PodsService : Service() {
         val externalFilter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothDevice.ACTION_UUID)
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction("android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION")
             addAction("android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION")
         }
@@ -276,6 +305,8 @@ class PodsService : Service() {
         )
 
         audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
+        mediaController.start()
+        headGestureCallController.start()
         sessionTracker.start()
 
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
@@ -283,6 +314,10 @@ class PodsService : Service() {
         PodsRepository.onSetHeadTracking = { enabled -> aacpClient.setHeadTracking(enabled) }
         PodsRepository.onEarDetectionEvent = { ear -> mediaController.onEarStateChanged(ear) }
         PodsRepository.onCameraShutterTrigger = { _, _ -> mediaController.triggerCameraShutter() }
+        PodsRepository.onLaunchAssistant = { mediaController.launchDigitalAssistant() }
+        PodsRepository.onHeadGestureDetected = { gesture -> headGestureCallController.onGestureDetected(gesture) }
+        PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
+        PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
         PodsRepository.onStateUpdatedForNotification = { syncSurface() }
         aacpClient.evaluateInitialConnectionState()
 
@@ -415,6 +450,56 @@ class PodsService : Service() {
         PodsRepository.autoEq.onAudioRouteChanged(routedToBt)
     }
 
+    @SuppressLint("MissingPermission")
+    private fun applyDeviceAliasBestEffort(name: String) {
+        val address = PodsRepository.state.value.deviceAddress ?: return
+        if (!BluetoothAacpClient.hasBluetoothConnectPermission(this)) return
+        val device = resolveDevice(address) ?: return
+        runCatching { device.setAlias(name) }
+            .onFailure { t -> DiagnosticsLog.log("Service", "setAlias skipped: ${t.message}") }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun disconnectActiveDevice() {
+        val address = PodsRepository.state.value.deviceAddress ?: aacpClient.activeDeviceAddress
+        aacpClient.cancel(address)
+        mediaController.reset()
+        if (!PodsRepository.state.value.previewDemoMode) {
+            PodsRepository.onDisconnected(DisconnectReason.NONE)
+        }
+        if (address != null &&
+            ContextCompat.checkSelfPermission(this, "android.permission.BLUETOOTH_PRIVILEGED") ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            val adapter = getSystemService(BluetoothManager::class.java)?.adapter
+            val device = resolveDevice(address)
+            if (adapter != null && device != null) {
+                for (profile in listOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)) {
+                    runCatching {
+                        adapter.getProfileProxy(
+                            applicationContext,
+                            object : BluetoothProfile.ServiceListener {
+                                override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
+                                    try {
+                                        proxy.javaClass.getMethod("disconnect", BluetoothDevice::class.java)
+                                            .invoke(proxy, device)
+                                    } catch (t: Throwable) {
+                                        DiagnosticsLog.log("Service", "Profile($p) disconnect failed: ${t.message}")
+                                    } finally {
+                                        runCatching { adapter.closeProfileProxy(p, proxy) }
+                                    }
+                                }
+                                override fun onServiceDisconnected(p: Int) = Unit
+                            },
+                            profile,
+                        )
+                    }
+                }
+            }
+        }
+        syncSurface()
+    }
+
     override fun onDestroy() {
         serviceDestroyed = true
         serviceScope.cancel()
@@ -422,7 +507,8 @@ class PodsService : Service() {
         runCatching { unregisterReceiver(internalActionReceiver) }
         runCatching { unregisterReceiver(externalEventReceiver) }
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
-        if (::mediaController.isInitialized) mediaController.reset()
+        if (::headGestureCallController.isInitialized) headGestureCallController.stop()
+        if (::mediaController.isInitialized) mediaController.stop()
         if (::sessionTracker.isInitialized) sessionTracker.stop()
         if (::aacpClient.isInitialized) aacpClient.stop()
         if (::notificationManager.isInitialized) notificationManager.dismissAll()
@@ -431,6 +517,10 @@ class PodsService : Service() {
         PodsRepository.onSetHeadTracking = null
         PodsRepository.onEarDetectionEvent = null
         PodsRepository.onCameraShutterTrigger = null
+        PodsRepository.onLaunchAssistant = null
+        PodsRepository.onHeadGestureDetected = null
+        PodsRepository.onDisconnectRequested = null
+        PodsRepository.onRenameAlias = null
         PodsRepository.onStateUpdatedForNotification = null
         PodsRepository.autoEq.releaseAllBackends()
         super.onDestroy()

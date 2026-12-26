@@ -38,12 +38,22 @@ object AppSettings {
 
     // Auto-EQ
     val autoEqEnabled: Key<Boolean> = register("auto_eq_enabled", true)
+    val autoEqBypassed: Key<Boolean> = register("auto_eq_bypassed", false)
+    val autoEqYieldForHearingAssist: Key<Boolean> = register("auto_eq_yield_for_hearing_assist", true)
     val autoEqAutoMatch: Key<Boolean> = register("auto_eq_auto_match", true)
     val autoEqProMode: Key<Boolean> = register("auto_eq_pro_mode", false)
     val autoEqSelectedProfileId: Key<String> = register("auto_eq_profile_id", "pro2_jm1_tilt")
     val autoEqIntensityPercent: Key<Int> = register("auto_eq_intensity", 100)
     val autoEqEngineMode: Key<String> = register("auto_eq_engine_mode", "GLOBAL") // GLOBAL | SESSION
     val autoEqCustomProfilesJson: Key<String> = register("auto_eq_custom_profiles_json", "[]")
+
+    // Conversational Awareness & automation
+    val caPauseMusic: Key<Boolean> = register("ca_pause_music", false)
+    val caRelativeVolume: Key<Boolean> = register("ca_relative_volume", true)
+    val caTargetVolumePercent: Key<Int> = register("ca_target_volume_percent", 43)
+    val qsClickBehavior: Key<String> = register("qs_click_behavior", "cycle") // cycle | sheet
+    val headGestureSoundFeedback: Key<Boolean> = register("head_gesture_sound_feedback", true)
+    val disconnectWhenNotWearing: Key<Boolean> = register("disconnect_when_not_wearing", false)
 
     // Device & onboarding
     val onboardingCompleted: Key<Boolean> = register("onboarding_completed", false)

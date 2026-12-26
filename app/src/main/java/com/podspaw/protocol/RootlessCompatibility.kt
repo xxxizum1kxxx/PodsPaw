@@ -50,4 +50,10 @@ object RootlessCompatibility {
 object XposedState {
     @Volatile var active: Boolean = false
     @Volatile var vendorIdHookEnabled: Boolean = false
+    @Volatile var onVendorIdHookChanged: ((Boolean) -> Unit)? = null
+
+    fun setVendorIdHook(enabled: Boolean) {
+        vendorIdHookEnabled = enabled
+        onVendorIdHookChanged?.invoke(enabled)
+    }
 }

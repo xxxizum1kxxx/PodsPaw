@@ -47,6 +47,20 @@ class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener 
             headGestures = AppSettings.headGesturesEnabled.value,
             cameraControl = AppSettings.cameraControlEnabled.value,
         )
+        if (AppSettings.autoEqBypassed.value) {
+            PodsRepository.autoEq.setBypassed(true)
+        }
+        XposedState.vendorIdHookEnabled = AppSettings.vendorIdHookEnabled.value
+        XposedState.onVendorIdHookChanged = { enabled ->
+            AppSettings.set(AppSettings.vendorIdHookEnabled, enabled)
+            runCatching {
+                xposedService?.getRemotePreferences("podspaw_settings")?.edit()
+                    ?.putBoolean("vendor_id_hook", enabled)
+                    ?.apply()
+            }
+            refreshCompatibilityState()
+            DiagnosticsLog.log("Xposed", "VendorID hook → $enabled (toggle Bluetooth to apply)")
+        }
 
         refreshCompatibilityState()
     }
@@ -57,11 +71,13 @@ class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener 
             it == "com.android.bluetooth" || it == "com.google.android.bluetooth"
         }
         XposedState.active = bluetoothScoped
-        XposedState.vendorIdHookEnabled = runCatching {
-            service.getRemotePreferences("podspaw_settings").getBoolean("vendor_id_hook", false)
+        val remotePref = runCatching {
+            service.getRemotePreferences("podspaw_settings").getBoolean("vendor_id_hook", AppSettings.vendorIdHookEnabled.value)
         }.getOrDefault(AppSettings.vendorIdHookEnabled.value)
+        XposedState.vendorIdHookEnabled = remotePref
+        AppSettings.set(AppSettings.vendorIdHookEnabled, remotePref)
         refreshCompatibilityState()
-        DiagnosticsLog.log("Xposed", "Bound LSPosed/Vector service (btScope=$bluetoothScoped)")
+        DiagnosticsLog.log("Xposed", "Bound LSPosed/Vector service (btScope=$bluetoothScoped, vendorHook=$remotePref)")
     }
 
     override fun onServiceDied(service: XposedService) {

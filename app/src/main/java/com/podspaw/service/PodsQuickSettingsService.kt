@@ -8,6 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.podspaw.QuickSettingsSheetActivity
 import com.podspaw.R
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.notification.localizedLabel
 import com.podspaw.protocol.ListeningMode
@@ -43,7 +44,11 @@ class PodsQuickSettingsService : TileService() {
     override fun onClick() {
         super.onClick()
         if (PodsRepository.state.value.isConnected) {
-            PodsRepository.cycleListeningMode()
+            if (AppSettings.qsClickBehavior.value == "sheet") {
+                launchQuickSettingsSheet()
+            } else {
+                PodsRepository.cycleListeningMode()
+            }
         } else {
             PodsService.requestReconnect(this)
             launchQuickSettingsSheet()
