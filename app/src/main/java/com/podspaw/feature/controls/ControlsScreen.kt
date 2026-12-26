@@ -376,11 +376,13 @@ private fun AccessibilitySwitchesColumn(
                 onChange = { v -> PodsRepository.updateControls { it.copy(allowOffListeningMode = v) } },
             )
         }
-        SwitchCardRow(
-            title = stringResource(R.string.controls_camera),
-            checked = c.cameraControlEnabled,
-            onChange = { v -> PodsRepository.updateControls { it.copy(cameraControlEnabled = v) } },
-        )
+        if (visibility.showCameraControl) {
+            SwitchCardRow(
+                title = stringResource(R.string.controls_camera),
+                checked = c.cameraControlEnabled,
+                onChange = { v -> PodsRepository.updateControls { it.copy(cameraControlEnabled = v) } },
+            )
+        }
     }
 }
 
@@ -522,8 +524,9 @@ private fun CycleMaskCard(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items.forEach { (bit, label) ->
                     val on = (mask and (1 shl bit)) != 0
+                    val pillWeight = if (label.length >= 10) 1.45f else 1f
                     Surface(
-                        modifier = Modifier.weight(1f).clip(CircleShape).clickable {
+                        modifier = Modifier.weight(pillWeight).clip(CircleShape).clickable {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             onToggleBit(bit)
                         },
@@ -670,6 +673,7 @@ internal data class ControlsVisibility(
     val showPauseOnSleep: Boolean,
     val showAncToggles: Boolean,
     val showCrownReverse: Boolean,
+    val showCameraControl: Boolean,
 )
 
 internal fun controlsVisibilityFor(model: AirPodsModelSpec): ControlsVisibility {
@@ -682,5 +686,6 @@ internal fun controlsVisibilityFor(model: AirPodsModelSpec): ControlsVisibility 
         showPauseOnSleep = Capability.SLEEP_DETECTION in caps,
         showAncToggles = Capability.LISTENING_MODE in caps,
         showCrownReverse = model.formFactor == AirPodsFormFactor.MAX,
+        showCameraControl = Capability.STEM_CONFIG in caps,
     )
 }
