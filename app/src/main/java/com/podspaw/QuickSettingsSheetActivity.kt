@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
@@ -78,7 +80,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = state.deviceName,
+                                    text = state.deviceName.ifBlank { stringResource(R.string.app_name) },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                 )
@@ -118,6 +120,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                             checkedContainerColor = scheme.primaryContainer,
                                             checkedContentColor = scheme.onPrimaryContainer,
                                         ),
+                                        contentPadding = PaddingValues(horizontal = 4.dp),
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(
@@ -153,6 +156,9 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     enabled = !eqState.inCallBypass,
                                     onCheckedChange = { enabled ->
                                         PodsRepository.autoEq.setQuickEnabled(enabled)
+                                        if (enabled && PodsRepository.autoEq.state.value.enabled) {
+                                            AppSettings.set(AppSettings.autoEqEnabled, true)
+                                        }
                                         PodsRepository.notifySettingsChanged()
                                     },
                                 )

@@ -67,7 +67,7 @@ object PodsWidgetUpdater {
         val rv = RemoteViews(context.packageName, R.layout.widget_battery).apply {
             setInt(R.id.widget_battery_root, "setBackgroundResource", bgRes)
             setOnClickPendingIntent(R.id.widget_battery_root, openPending)
-            setTextViewText(R.id.widget_device_name, state.deviceName)
+            setTextViewText(R.id.widget_device_name, state.deviceName.ifBlank { context.getString(R.string.app_name) })
             setTextColor(R.id.widget_device_name, textColor)
             setTextViewText(R.id.widget_left_pct, if (state.leftBattery.isAvailable) "${state.leftBattery.level}%" else "—")
             setTextViewText(R.id.widget_right_pct, if (state.rightBattery.isAvailable) "${state.rightBattery.level}%" else "—")
@@ -119,7 +119,7 @@ object PodsWidgetUpdater {
 
         val rv = RemoteViews(context.packageName, R.layout.widget_noise_control).apply {
             setInt(R.id.widget_nc_root, "setBackgroundResource", surfaceBg)
-            setTextViewText(R.id.widget_nc_title, state.deviceName)
+            setTextViewText(R.id.widget_nc_title, state.deviceName.ifBlank { context.getString(R.string.app_name) })
             setTextColor(R.id.widget_nc_title, titleColor)
             setOnClickPendingIntent(R.id.widget_nc_title, sheetPending)
 
