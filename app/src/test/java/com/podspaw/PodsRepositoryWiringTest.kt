@@ -92,6 +92,7 @@ class PodsRepositoryWiringTest {
         PodsRepository.setPersonalizedVolume(true)
         PodsRepository.setConversationalAwareness(true)
         PodsRepository.setLoudSoundReduction(true)
+        PodsRepository.setPpeWorkspaceProtection(true)
         PodsRepository.setChimeVolume(65)
         val prevSwipeSpeed = PodsRepository.state.value.controls.volumeSwipeSpeed
         val nextSwipeSpeed = if (prevSwipeSpeed == 2) 1 else 2
@@ -173,7 +174,8 @@ class PodsRepositoryWiringTest {
         val ha = sentAtt.firstOrNull { it.first == AttHandle.HEARING_AID }
         assertEquals(104, transp?.second?.size)
         assertEquals(104, ha?.second?.size)
-        assertTrue(sentAacp.any { it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION })
+        // Must NOT overwrite Headphone Accommodation (0x53) with all-zero floats on bare toggle.
+        assertFalse(sentAacp.any { it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION })
 
         val cmds = controlPackets()
         val haToggle = cmds.firstOrNull { it.first == ControlCommandId.HEARING_AID }?.second
@@ -255,8 +257,8 @@ class PodsRepositoryWiringTest {
         assertEquals(ListeningMode.ADAPTIVE, s.listeningMode)
         assertEquals(70, s.adaptiveStrength)
         assertFalse(s.conversationalAwareness)
-        assertTrue(s.personalizedVolume)
-        assertFalse(s.loudSoundReduction)
+        assertFalse(s.personalizedVolume.not())
+        assertFalse(s.controls.ppeWorkspaceProtection)
         assertFalse(s.controls.allowOffListeningMode)
         assertTrue(s.controls.ancWithOneBud)
         assertFalse(s.controls.volumeSwipe)
@@ -270,6 +272,7 @@ class PodsRepositoryWiringTest {
         assertEquals(StemPressAction.OFF, s.controls.rightPressAndHold)
         assertEquals(StemPressAction.DIGITAL_ASSISTANT, s.controls.leftPressAndHold)
         assertEquals(1, s.controls.muteCallAction)
+        assertEquals(0, s.controls.endCallAction)
         assertTrue(s.controls.cameraControlEnabled)
         assertTrue(s.hearingAidConfig.enabled)
 
@@ -328,7 +331,45 @@ class PodsRepositoryWiringTest {
         PodsRepository.updateControls { it.copy(cameraControlEnabled = true) }
         assertTrue(PodsRepository.onStemPress(StemPressType.SINGLE_PRESS, StemPressBudType.RIGHT))
         assertEquals(listOf(StemPressType.SINGLE_PRESS to StemPressBudType.RIGHT), triggered)
-        assertFalse(PodsRepository.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.LEFT))
+
+        // LONG_PRESS now executes configured per-bud action (NOISE_CONTROL cycles mode, DIGITAL_ASSISTANT launches assistant)
+        var assistantLaunched = 0
+        PodsRepository.onLaunchAssistant = { assistantLaunched++ }
+        PodsRepository.updateControls {
+            it.copy(
+                leftPressAndHold = StemPressAction.DIGITAL_ASSISTANT,
+                rightPressAndHold = StemPressAction.NOISE_CONTROL,
+                listeningCycleMask = 0b1110,
+            )
+        }
+        assertTrue(PodsRepository.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.LEFT))
+        assertEquals(1, assistantLaunched)
+
+        PodsRepository.setListeningMode(ListeningMode.ANC, fromRemote = true)
+        assertTrue(PodsRepository.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.RIGHT))
+        assertEquals(ListeningMode.TRANSPARENCY, PodsRepository.state.value.listeningMode)
+
+        // When Transparency is excluded from listeningCycleMask (0b1010 = ANC + ADAPTIVE), skip it.
+        PodsRepository.updateControls { it.copy(listeningCycleMask = 0b1010) }
+        PodsRepository.setListeningMode(ListeningMode.ANC, fromRemote = true)
+        assertTrue(PodsRepository.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.RIGHT))
+        assertEquals(ListeningMode.ADAPTIVE, PodsRepository.state.value.listeningMode)
+        PodsRepository.onLaunchAssistant = null
+    }
+
+    @Test
+    fun listeningCycleMaskRequiresAtLeastTwoModesAndCallControlsAreCoupled() {
+        val beforeMask = PodsRepository.state.value.controls.listeningCycleMask
+        PodsRepository.updateControls { it.copy(listeningCycleMask = 0b0010) } // only 1 bit
+        assertEquals(beforeMask, PodsRepository.state.value.controls.listeningCycleMask)
+
+        PodsRepository.updateControls { it.copy(muteCallAction = 1) }
+        assertEquals(1, PodsRepository.state.value.controls.muteCallAction)
+        assertEquals(0, PodsRepository.state.value.controls.endCallAction)
+
+        PodsRepository.updateControls { it.copy(endCallAction = 1) }
+        assertEquals(0, PodsRepository.state.value.controls.muteCallAction)
+        assertEquals(1, PodsRepository.state.value.controls.endCallAction)
     }
 
     @Test

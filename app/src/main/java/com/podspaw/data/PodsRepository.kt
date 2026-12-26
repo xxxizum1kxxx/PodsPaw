@@ -53,11 +53,20 @@ object PodsRepository {
     var onSetHeadTracking: ((Boolean) -> Unit)? = null
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
     var onCameraShutterTrigger: ((StemPressType, StemPressBudType) -> Unit)? = null
+    var onLaunchAssistant: (() -> Unit)? = null
+    var onDisconnectRequested: (() -> Unit)? = null
+    var onRenameAlias: ((String) -> Unit)? = null
+    var onHearingAssistMediaChanged: ((Boolean) -> Unit)? = null
+    var onHeadGestureDetected: ((HeadGesture) -> Unit)? = null
     var onStateUpdatedForNotification: ((PodsUiState) -> Unit)? = null
     var onPersistEqState: (() -> Unit)? = null
 
     private var aacpCaseLive: Boolean = false
     private var lastHearingAidRaw: ByteArray? = null
+    private var lastTransparencyLoaded: Boolean = false
+    private var hearingAidHardwareEnabled: Boolean = false
+    private var hearingAssistSeen: Boolean = false
+    private var lastEffectiveHearingMediaAssist: Boolean = false
     private val accommodationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val accommodationLock = Any()
     private var pendingAccommodationJob: Job? = null
@@ -79,7 +88,20 @@ object PodsRepository {
     fun cycleListeningMode() {
         val current = _state.value
         if (!current.isConnected) return
-        val next = current.listeningMode.next(allowOff = current.controls.allowOffListeningMode)
+        val mask = current.controls.listeningCycleMask
+        val allowOff = current.controls.allowOffListeningMode
+        val ordered = buildList {
+            if (allowOff && (mask and 0x01) != 0) add(ListeningMode.OFF)
+            if ((mask and 0x02) != 0) add(ListeningMode.ANC)
+            if ((mask and 0x04) != 0) add(ListeningMode.TRANSPARENCY)
+            if ((mask and 0x08) != 0) add(ListeningMode.ADAPTIVE)
+        }
+        val next = if (ordered.size >= 2) {
+            val idx = ordered.indexOf(current.listeningMode)
+            ordered[(idx + 1) % ordered.size]
+        } else {
+            current.listeningMode.next(allowOff = allowOff)
+        }
         setListeningMode(next)
     }
 
@@ -104,14 +126,24 @@ object PodsRepository {
         DiagnosticsLog.log("Pods", "Personalized volume → $enabled")
     }
 
+    /** ATT `0x1B` Loud Sound Reduction (Pro 2 & Pro 3, requires Apple VendorID hook for ATT). */
     fun setLoudSoundReduction(enabled: Boolean, fromRemote: Boolean = false) {
         if (!fromRemote && !_state.value.isConnected) return
         _state.update { it.copy(loudSoundReduction = enabled) }
         if (!fromRemote) {
-            emitAacp(AacpPacketCodec.encodeLoudSoundReduction(enabled))
             onSendAttWrite?.invoke(AttHandle.LOUD_SOUND_REDUCTION, byteArrayOf(if (enabled) 0x01 else 0x00))
         }
-        DiagnosticsLog.log("Pods", "Loud sound reduction → $enabled")
+        DiagnosticsLog.log("Pods", "Loud sound reduction (ATT 0x1B) → $enabled")
+    }
+
+    /** AACP `0x37` Hearing Protection / PPE Workspace Use (AirPods Pro 3 only). */
+    fun setPpeWorkspaceProtection(enabled: Boolean, fromRemote: Boolean = false) {
+        if (!fromRemote && !_state.value.isConnected) return
+        _state.update { it.copy(controls = it.controls.copy(ppeWorkspaceProtection = enabled)) }
+        if (!fromRemote) {
+            emitAacp(AacpPacketCodec.encodePpeToggle(enabled))
+        }
+        DiagnosticsLog.log("Pods", "PPE workspace protection (AACP 0x37) → $enabled")
     }
 
     fun updateHardwareEq(eq: HardwareCustomEq, fromRemote: Boolean = false) {
@@ -122,34 +154,57 @@ object PodsRepository {
 
     fun updateTransparency(config: TransparencyConfig, fromRemote: Boolean = false) {
         if (!fromRemote && !_state.value.isConnected) return
+        if (fromRemote) lastTransparencyLoaded = true
         _state.update { it.copy(transparencyConfig = config) }
         if (!fromRemote) {
             onSendAttWrite?.invoke(AttHandle.TRANSPARENCY, AttStructs.encodeTransparency(config))
+            DiagnosticsLog.log("ATT", "Transparency write enabled=${config.enabled}")
         }
     }
 
     fun updateHearingAid(config: HearingAidConfig, rawTemplate: ByteArray? = null, fromRemote: Boolean = false) {
         if (!fromRemote && !_state.value.isConnected) return
         if (rawTemplate != null) lastHearingAidRaw = rawTemplate
-        val prevEnabled = _state.value.hearingAidConfig.enabled
+        val prev = _state.value
+        val prevEnabled = prev.hearingAidConfig.enabled
+        val prevConfig = prev.hearingAidConfig
         _state.update { it.copy(hearingAidConfig = config) }
+        notifyHearingAssistMediaIfChanged()
         if (fromRemote) {
             resetHeadphoneAccommodationDebounce()
             return
         }
         if (config.enabled != prevEnabled) {
+            hearingAidHardwareEnabled = config.enabled
             emitAacp(AacpPacketCodec.encodeHearingAidToggle(config.enabled))
             emitAacp(AacpPacketCodec.encodeHearingAssistConfig(config.enabled))
+            if (config.enabled && lastTransparencyLoaded && prev.transparencyConfig.enabled) {
+                updateTransparency(prev.transparencyConfig.copy(enabled = false))
+            }
         }
         onSendAttWrite?.invoke(AttHandle.HEARING_AID, AttStructs.encodeHearingAid(config, lastHearingAidRaw))
-        val accommodationPacket = AacpPacketCodec.encodeHeadphoneAccommodation(
-            eq = FloatArray(8) { idx ->
-                ((config.leftAudiogram.getOrElse(idx) { 0f } + config.rightAudiogram.getOrElse(idx) { 0f }) / 2f)
-            },
-            phoneEnabled = config.phoneAssist,
-            mediaEnabled = config.mediaAssist,
-        )
-        emitHeadphoneAccommodationDebounced(accommodationPacket)
+
+        val avgEq = FloatArray(8) { idx ->
+            ((config.leftAudiogram.getOrElse(idx) { 0f } + config.rightAudiogram.getOrElse(idx) { 0f }) / 2f)
+        }
+        val hasAudiogramData = avgEq.any { it != 0f }
+        val existingHa = prev.headphoneAccommodation
+        val audiogramChanged = config.leftAudiogram != prevConfig.leftAudiogram ||
+            config.rightAudiogram != prevConfig.rightAudiogram
+        val assistFlagsChanged = config.phoneAssist != prevConfig.phoneAssist ||
+            config.mediaAssist != prevConfig.mediaAssist ||
+            config.enabled != prevEnabled
+        // Never overwrite Headphone Accommodation (0x53) with all-zero floats unless user edited audiogram
+        // or we have a previously read non-zero accommodation curve from the earbuds.
+        if (audiogramChanged && hasAudiogramData || (assistFlagsChanged && (hasAudiogramData || existingHa != null))) {
+            val eqToSend = if (hasAudiogramData) avgEq else existingHa!!.eq
+            val accommodationPacket = AacpPacketCodec.encodeHeadphoneAccommodation(
+                eq = eqToSend,
+                phoneEnabled = config.enabled && config.phoneAssist,
+                mediaEnabled = config.enabled && config.mediaAssist,
+            )
+            emitHeadphoneAccommodationDebounced(accommodationPacket)
+        }
     }
 
     internal fun flushPendingHeadphoneAccommodation() {
@@ -201,17 +256,54 @@ object PodsRepository {
 
     fun setChimeVolume(level: Int) {
         if (!_state.value.isConnected) return
-        emitAacp(AacpPacketCodec.encodeChimeVolume(level.coerceIn(0, 100)))
+        val clamped = level.coerceIn(0, 100)
+        _state.update { it.copy(controls = it.controls.copy(chimeVolume = clamped)) }
+        emitAacp(AacpPacketCodec.encodeChimeVolume(clamped))
+        DiagnosticsLog.log("Pods", "Chime volume → $clamped%")
     }
 
     fun onHeadphoneAccommodationReceived(ha: com.podspaw.protocol.HeadphoneAccommodationState) {
-        _state.update { it.copy(headphoneAccommodation = ha) }
+        _state.update {
+            it.copy(
+                headphoneAccommodation = ha,
+                hearingAidConfig = it.hearingAidConfig.copy(
+                    phoneAssist = ha.phoneEnabled,
+                    mediaAssist = ha.mediaEnabled,
+                ),
+            )
+        }
+        notifyHearingAssistMediaIfChanged()
+    }
+
+    private fun notifyHearingAssistMediaIfChanged() {
+        val s = _state.value
+        val active = (s.hearingAidConfig.enabled && s.hearingAidConfig.mediaAssist) ||
+            (s.headphoneAccommodation?.mediaEnabled == true)
+        if (active != lastEffectiveHearingMediaAssist) {
+            lastEffectiveHearingMediaAssist = active
+            onHearingAssistMediaChanged?.invoke(active)
+        }
     }
 
     fun updateControls(transform: (ControlsConfig) -> ControlsConfig) {
         if (!_state.value.isConnected) return
         val before = _state.value.controls
-        val after = transform(before)
+        var after = transform(before)
+
+        // Enforce >= 2 listening modes in cycle mask (AirPods firmware rejects 0 or 1 mode).
+        if (after.listeningCycleMask != before.listeningCycleMask && Integer.bitCount(after.listeningCycleMask and 0x0F) < 2) {
+            after = after.copy(listeningCycleMask = before.listeningCycleMask)
+        }
+        // Couple mute/end call controls; answer call is fixed to press once in AirPods protocol.
+        if (after.answerCallAction != 0) {
+            after = after.copy(answerCallAction = 0)
+        }
+        if (after.muteCallAction != before.muteCallAction) {
+            after = after.copy(endCallAction = if (after.muteCallAction == 1) 0 else 1)
+        } else if (after.endCallAction != before.endCallAction) {
+            after = after.copy(muteCallAction = if (after.endCallAction == 1) 0 else 1)
+        }
+
         _state.update { it.copy(controls = after) }
 
         if (after.leftPressAndHold != before.leftPressAndHold || after.rightPressAndHold != before.rightPressAndHold) {
@@ -242,6 +334,9 @@ object PodsRepository {
         if (after.holdDuration != before.holdDuration) {
             emitAacp(AacpPacketCodec.encodeClickHoldInterval(after.holdDuration))
         }
+        if (after.chimeVolume != before.chimeVolume) {
+            emitAacp(AacpPacketCodec.encodeChimeVolume(after.chimeVolume))
+        }
         if (after.ancWithOneBud != before.ancWithOneBud) {
             emitAacp(AacpPacketCodec.encodeOneBudAnc(after.ancWithOneBud))
         }
@@ -257,10 +352,7 @@ object PodsRepository {
         if (after.micMode != before.micMode) {
             emitAacp(AacpPacketCodec.encodeMicMode(after.micMode))
         }
-        if (after.answerCallAction != before.answerCallAction ||
-            after.muteCallAction != before.muteCallAction ||
-            after.endCallAction != before.endCallAction
-        ) {
+        if (after.muteCallAction != before.muteCallAction || after.endCallAction != before.endCallAction) {
             emitAacp(AacpPacketCodec.encodeCallManagement(flipped = after.muteCallAction == 1))
         }
         if (after.pauseOnSleep != before.pauseOnSleep) {
@@ -268,6 +360,26 @@ object PodsRepository {
         }
         if (after.allowOffListeningMode != before.allowOffListeningMode) {
             emitAacp(AacpPacketCodec.encodeAllowOffOption(after.allowOffListeningMode))
+        }
+        if (after.optimizedBatteryCharging != before.optimizedBatteryCharging) {
+            emitAacp(AacpPacketCodec.encodeDynamicEndOfCharge(after.optimizedBatteryCharging))
+            DiagnosticsLog.log("Pods", "Optimized battery charging → ${after.optimizedBatteryCharging}")
+        }
+        if (after.hpsGainSwipe != before.hpsGainSwipe) {
+            emitAacp(AacpPacketCodec.encodeHpsGainSwipe(after.hpsGainSwipe))
+            DiagnosticsLog.log("Pods", "Amplification swipe → ${after.hpsGainSwipe}")
+        }
+        if (after.ppeWorkspaceProtection != before.ppeWorkspaceProtection) {
+            emitAacp(AacpPacketCodec.encodePpeToggle(after.ppeWorkspaceProtection))
+            DiagnosticsLog.log("Pods", "PPE workspace protection → ${after.ppeWorkspaceProtection}")
+        }
+        if (after.earDetectionHardwareEnabled != before.earDetectionHardwareEnabled) {
+            emitAacp(AacpPacketCodec.encodeEarDetectionConfig(after.earDetectionHardwareEnabled))
+            DiagnosticsLog.log("Pods", "Hardware ear detection → ${after.earDetectionHardwareEnabled}")
+        }
+        if (after.autoConnectHardwareEnabled != before.autoConnectHardwareEnabled) {
+            emitAacp(AacpPacketCodec.encodeAutomaticConnectionConfig(after.autoConnectHardwareEnabled))
+            DiagnosticsLog.log("Pods", "Hardware auto-connect → ${after.autoConnectHardwareEnabled}")
         }
         if (after.headGesturesEnabled != before.headGesturesEnabled) {
             AppSettings.set(AppSettings.headGesturesEnabled, after.headGesturesEnabled)
@@ -333,7 +445,7 @@ object PodsRepository {
             ControlCommandId.ADAPTIVE_VOLUME_CONFIG ->
                 setPersonalizedVolume(enabled, fromRemote = true)
             ControlCommandId.PPE_TOGGLE_CONFIG ->
-                setLoudSoundReduction(enabled, fromRemote = true)
+                setPpeWorkspaceProtection(enabled, fromRemote = true)
             ControlCommandId.ALLOW_OFF_OPTION ->
                 _state.update { it.copy(controls = it.controls.copy(allowOffListeningMode = enabled)) }
             ControlCommandId.ONE_BUD_ANC_MODE ->
@@ -346,12 +458,22 @@ object PodsRepository {
                 _state.update { it.copy(controls = it.controls.copy(pressSpeed = uFirst.coerceIn(0, 2))) }
             ControlCommandId.CLICK_HOLD_INTERVAL ->
                 _state.update { it.copy(controls = it.controls.copy(holdDuration = uFirst.coerceIn(0, 2))) }
+            ControlCommandId.CHIME_VOLUME ->
+                _state.update { it.copy(controls = it.controls.copy(chimeVolume = uFirst.coerceIn(0, 100))) }
             ControlCommandId.MIC_MODE ->
                 _state.update { it.copy(controls = it.controls.copy(micMode = uFirst.coerceIn(0, 2))) }
             ControlCommandId.LISTENING_MODE_CONFIGS ->
                 _state.update { it.copy(controls = it.controls.copy(listeningCycleMask = uFirst and 0x0F)) }
             ControlCommandId.SLEEP_DETECTION_CONFIG ->
                 _state.update { it.copy(controls = it.controls.copy(pauseOnSleep = enabled)) }
+            ControlCommandId.DYNAMIC_END_OF_CHARGE ->
+                _state.update { it.copy(controls = it.controls.copy(optimizedBatteryCharging = enabled)) }
+            ControlCommandId.HPS_GAIN_SWIPE ->
+                _state.update { it.copy(controls = it.controls.copy(hpsGainSwipe = enabled)) }
+            ControlCommandId.EAR_DETECTION_CONFIG ->
+                _state.update { it.copy(controls = it.controls.copy(earDetectionHardwareEnabled = enabled)) }
+            ControlCommandId.AUTOMATIC_CONNECTION_CONFIG ->
+                _state.update { it.copy(controls = it.controls.copy(autoConnectHardwareEnabled = enabled)) }
             ControlCommandId.CROWN_ROTATION_DIRECTION ->
                 _state.update { it.copy(controls = it.controls.copy(crownRotationReversed = first == 0x01.toByte())) }
             ControlCommandId.CLICK_HOLD_MODE -> {
@@ -370,7 +492,15 @@ object PodsRepository {
                 val muteByte = value.getOrNull(1)
                 if (muteByte == 0x02.toByte() || muteByte == 0x03.toByte()) {
                     val flipped = muteByte == 0x02.toByte()
-                    _state.update { it.copy(controls = it.controls.copy(muteCallAction = if (flipped) 1 else 0)) }
+                    _state.update {
+                        it.copy(
+                            controls = it.controls.copy(
+                                answerCallAction = 0,
+                                muteCallAction = if (flipped) 1 else 0,
+                                endCallAction = if (flipped) 0 else 1,
+                            ),
+                        )
+                    }
                 }
             }
             ControlCommandId.STEM_CONFIG -> {
@@ -378,11 +508,29 @@ object PodsRepository {
                 _state.update { it.copy(controls = it.controls.copy(cameraControlEnabled = singleCustomized)) }
             }
             ControlCommandId.HEARING_AID -> {
-                val haEnabled = value.getOrNull(1) == 0x01.toByte()
-                _state.update { it.copy(hearingAidConfig = it.hearingAidConfig.copy(enabled = haEnabled)) }
+                val enrolled = first == 0x01.toByte()
+                val haOn = (value.getOrNull(1) ?: first) == 0x01.toByte()
+                hearingAidHardwareEnabled = haOn
+                _state.update {
+                    val effective = enrolled && haOn && (!hearingAssistSeen || it.hearingAssistEnabled)
+                    it.copy(
+                        hearingAidEnrolled = enrolled,
+                        hearingAidConfig = it.hearingAidConfig.copy(enabled = effective),
+                    )
+                }
+                notifyHearingAssistMediaIfChanged()
             }
-            ControlCommandId.HEARING_ASSIST_CONFIG ->
-                _state.update { it.copy(hearingAidConfig = it.hearingAidConfig.copy(enabled = enabled)) }
+            ControlCommandId.HEARING_ASSIST_CONFIG -> {
+                hearingAssistSeen = true
+                _state.update {
+                    val effective = hearingAidHardwareEnabled && enabled && it.hearingAidEnrolled
+                    it.copy(
+                        hearingAssistEnabled = enabled,
+                        hearingAidConfig = it.hearingAidConfig.copy(enabled = effective),
+                    )
+                }
+                notifyHearingAssistMediaIfChanged()
+            }
             else -> Unit
         }
     }
@@ -410,7 +558,17 @@ object PodsRepository {
         _state.update { it.copy(deviceName = trimmed) }
         AppSettings.set(AppSettings.lastDeviceName, trimmed)
         emitAacp(AacpPacketCodec.encodeRenamePacket(trimmed))
+        onRenameAlias?.invoke(trimmed)
         DiagnosticsLog.log("Pods", "Rename requested → $trimmed")
+    }
+
+    fun requestDisconnect() {
+        DiagnosticsLog.log("Pods", "Manual disconnect requested")
+        onDisconnectRequested?.invoke()
+    }
+
+    fun updatePhoneBattery(level: Int?, charging: Boolean) {
+        _state.update { it.copy(phoneBatteryLevel = level, phoneBatteryCharging = charging) }
     }
 
     fun onConnecting(name: String, address: String?, model: AirPodsModelSpec) {
@@ -476,6 +634,8 @@ object PodsRepository {
                 model = matched,
                 modelNumber = info.modelNumber.ifBlank { it.modelNumber },
                 firmwareVersion = info.version1.ifBlank { it.firmwareVersion },
+                version2 = info.version2.ifBlank { it.version2 },
+                version3 = info.version3.ifBlank { it.version3 },
                 hardwareRevision = info.hardwareRevision.ifBlank { it.hardwareRevision },
                 serialNumber = info.serialNumber.ifBlank { it.serialNumber },
                 leftSerialNumber = info.leftSerialNumber.ifBlank { it.leftSerialNumber },
@@ -562,20 +722,41 @@ object PodsRepository {
         if (!_state.value.controls.headGesturesEnabled) return
         _state.update { it.copy(controls = it.controls.copy(lastHeadGesture = gesture)) }
         DiagnosticsLog.log("Head", "Gesture detected: $gesture")
+        onHeadGestureDetected?.invoke(gesture)
     }
 
     fun onStemPress(type: StemPressType, bud: StemPressBudType): Boolean {
-        if (!_state.value.controls.cameraControlEnabled) return false
-        if (type != StemPressType.SINGLE_PRESS) return false
-        DiagnosticsLog.log("Stem", "Camera shutter triggered ($type on $bud)")
-        onCameraShutterTrigger?.invoke(type, bud)
-        return true
+        return when (type) {
+            StemPressType.SINGLE_PRESS -> {
+                if (!_state.value.controls.cameraControlEnabled) return false
+                DiagnosticsLog.log("Stem", "Camera shutter triggered ($type on $bud)")
+                onCameraShutterTrigger?.invoke(type, bud)
+                true
+            }
+            StemPressType.LONG_PRESS -> {
+                val c = _state.value.controls
+                val action = if (bud == StemPressBudType.LEFT) c.leftPressAndHold else c.rightPressAndHold
+                DiagnosticsLog.log("Stem", "Long press on $bud → $action")
+                when (action) {
+                    StemPressAction.NOISE_CONTROL -> cycleListeningMode()
+                    StemPressAction.DIGITAL_ASSISTANT -> onLaunchAssistant?.invoke()
+                    StemPressAction.OFF -> Unit
+                }
+                true
+            }
+            else -> false
+        }
     }
 
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {
         aacpCaseLive = false
         lastHearingAidRaw = null
+        lastTransparencyLoaded = false
+        hearingAidHardwareEnabled = false
+        hearingAssistSeen = false
+        lastEffectiveHearingMediaAssist = false
         resetHeadphoneAccommodationDebounce()
+        onHearingAssistMediaChanged?.invoke(false)
         val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
         _state.update {
             it.copy(
