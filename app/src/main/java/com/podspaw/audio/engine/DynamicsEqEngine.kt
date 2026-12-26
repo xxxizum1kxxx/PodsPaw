@@ -4,6 +4,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
+import android.util.Log
 import com.podspaw.audio.eq.GraphicEqProjector
 import com.podspaw.data.DiagnosticsLog
 import kotlinx.coroutines.CoroutineScope
@@ -71,13 +72,15 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
     private var fallbackEq: Equalizer? = null
     private var useFallback = false
     private var rampJob: Job? = null
-    private var lastGains = DoubleArray(GraphicEqProjector.BAND_COUNT)
+    private val sampleRateHz: Int = resolveNativeSampleRate()
+    private var activeBandCount: Int = GraphicEqProjector.BAND_COUNT
+    private var lastGains = DoubleArray(activeBandCount)
     private var lastPreamp = 0.0
     private var currentEnabled = false
     private var lastFailureReason: String? = null
     @Volatile
     private var onHealthChangedListener: (() -> Unit)? = null
-    private val halCutoffs: FloatArray = resolveHalCutoffs()
+    private var halCutoffs: FloatArray = GraphicEqProjector.upperCutoffFrequencies(activeBandCount, sampleRateHz)
 
     override val health: EqBackendHealth
         get() = synchronized(effectLock) { computeHealthLocked() }
@@ -100,7 +103,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
         get() = synchronized(effectLock) {
             when (computeHealthLocked()) {
                 EqBackendHealth.RELEASED -> "Released"
-                EqBackendHealth.ACTIVE_127_BAND -> "DynamicsProcessing (127-band)"
+                EqBackendHealth.ACTIVE_127_BAND -> "DynamicsProcessing ($activeBandCount-band)"
                 EqBackendHealth.DEGRADED_LEGACY_FALLBACK -> "Equalizer (fallback)"
                 EqBackendHealth.FAILED -> "Failed"
             }
@@ -110,40 +113,102 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
         initBackend()
     }
 
-    private fun resolveHalCutoffs(): FloatArray {
-        val sampleRate = runCatching {
-            AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC)
-        }.getOrDefault(48000)
-        return GraphicEqProjector.safeUpperCutoffsForSampleRate(sampleRate)
-    }
+    private fun resolveNativeSampleRate(): Int = runCatching {
+        AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC)
+    }.getOrDefault(48000)
 
     private fun initBackend() {
         synchronized(effectLock) {
             if (released) return
-            try {
-                val config = DynamicsProcessing.Config.Builder(
-                    DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
-                    2,
-                    false, 0,
-                    false, 0,
-                    true, GraphicEqProjector.BAND_COUNT,
-                    true,
-                ).build()
-                dp = DynamicsProcessing(0, sessionId, config).apply {
+            val candidates = listOf(127, 32, 16)
+            var lastError: String? = null
+            for (count in candidates) {
+                if (released) return
+                var candidateDp: DynamicsProcessing? = null
+                try {
+                    val config = DynamicsProcessing.Config.Builder(
+                        DynamicsProcessing.VARIANT_FAVOR_FREQUENCY_RESOLUTION,
+                        2,
+                        false, 0,
+                        false, 0,
+                        true, count,
+                        true,
+                    ).build()
+                    val processor = DynamicsProcessing(0, sessionId, config)
+                    candidateDp = processor
+                    val cutoffs = GraphicEqProjector.upperCutoffFrequencies(count, sampleRateHz)
                     val limiter = DynamicsProcessing.Limiter(
                         true, true, 0,
                         1f, 60f, 10f,
                         -0.5f, 0f,
                     )
-                    setLimiterAllChannelsTo(limiter)
-                    enabled = false
+                    processor.setLimiterAllChannelsTo(limiter)
+                    processor.enabled = false
+
+                    // Probe-write and read back to catch HALs (like Android 17 AIDL max 32 bands)
+                    // that silently accept unsupported Config sizes or drop PostEQ writes.
+                    val probeEq = DynamicsProcessing.Eq(true, true, count)
+                    for (i in 0 until count) {
+                        val gain = when (i) {
+                            0 -> 1.5f
+                            count - 1 -> -1.5f
+                            else -> 0f
+                        }
+                        probeEq.setBand(i, DynamicsProcessing.EqBand(true, cutoffs[i], gain))
+                    }
+                    processor.setInputGainAllChannelsTo(-1.5f)
+                    processor.setPostEqAllChannelsTo(probeEq)
+
+                    val readGain = processor.getInputGainByChannelIndex(0)
+                    val readLast = processor.getPostEqBandByChannelIndex(0, count - 1)
+                    val readBackOk = abs(readGain - (-1.5f)) < 0.5f &&
+                        readLast.isEnabled &&
+                        abs(readLast.gain - (-1.5f)) < 0.5f &&
+                        readLast.cutoffFrequency > 15000f
+                    if (!readBackOk) {
+                        val reason = "read-back mismatch for $count bands (gain=$readGain, lastEnabled=${readLast.isEnabled}, lastGain=${readLast.gain}, lastFc=${readLast.cutoffFrequency})"
+                        Log.w("PodsPawEQ", reason)
+                        lastError = reason
+                        runCatching {
+                            processor.enabled = false
+                            processor.release()
+                        }
+                        candidateDp = null
+                        continue
+                    }
+
+                    // Reset probe to flat while remaining disabled until apply() turns it on.
+                    val flatEq = DynamicsProcessing.Eq(true, true, count)
+                    for (i in 0 until count) {
+                        flatEq.setBand(i, DynamicsProcessing.EqBand(true, cutoffs[i], 0f))
+                    }
+                    processor.setInputGainAllChannelsTo(0f)
+                    processor.setPostEqAllChannelsTo(flatEq)
+                    processor.enabled = false
+
+                    dp = processor
+                    activeBandCount = count
+                    halCutoffs = cutoffs
+                    lastGains = DoubleArray(count)
+                    lastPreamp = 0.0
+                    currentEnabled = false
+                    lastFailureReason = null
+                    Log.i("PodsPawEQ", "Verified $count-band DynamicsProcessing (session=$sessionId, sr=$sampleRateHz)")
+                    DiagnosticsLog.log("EqEngine", "Verified $count-band DynamicsProcessing (session=$sessionId)")
+                    return
+                } catch (t: Throwable) {
+                    val reason = "$count-band DynamicsProcessing failed: ${t.message}"
+                    Log.w("PodsPawEQ", reason)
+                    lastError = reason
+                    runCatching {
+                        candidateDp?.enabled = false
+                        candidateDp?.release()
+                    }
                 }
-                lastFailureReason = null
-                DiagnosticsLog.log("EqEngine", "Initialized 127-band DynamicsProcessing (session=$sessionId)")
-            } catch (t: Throwable) {
-                DiagnosticsLog.log("EqEngine", "DynamicsProcessing unavailable (session=$sessionId): ${t.message}; using Equalizer fallback")
-                switchToFallbackLocked(t.message)
             }
+            Log.w("PodsPawEQ", "All DynamicsProcessing candidates failed (session=$sessionId): $lastError; using Equalizer fallback")
+            DiagnosticsLog.log("EqEngine", "DynamicsProcessing unavailable (session=$sessionId): $lastError; using Equalizer fallback")
+            switchToFallbackLocked(lastError)
         }
     }
 
@@ -167,8 +232,11 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
 
     override fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) {
         if (released) return
-        val targetGains = if (enabled) sanitizeGains(projected.bandGainsDb) else DoubleArray(GraphicEqProjector.BAND_COUNT)
-        val targetPreamp = if (enabled && projected.preampDb.isFinite()) projected.preampDb.coerceIn(-24.0, 0.0) else 0.0
+        val resampled = synchronized(effectLock) {
+            GraphicEqProjector.resampleToBandCount(projected, activeBandCount, sampleRateHz)
+        }
+        val targetGains = if (enabled) sanitizeGains(resampled.bandGainsDb, resampled.bandGainsDb.size) else DoubleArray(resampled.bandGainsDb.size)
+        val targetPreamp = if (enabled && resampled.preampDb.isFinite()) resampled.preampDb.coerceIn(-24.0, 0.0) else 0.0
 
         val startGains: DoubleArray
         val startPreamp: Double
@@ -185,7 +253,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                 }
                 startGains = lastGains.copyOf()
                 startPreamp = lastPreamp
-                val cutoffs = if (halCutoffs.size == targetGains.size) halCutoffs else projected.upperCutoffFrequenciesHz
+                val cutoffs = if (halCutoffs.size == targetGains.size) halCutoffs else resampled.upperCutoffFrequenciesHz
                 rampJob = scope.launch {
                     val steps = 6
                     for (step in 1..steps) {
@@ -200,7 +268,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                         val blendedPreamp = startPreamp + (targetPreamp - startPreamp) * alpha
                         val writeOk = synchronized(effectLock) {
                             if (released) return@launch
-                            writeDpLocked(cutoffs, blendedGains, blendedPreamp, enabled || step < steps)
+                            writeDpLocked(cutoffs, blendedGains, blendedPreamp, enabled || step < steps, logApply = step == steps)
                         }
                         if (!writeOk) {
                             synchronized(effectLock) {
@@ -237,11 +305,12 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             val beforeHealth = computeHealthLocked()
             rampJob?.cancel()
             rampJob = null
-            val targetGains = if (enabled) sanitizeGains(projected.bandGainsDb) else DoubleArray(GraphicEqProjector.BAND_COUNT)
-            val targetPreamp = if (enabled && projected.preampDb.isFinite()) projected.preampDb.coerceIn(-24.0, 0.0) else 0.0
+            val resampled = GraphicEqProjector.resampleToBandCount(projected, activeBandCount, sampleRateHz)
+            val targetGains = if (enabled) sanitizeGains(resampled.bandGainsDb, activeBandCount) else DoubleArray(activeBandCount)
+            val targetPreamp = if (enabled && resampled.preampDb.isFinite()) resampled.preampDb.coerceIn(-24.0, 0.0) else 0.0
             if (!useFallback && dp != null) {
-                val cutoffs = if (halCutoffs.size == targetGains.size) halCutoffs else projected.upperCutoffFrequenciesHz
-                if (writeDpLocked(cutoffs, targetGains, targetPreamp, enabled)) {
+                val cutoffs = if (halCutoffs.size == targetGains.size) halCutoffs else resampled.upperCutoffFrequenciesHz
+                if (writeDpLocked(cutoffs, targetGains, targetPreamp, enabled, logApply = true)) {
                     lastGains = targetGains
                     lastPreamp = targetPreamp
                     currentEnabled = enabled
@@ -261,6 +330,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
         gains: DoubleArray,
         preampDb: Double,
         enabled: Boolean,
+        logApply: Boolean = false,
     ): Boolean {
         val processor = dp ?: return false
         return try {
@@ -274,8 +344,18 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             processor.setInputGainAllChannelsTo(safePreamp)
             processor.setPostEqAllChannelsTo(postEq)
             processor.enabled = enabled
+            if (logApply) {
+                val peak = gains.maxOrNull() ?: 0.0
+                val min = gains.minOrNull() ?: 0.0
+                Log.d(
+                    "PodsPawEQ",
+                    "apply session=$sessionId bands=${cutoffs.size} enabled=$enabled " +
+                        "preamp=${"%.1f".format(safePreamp)} peak=${"%.1f".format(peak)} min=${"%.1f".format(min)}",
+                )
+            }
             true
         } catch (t: Throwable) {
+            Log.w("PodsPawEQ", "DynamicsProcessing write failed: ${t.message}; falling back to Equalizer")
             DiagnosticsLog.log("EqEngine", "DynamicsProcessing write failed: ${t.message}; falling back to Equalizer")
             switchToFallbackLocked(t.message)
             false
@@ -314,7 +394,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             currentEnabled = enabled
             lastFailureReason = null
             if (!enabled) {
-                lastGains = DoubleArray(GraphicEqProjector.BAND_COUNT)
+                lastGains = DoubleArray(activeBandCount)
                 lastPreamp = 0.0
             }
         }.onFailure { t ->
@@ -329,8 +409,8 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
         }
     }
 
-    private fun sanitizeGains(gains: DoubleArray): DoubleArray =
-        DoubleArray(GraphicEqProjector.BAND_COUNT) { i ->
+    private fun sanitizeGains(gains: DoubleArray, count: Int): DoubleArray =
+        DoubleArray(count) { i ->
             val g = gains.getOrElse(i) { 0.0 }
             if (g.isFinite()) g.coerceIn(-18.0, 18.0) else 0.0
         }

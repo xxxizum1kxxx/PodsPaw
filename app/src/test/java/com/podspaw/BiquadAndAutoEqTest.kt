@@ -329,4 +329,44 @@ class BiquadAndAutoEqTest {
         assertEquals(20.0, singlePointZero[0].first, 1e-9)
         assertEquals(0.0, singlePointZero[0].second, 1e-12)
     }
+
+    @Test
+    fun resampleTo32BandsPreservesMonotonicCutoffsAndCurveFidelity() {
+        val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+        val projected127 = GraphicEqProjector.project(pro3, intensityPercent = 100)
+        val resampled32 = GraphicEqProjector.resampleToBandCount(projected127, targetBandCount = 32, sampleRateHz = 48000)
+
+        assertEquals(32, resampled32.centerFrequenciesHz.size)
+        assertEquals(32, resampled32.upperCutoffFrequenciesHz.size)
+        assertEquals(32, resampled32.bandGainsDb.size)
+        assertEquals(projected127.preampDb, resampled32.preampDb, 1e-9)
+        assertEquals(24000f, resampled32.upperCutoffFrequenciesHz.last(), 1f)
+        for (i in 0 until resampled32.upperCutoffFrequenciesHz.lastIndex) {
+            assertTrue(
+                "32-band cutoff[$i] must be < cutoff[${i + 1}]",
+                resampled32.upperCutoffFrequenciesHz[i] < resampled32.upperCutoffFrequenciesHz[i + 1],
+            )
+        }
+
+        // Verify 44.1 kHz Nyquist clamp
+        val cutoffs44k = GraphicEqProjector.upperCutoffFrequencies(32, sampleRateHz = 44100)
+        assertEquals(22050f, cutoffs44k.last(), 1f)
+        for (i in 0 until cutoffs44k.lastIndex) {
+            assertTrue(cutoffs44k[i] < cutoffs44k[i + 1])
+        }
+
+        // Verify interpolated gain fidelity matches 127-band target curve within ±0.5 dB
+        val srcLogs = projected127.centerFrequenciesHz.map { kotlin.math.ln(it) }
+        for (i in resampled32.centerFrequenciesHz.indices) {
+            val f = resampled32.centerFrequenciesHz[i]
+            val logF = kotlin.math.ln(f)
+            val nearestIdx = srcLogs.indices.minByOrNull { abs(srcLogs[it] - logF) } ?: 0
+            assertEquals(
+                "32-band gain drift too large at $f Hz",
+                projected127.bandGainsDb[nearestIdx],
+                resampled32.bandGainsDb[i],
+                0.5,
+            )
+        }
+    }
 }
