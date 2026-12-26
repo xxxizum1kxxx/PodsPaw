@@ -343,4 +343,12 @@
     <string name="hearing_hps_gain_swipe">滑动调节放大增益</string>
     <string name="hearing_ppe_protection">听力保护（PPE）</string>
     <string name="hearing_ppe_protection_sub">AirPods Pro 3 认证工作环境降噪</string>
+    <string name="controls_head_sound_feedback">头部手势提示音</string>
+    <string name="controls_tone_volume">提示音音量</string>
+    <string name="controls_optimized_charging">优化电池充电</string>
+    <string name="controls_disconnect">断开 AirPods 连接</string>
+    <string name="eq_banner_yielded_hearing">检测到 AirPods 听力辅助媒体增强已开启，已自动暂停 Auto-EQ。</string>
+    <string name="eq_action_keep_active">继续开启</string>
+    <string name="eq_hardware_stack_warning">AirPods 硬件 3 段均衡已开启，可能与 Auto-EQ 叠加。</string>
+    <string name="eq_hardware_flatten">拉平</string>
 </resources>

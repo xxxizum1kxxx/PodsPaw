@@ -343,4 +343,12 @@
     <string name="hearing_hps_gain_swipe">Swipe to control amplification</string>
     <string name="hearing_ppe_protection">Hearing Protection (PPE)</string>
     <string name="hearing_ppe_protection_sub">AirPods Pro 3 certified workplace noise reduction</string>
+    <string name="controls_head_sound_feedback">Head gesture sound cues</string>
+    <string name="controls_tone_volume">Tone volume</string>
+    <string name="controls_optimized_charging">Optimized battery charging</string>
+    <string name="controls_disconnect">Disconnect AirPods</string>
+    <string name="eq_banner_yielded_hearing">Auto-EQ paused because AirPods Hearing Assist media processing is active.</string>
+    <string name="eq_action_keep_active">Keep active</string>
+    <string name="eq_hardware_stack_warning">AirPods 3-band hardware EQ is active and stacking with Auto-EQ.</string>
+    <string name="eq_hardware_flatten">Flatten</string>
 </resources>

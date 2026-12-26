@@ -83,6 +83,7 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.ui.components.CalmSectionLabel
+import com.podspaw.ui.components.GroupedActionRow
 import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.GroupedSegmentedRow
 import com.podspaw.ui.components.GroupedSliderRow
@@ -166,6 +167,7 @@ internal data class ParametricBandsSlice(
 @Immutable
 internal data class HardwareEqSlice(
     val hardwareEq: HardwareCustomEq,
+    val isConnected: Boolean = true,
 )
 
 internal fun PodsUiState.toEqModelKey(): String = model.eqModelKey
@@ -205,6 +207,7 @@ internal fun AutoEqUiState.toParametricBandsSlice(): ParametricBandsSlice = Para
 
 internal fun PodsUiState.toHardwareEqSlice(): HardwareEqSlice = HardwareEqSlice(
     hardwareEq = hardwareEq,
+    isConnected = isConnected,
 )
 
 @Composable
@@ -1068,6 +1071,38 @@ private fun EqInlineStatusBanner(
 ) {
     val scheme = MaterialTheme.colorScheme
     when (status) {
+        is AutoEqEngineStatus.YieldedForHearingAssist -> {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = ContinuousRoundedCornerShape(16.dp),
+                color = scheme.tertiaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.eq_banner_yielded_hearing),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onTertiaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            PodsRepository.autoEq.setYieldForHearingAssist(false)
+                            AppSettings.set(AppSettings.autoEqYieldForHearingAssist, false)
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.eq_action_keep_active),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+        }
         is AutoEqEngineStatus.EngineFailed -> {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -1297,7 +1332,8 @@ private fun SimpleToneCard(
                 value = tilt.bassShelfDb,
                 valueRange = -6f..6f,
                 onValueChange = { v ->
-                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(bassShelfDb = v) }
+                    val snapped = if (kotlin.math.abs(v) < 0.25f) 0f else v
+                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(bassShelfDb = snapped) }
                     onCoalescedTiltChange()
                 },
                 onValueChangeFinished = onTiltGestureFinished,
@@ -1309,7 +1345,8 @@ private fun SimpleToneCard(
                 value = warmth,
                 valueRange = -1.2f..1.2f,
                 onValueChange = { v ->
-                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(spectralTiltDbPerOct = -v) }
+                    val snapped = if (kotlin.math.abs(v) < 0.06f) 0f else v
+                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(spectralTiltDbPerOct = -snapped) }
                     onCoalescedTiltChange()
                 },
                 onValueChangeFinished = onTiltGestureFinished,
@@ -1341,7 +1378,8 @@ private fun PersonalTiltCard(
                 value = tilt.bassShelfDb,
                 valueRange = -6f..6f,
                 onValueChange = { v ->
-                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(bassShelfDb = v) }
+                    val snapped = if (kotlin.math.abs(v) < 0.25f) 0f else v
+                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(bassShelfDb = snapped) }
                     onCoalescedTiltChange()
                 },
                 onValueChangeFinished = onTiltGestureFinished,
@@ -1353,7 +1391,8 @@ private fun PersonalTiltCard(
                 value = tilt.spectralTiltDbPerOct,
                 valueRange = -1.2f..1.2f,
                 onValueChange = { v ->
-                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(spectralTiltDbPerOct = v) }
+                    val snapped = if (kotlin.math.abs(v) < 0.06f) 0f else v
+                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(spectralTiltDbPerOct = snapped) }
                     onCoalescedTiltChange()
                 },
                 onValueChangeFinished = onTiltGestureFinished,
@@ -1374,6 +1413,14 @@ private fun IntensityAndEngineCard(
     isProMode: Boolean = true,
 ) {
     val slice = rememberAutoEqSlice(AutoEqUiState::toIntensityAndEngineSlice)
+    DisposableEffect(Unit) {
+        onDispose {
+            AppSettings.set(
+                AppSettings.autoEqIntensityPercent,
+                PodsRepository.autoEq.state.value.intensityPercent,
+            )
+        }
+    }
     val totalRows = if (isProMode) 3 else 1
     Column {
         CalmSectionLabel(stringResource(R.string.eq_intensity))
@@ -1654,7 +1701,9 @@ private fun ParametricBandsSection(
 @Composable
 private fun HardwareEqCard() {
     val hwSlice = rememberPodsSlice(PodsUiState::toHardwareEqSlice)
+    val eqActive = rememberAutoEqSlice { it.isEffectivelyActive }
     val scope = rememberCoroutineScope()
+    val connected = hwSlice.isConnected
     var localHw by remember { mutableStateOf(hwSlice.hardwareEq) }
     var isDraggingHw by remember { mutableStateOf(false) }
     LaunchedEffect(hwSlice.hardwareEq) {
@@ -1667,27 +1716,64 @@ private fun HardwareEqCard() {
             PodsRepository.updateHardwareEq(eq)
         }
     }
+    val isStackedWarning = eqActive && connected && localHw.enabled &&
+        (localHw.low != 50 || localHw.mid != 50 || localHw.high != 50)
     Column {
         CalmSectionLabel(stringResource(R.string.eq_hardware_title))
+        if (isStackedWarning) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                shape = ContinuousRoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.eq_hardware_stack_warning),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            val flat = HardwareCustomEq(enabled = false, low = 50, mid = 50, high = 50)
+                            localHw = flat
+                            hwCoalescer.commitNow(flat)
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.eq_hardware_flatten),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
             GroupedSwitchRow(
                 title = stringResource(R.string.eq_hardware_enable),
                 checked = localHw.enabled,
+                enabled = connected,
                 onCheckedChange = { enabled ->
                     val updated = localHw.copy(enabled = enabled)
                     localHw = updated
                     hwCoalescer.commitNow(updated)
                 },
-                shape = groupedRowShape(0, 4),
+                shape = groupedRowShape(0, 5),
             )
             GroupedSliderRow(
                 title = stringResource(R.string.eq_hardware_low),
                 valueLabel = "${localHw.low}",
                 value = localHw.low.toFloat(),
                 valueRange = 0f..100f,
+                enabled = connected,
                 onValueChange = { v ->
                     isDraggingHw = true
-                    val updated = localHw.copy(low = v.toInt())
+                    val updated = localHw.copy(low = v.roundToInt())
                     localHw = updated
                     hwCoalescer.onValueChanged(updated)
                 },
@@ -1695,16 +1781,17 @@ private fun HardwareEqCard() {
                     isDraggingHw = false
                     hwCoalescer.onValueChangeFinished(localHw)
                 },
-                shape = groupedRowShape(1, 4),
+                shape = groupedRowShape(1, 5),
             )
             GroupedSliderRow(
                 title = stringResource(R.string.eq_hardware_mid),
                 valueLabel = "${localHw.mid}",
                 value = localHw.mid.toFloat(),
                 valueRange = 0f..100f,
+                enabled = connected,
                 onValueChange = { v ->
                     isDraggingHw = true
-                    val updated = localHw.copy(mid = v.toInt())
+                    val updated = localHw.copy(mid = v.roundToInt())
                     localHw = updated
                     hwCoalescer.onValueChanged(updated)
                 },
@@ -1712,16 +1799,17 @@ private fun HardwareEqCard() {
                     isDraggingHw = false
                     hwCoalescer.onValueChangeFinished(localHw)
                 },
-                shape = groupedRowShape(2, 4),
+                shape = groupedRowShape(2, 5),
             )
             GroupedSliderRow(
                 title = stringResource(R.string.eq_hardware_high),
                 valueLabel = "${localHw.high}",
                 value = localHw.high.toFloat(),
                 valueRange = 0f..100f,
+                enabled = connected,
                 onValueChange = { v ->
                     isDraggingHw = true
-                    val updated = localHw.copy(high = v.toInt())
+                    val updated = localHw.copy(high = v.roundToInt())
                     localHw = updated
                     hwCoalescer.onValueChanged(updated)
                 },
@@ -1729,7 +1817,17 @@ private fun HardwareEqCard() {
                     isDraggingHw = false
                     hwCoalescer.onValueChangeFinished(localHw)
                 },
-                shape = groupedRowShape(3, 4),
+                shape = groupedRowShape(3, 5),
+            )
+            GroupedActionRow(
+                title = stringResource(R.string.eq_reset),
+                enabled = connected,
+                onClick = {
+                    val flat = HardwareCustomEq(enabled = localHw.enabled, low = 50, mid = 50, high = 50)
+                    localHw = flat
+                    hwCoalescer.commitNow(flat)
+                },
+                shape = groupedRowShape(4, 5),
             )
         }
     }

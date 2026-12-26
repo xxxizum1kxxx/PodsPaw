@@ -1,5 +1,8 @@
 package com.podspaw.feature.controls
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -26,33 +29,43 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.podspaw.R
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.HeadGesture
+import com.podspaw.service.HeadGestureCallController
 import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.CalmSubPageHeader
 import com.podspaw.ui.components.GroupedActionRow
 import com.podspaw.ui.components.GroupedMultiToggleRow
 import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.GroupedSegmentedRow
+import com.podspaw.ui.components.GroupedSliderRow
 import com.podspaw.ui.components.GroupedSwitchRow
+import kotlin.math.roundToInt
 import com.podspaw.ui.components.SheetButtonLabel
 import com.podspaw.ui.components.SheetInsets
 import com.podspaw.ui.components.WidthClass
@@ -82,6 +95,7 @@ internal data class StemsAndCallsSlice(
     val micMode: Int,
     val pressSpeed: Int,
     val holdDuration: Int,
+    val chimeVolume: Int = 80,
     val volumeSwipe: Boolean,
     val volumeSwipeSpeed: Int,
     val model: AirPodsModelSpec,
@@ -111,6 +125,7 @@ internal data class AccessibilitySwitchesSlice(
     val pauseOnSleep: Boolean,
     val allowOffListeningMode: Boolean,
     val cameraControlEnabled: Boolean,
+    val optimizedBatteryCharging: Boolean = true,
     val model: AirPodsModelSpec,
 )
 
@@ -124,6 +139,7 @@ internal fun PodsUiState.toStemsAndCallsSlice(): StemsAndCallsSlice = StemsAndCa
     micMode = controls.micMode,
     pressSpeed = controls.pressSpeed,
     holdDuration = controls.holdDuration,
+    chimeVolume = controls.chimeVolume,
     volumeSwipe = controls.volumeSwipe,
     volumeSwipeSpeed = controls.volumeSwipeSpeed,
     model = model,
@@ -148,11 +164,20 @@ internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSl
     pauseOnSleep = controls.pauseOnSleep,
     allowOffListeningMode = controls.allowOffListeningMode,
     cameraControlEnabled = controls.cameraControlEnabled,
+    optimizedBatteryCharging = controls.optimizedBatteryCharging,
     model = model,
 )
 
 @Composable
 fun ControlsScreen(onBack: () -> Unit) {
+    // Auto-stop IMU head-tracking stream when leaving Controls so battery is not drained.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (PodsRepository.state.value.controls.headTrackingEnabled) {
+                PodsRepository.updateControls { it.copy(headTrackingEnabled = false) }
+            }
+        }
+    }
     val wc = widthClass()
     val shortWindow = isShortWindow()
     val leftState = rememberLazyListState()
@@ -306,8 +331,15 @@ private fun AngleReadout(label: String, deg: Float) {
 
 @Composable
 private fun HeadControlsGroup() {
+    val context = LocalContext.current
     val slice = rememberPodsSlice(PodsUiState::toHeadOrientationSlice)
+    val soundFeedback by AppSettings.headGestureSoundFeedback.state.collectAsState()
     if (!slice.showHeadTrackingAndGestures) return
+    val callPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { _ ->
+        // HeadGestureCallController picks up newly granted permissions on next call/service start.
+    }
     val gestureNote = slice.lastHeadGesture?.let { gesture ->
         when (gesture) {
             HeadGesture.NOD_YES -> stringResource(R.string.gesture_nod_yes)
@@ -321,14 +353,32 @@ private fun HeadControlsGroup() {
                 title = stringResource(R.string.controls_head_tracking),
                 checked = slice.trackingEnabled,
                 onCheckedChange = { v -> PodsRepository.updateControls { it.copy(headTrackingEnabled = v) } },
-                shape = groupedRowShape(0, 2),
+                shape = groupedRowShape(0, 3),
             )
             GroupedSwitchRow(
                 title = stringResource(R.string.controls_head_gestures),
                 subtitle = gestureNote,
                 checked = slice.headGesturesEnabled,
-                onCheckedChange = { v -> PodsRepository.updateControls { it.copy(headGesturesEnabled = v) } },
-                shape = groupedRowShape(1, 2),
+                onCheckedChange = { v ->
+                    PodsRepository.updateControls { it.copy(headGesturesEnabled = v) }
+                    if (v && (!HeadGestureCallController.hasReadPhoneStatePermission(context) ||
+                            !HeadGestureCallController.hasAnswerCallsPermission(context))
+                    ) {
+                        callPermLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_PHONE_STATE,
+                                Manifest.permission.ANSWER_PHONE_CALLS,
+                            ),
+                        )
+                    }
+                },
+                shape = groupedRowShape(1, 3),
+            )
+            GroupedSwitchRow(
+                title = stringResource(R.string.controls_head_sound_feedback),
+                checked = soundFeedback,
+                onCheckedChange = { AppSettings.set(AppSettings.headGestureSoundFeedback, it) },
+                shape = groupedRowShape(2, 3),
             )
         }
     }
@@ -390,7 +440,7 @@ private fun PressAndHoldGroup() {
                         val bit = cycleBits[listIdx]
                         PodsRepository.updateControls {
                             val next = it.listeningCycleMask xor (1 shl bit)
-                            it.copy(listeningCycleMask = if (next == 0) it.listeningCycleMask else next)
+                            it.copy(listeningCycleMask = if (Integer.bitCount(next and 0x0F) < 2) it.listeningCycleMask else next)
                         }
                     },
                     shape = groupedRowShape(2, rowCount),
@@ -414,7 +464,16 @@ private fun RhythmGroup() {
         stringResource(R.string.duration_shorter),
         stringResource(R.string.duration_shortest),
     )
-    val total = if (visibility.showVolumeSwipe) 4 else 2
+    val total = if (visibility.showVolumeSwipe) 5 else 3
+    val scope = rememberCoroutineScope()
+    var localChime by remember { mutableStateOf(slice.chimeVolume) }
+    var isDraggingChime by remember { mutableStateOf(false) }
+    LaunchedEffect(slice.chimeVolume) {
+        if (!isDraggingChime) localChime = slice.chimeVolume
+    }
+    val chimeCoalescer = remember(scope) {
+        SliderWriteCoalescer<Int>(scope = scope) { level -> PodsRepository.setChimeVolume(level) }
+    }
     Column {
         CalmSectionLabel(stringResource(R.string.controls_rhythm_section))
         Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
@@ -432,19 +491,36 @@ private fun RhythmGroup() {
                 onSelect = { idx -> PodsRepository.updateControls { it.copy(holdDuration = idx) } },
                 shape = groupedRowShape(1, total),
             )
+            GroupedSliderRow(
+                title = stringResource(R.string.controls_tone_volume),
+                valueLabel = "$localChime%",
+                value = localChime.toFloat(),
+                valueRange = 0f..100f,
+                onValueChange = { v ->
+                    isDraggingChime = true
+                    val level = v.roundToInt()
+                    localChime = level
+                    chimeCoalescer.onValueChanged(level)
+                },
+                onValueChangeFinished = {
+                    isDraggingChime = false
+                    chimeCoalescer.onValueChangeFinished(localChime)
+                },
+                shape = groupedRowShape(2, total),
+            )
             if (visibility.showVolumeSwipe) {
                 GroupedSwitchRow(
                     title = stringResource(R.string.controls_volume_swipe),
                     checked = slice.volumeSwipe,
                     onCheckedChange = { v -> PodsRepository.updateControls { it.copy(volumeSwipe = v) } },
-                    shape = groupedRowShape(2, total),
+                    shape = groupedRowShape(3, total),
                 )
                 GroupedSegmentedRow(
                     title = stringResource(R.string.controls_volume_speed),
                     options = speedOptions,
                     selectedIndex = slice.volumeSwipeSpeed,
                     onSelect = { idx -> PodsRepository.updateControls { it.copy(volumeSwipeSpeed = idx) } },
-                    shape = groupedRowShape(3, total),
+                    shape = groupedRowShape(4, total),
                 )
             }
         }
@@ -461,11 +537,10 @@ private fun CallsGroup() {
     Column {
         CalmSectionLabel(stringResource(R.string.controls_calls))
         Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
-            GroupedSegmentedRow(
+            GroupedActionRow(
                 title = stringResource(R.string.controls_call_answer),
-                options = callOptions,
-                selectedIndex = slice.answerCallAction.coerceIn(0, 1),
-                onSelect = { idx -> PodsRepository.updateControls { it.copy(answerCallAction = idx) } },
+                value = stringResource(R.string.controls_press_once),
+                onClick = null,
                 shape = groupedRowShape(0, 3),
             )
             GroupedSegmentedRow(
@@ -536,6 +611,9 @@ private fun WearControlsGroup() {
                 PodsRepository.updateControls { it.copy(cameraControlEnabled = v) }
             })
         }
+        add(Triple(stringResource(R.string.controls_optimized_charging), slice.optimizedBatteryCharging) { v ->
+            PodsRepository.updateControls { it.copy(optimizedBatteryCharging = v) }
+        })
     }
     if (rows.isEmpty()) return
     Column {
@@ -561,12 +639,19 @@ private fun DeviceNameGroup() {
 
     Column {
         CalmSectionLabel(stringResource(R.string.controls_rename))
-        GroupedActionRow(
-            title = deviceName,
-            actionText = stringResource(R.string.controls_rename),
-            onClick = { showSheet = true },
-            shape = groupedRowShape(0, 1),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            GroupedActionRow(
+                title = deviceName,
+                actionText = stringResource(R.string.controls_rename),
+                onClick = { showSheet = true },
+                shape = groupedRowShape(0, 2),
+            )
+            GroupedActionRow(
+                title = stringResource(R.string.controls_disconnect),
+                onClick = { PodsRepository.requestDisconnect() },
+                shape = groupedRowShape(1, 2),
+            )
+        }
     }
 
     if (showSheet) {
