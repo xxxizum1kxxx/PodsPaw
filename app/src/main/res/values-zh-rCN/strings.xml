@@ -290,6 +290,9 @@
     <string name="notif_low_battery_title">%1$s  电量低</string>
     <string name="notif_low_battery_body">%1$s %2$d%%</string>
     <string name="qs_tile_anc_label">AirPods 模式</string>
+    <string name="qs_disconnected_hint">连接 AirPods 或唤醒伴侣服务以控制聆听模式。</string>
+    <string name="qs_action_reconnect">重新连接</string>
+    <string name="qs_action_open_app">打开 PodsPaw</string>
 
     <!-- Common -->
     <string name="back">返回</string>

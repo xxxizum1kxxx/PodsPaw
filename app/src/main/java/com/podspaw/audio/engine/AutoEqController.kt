@@ -307,6 +307,44 @@ class AutoEqController(
         scheduleReconcile(immediateDisable = false)
     }
 
+    /**
+     * Unified quick-toggle for Dashboard, Quick Settings, and notification actions.
+     * Turning on enables and un-bypasses Auto-EQ; turning off sets bypass without tearing down
+     * the attached audio backend. No-ops while [AutoEqUiState.inCallBypass] is active.
+     */
+    fun setQuickEnabled(active: Boolean) {
+        val changed = synchronized(lock) {
+            val current = _state.value
+            if (current.inCallBypass) return
+            val next = if (active) {
+                current.copy(enabled = true, bypassed = false)
+            } else {
+                current.copy(bypassed = true)
+            }
+            if (next == current) return
+            _state.value = next
+            true
+        }
+        if (changed) scheduleReconcile(immediateDisable = false)
+    }
+
+    fun toggleQuick() {
+        val changed = synchronized(lock) {
+            val current = _state.value
+            if (current.inCallBypass) return
+            val isOn = current.enabled && !current.bypassed
+            val next = if (isOn) {
+                current.copy(bypassed = true)
+            } else {
+                current.copy(enabled = true, bypassed = false)
+            }
+            if (next == current) return
+            _state.value = next
+            true
+        }
+        if (changed) scheduleReconcile(immediateDisable = false)
+    }
+
     fun setAutoMatch(autoMatch: Boolean) {
         val changed = synchronized(lock) {
             if (_state.value.autoMatch == autoMatch) return

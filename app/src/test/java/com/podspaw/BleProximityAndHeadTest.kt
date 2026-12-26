@@ -71,6 +71,39 @@ class BleProximityAndHeadTest {
     }
 
     @Test
+    fun headGestureEngineGatesEmissionWhenDisabled() {
+        var enabled = false
+        val gestures = mutableListOf<HeadGesture>()
+        val engine = HeadGestureEngine(isGestureDetectionEnabled = { enabled }) { gestures += it }
+
+        fun makePacket(o1: Int, o2: Int, o3: Int, hAccel: Int, vAccel: Int): ByteArray {
+            val pkt = ByteArray(56)
+            pkt[4] = AacpOpcodes.HEAD_TRACKING
+            pkt[43] = (o1 and 0xFF).toByte(); pkt[44] = (o1 shr 8).toByte()
+            pkt[45] = (o2 and 0xFF).toByte(); pkt[46] = (o2 shr 8).toByte()
+            pkt[47] = (o3 and 0xFF).toByte(); pkt[48] = (o3 shr 8).toByte()
+            pkt[51] = (hAccel and 0xFF).toByte(); pkt[52] = (hAccel shr 8).toByte()
+            pkt[53] = (vAccel and 0xFF).toByte(); pkt[54] = (vAccel shr 8).toByte()
+            return pkt
+        }
+
+        repeat(10) { engine.processPacket(makePacket(0, 0, 0, 0, 0), nowMs = it * 20L) }
+
+        val vSeq = listOf(800, -800, 900, -900, 800)
+        vSeq.forEachIndexed { idx, v ->
+            val sample = engine.processPacket(makePacket(0, 2000, 2000, 0, v), nowMs = 500L + idx * 120L)
+            assertTrue(sample!!.calibrated)
+        }
+        assertTrue("Gestures must be suppressed when headGesturesEnabled is false", gestures.isEmpty())
+
+        enabled = true
+        vSeq.forEachIndexed { idx, v ->
+            engine.processPacket(makePacket(0, 0, 0, 0, v), nowMs = 3000L + idx * 120L)
+        }
+        assertTrue("Gestures must resume when headGesturesEnabled is re-enabled", gestures.contains(HeadGesture.NOD_YES))
+    }
+
+    @Test
     fun rootlessCompatibilityRecognizesSupportedRoms() {
         val pixel = RootlessCompatibility.evaluate(manufacturer = "Google", sdkInt = 36, buildId = "CP1A.260305.001")
         assertTrue(pixel.rootlessSupported)

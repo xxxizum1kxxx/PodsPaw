@@ -290,6 +290,9 @@
     <string name="notif_low_battery_title">%1$s  Low battery</string>
     <string name="notif_low_battery_body">%1$s %2$d%%</string>
     <string name="qs_tile_anc_label">AirPods Mode</string>
+    <string name="qs_disconnected_hint">Connect AirPods or wake the companion service to control listening modes.</string>
+    <string name="qs_action_reconnect">Reconnect</string>
+    <string name="qs_action_open_app">Open PodsPaw</string>
 
     <!-- Common -->
     <string name="back">Back</string>

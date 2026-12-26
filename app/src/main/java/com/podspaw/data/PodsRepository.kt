@@ -23,6 +23,8 @@ import com.podspaw.protocol.HeadOrientationSample
 import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.StemPressActionWire
+import com.podspaw.protocol.StemPressBudType
+import com.podspaw.protocol.StemPressType
 import com.podspaw.protocol.TransparencyConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +51,7 @@ object PodsRepository {
     var onSendAacpPacket: ((ByteArray) -> Unit)? = null
     var onSendAttWrite: ((AttHandle, ByteArray) -> Unit)? = null
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
+    var onCameraShutterTrigger: ((StemPressType, StemPressBudType) -> Unit)? = null
     var onStateUpdatedForNotification: ((PodsUiState) -> Unit)? = null
     var onPersistEqState: (() -> Unit)? = null
 
@@ -317,6 +320,29 @@ object PodsRepository {
                 _state.update { it.copy(controls = it.controls.copy(pauseOnSleep = enabled)) }
             ControlCommandId.CROWN_ROTATION_DIRECTION ->
                 _state.update { it.copy(controls = it.controls.copy(crownRotationReversed = first == 0x01.toByte())) }
+            ControlCommandId.CLICK_HOLD_MODE -> {
+                val right = StemPressActionWire.fromCode(uFirst)
+                val left = value.getOrNull(1)?.let { StemPressActionWire.fromCode(it.toInt() and 0xFF) }
+                _state.update {
+                    it.copy(
+                        controls = it.controls.copy(
+                            rightPressAndHold = right ?: it.controls.rightPressAndHold,
+                            leftPressAndHold = left ?: it.controls.leftPressAndHold,
+                        ),
+                    )
+                }
+            }
+            ControlCommandId.CALL_MANAGEMENT_CONFIG -> {
+                val muteByte = value.getOrNull(1)
+                if (muteByte == 0x02.toByte() || muteByte == 0x03.toByte()) {
+                    val flipped = muteByte == 0x02.toByte()
+                    _state.update { it.copy(controls = it.controls.copy(muteCallAction = if (flipped) 1 else 0)) }
+                }
+            }
+            ControlCommandId.STEM_CONFIG -> {
+                val singleCustomized = (uFirst and 0x01) != 0
+                _state.update { it.copy(controls = it.controls.copy(cameraControlEnabled = singleCustomized)) }
+            }
             ControlCommandId.HEARING_AID -> {
                 val haEnabled = value.getOrNull(1) == 0x01.toByte()
                 _state.update { it.copy(hearingAidConfig = it.hearingAidConfig.copy(enabled = haEnabled)) }
@@ -468,6 +494,14 @@ object PodsRepository {
         if (!_state.value.controls.headGesturesEnabled) return
         _state.update { it.copy(controls = it.controls.copy(lastHeadGesture = gesture)) }
         DiagnosticsLog.log("Head", "Gesture detected: $gesture")
+    }
+
+    fun onStemPress(type: StemPressType, bud: StemPressBudType): Boolean {
+        if (!_state.value.controls.cameraControlEnabled) return false
+        if (type != StemPressType.SINGLE_PRESS) return false
+        DiagnosticsLog.log("Stem", "Camera shutter triggered ($type on $bud)")
+        onCameraShutterTrigger?.invoke(type, bud)
+        return true
     }
 
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {

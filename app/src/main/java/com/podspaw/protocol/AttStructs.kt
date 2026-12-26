@@ -121,14 +121,14 @@ object AttStructs {
         return buf.array()
     }
 
-    fun decodeHearingAid(data: ByteArray): HearingAidConfig? {
+    fun decodeHearingAid(data: ByteArray, currentEnabled: Boolean = true): HearingAidConfig? {
         if (data.size < 104) return null
         val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         // Skip 0x02 0x02 0x60/0x64 0x00 header (decodeAcousticBody starts at offset 4)
         val body = decodeAcousticBody(buf)
 
         return HearingAidConfig(
-            enabled = true,
+            enabled = currentEnabled,
             amplification = body.amplification,
             balance = body.balance,
             tone = body.tone,

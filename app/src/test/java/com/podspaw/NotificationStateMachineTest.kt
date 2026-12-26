@@ -273,6 +273,31 @@ class NotificationStateMachineTest {
     }
 
     @Test
+    fun togglingNotificationSettingsUpdatesOrDismissesLiveStatusImmediately() {
+        val sm = NotificationStateMachine()
+        val connected = PodsUiState(
+            connectionState = ConnectionState.CONNECTED,
+            deviceName = "AirPods Pro 2",
+            listeningMode = ListeningMode.ANC,
+            leftBattery = bud(BatteryComponent.LEFT, 80),
+            rightBattery = bud(BatteryComponent.RIGHT, 82),
+        )
+
+        val withActions = sm.evaluate(connected, true, true, false, true, 15, TargetCurve.JM1_TILT)
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertTrue(withActions.showActions)
+
+        // Disabling actions updates card immediately
+        val withoutActions = sm.evaluate(connected, true, false, false, true, 15, TargetCurve.JM1_TILT)
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertFalse(withoutActions.showActions)
+
+        // Disabling live notification dismisses live card immediately
+        val dismissed = sm.evaluate(connected, false, false, true, true, 15, TargetCurve.JM1_TILT)
+        assertEquals(listOf(NotificationActionEffect.DismissLiveStatus), dismissed)
+    }
+
+    @Test
     fun identicalConnectedLiveStatusPayloadsDeduplicateWhileFieldChangesEmitUpdates() {
         val sm = NotificationStateMachine()
         val connected = PodsUiState(
