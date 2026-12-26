@@ -197,6 +197,8 @@ class BiquadAndAutoEqTest {
         val reparsed = AutoEqParser.parse(exported)
         assertEquals(projected.preampDb, reparsed.preampDb, 0.1)
         assertEquals(profile.bands.size + 1, reparsed.bands.size)
+        // Profile bands are scaled by intensityPercent (120%) while bass shelf tilt remains unscaled
+        assertEquals(profile.bands.first().gainDb * 1.2, reparsed.bands.first().gainDb, 0.1)
         val appendedBassShelf = reparsed.bands.last()
         assertEquals(FilterType.LOW_SHELF, appendedBassShelf.type)
         assertEquals(105.0, appendedBassShelf.freqHz, 0.1)

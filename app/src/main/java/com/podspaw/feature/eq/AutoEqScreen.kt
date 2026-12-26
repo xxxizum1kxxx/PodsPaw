@@ -113,7 +113,7 @@ fun AutoEqScreen() {
     val richHaptics = rememberRichHaptics()
 
     var selectedBandIndex by remember { mutableStateOf<Int?>(null) }
-    var managingCustomProfileId by remember { mutableStateOf<String?>(null) }
+    var managingCustomProfile by remember { mutableStateOf<AutoEqProfile?>(null) }
     var showImportSheet by remember { mutableStateOf(false) }
     var importName by remember { mutableStateOf("") }
     var importText by remember { mutableStateOf("") }
@@ -124,24 +124,23 @@ fun AutoEqScreen() {
     var showResult by remember { mutableStateOf(false) }
 
     val persistScope = rememberCoroutineScope()
-    var pendingPersistJob by remember { mutableStateOf<Job?>(null) }
-    var hasPendingPersist by remember { mutableStateOf(false) }
+    val persistState = remember { CoalescedPersistHolder() }
 
     val scheduleCoalescedPersist: () -> Unit = {
-        hasPendingPersist = true
-        pendingPersistJob?.cancel()
-        pendingPersistJob = persistScope.launch {
+        persistState.hasPending = true
+        persistState.job?.cancel()
+        persistState.job = persistScope.launch {
             delay(200L)
-            hasPendingPersist = false
+            persistState.hasPending = false
             PodsRepository.autoEq.flushPersist()
         }
     }
 
     val flushCoalescedPersist: () -> Unit = {
-        pendingPersistJob?.cancel()
-        pendingPersistJob = null
-        if (hasPendingPersist) {
-            hasPendingPersist = false
+        persistState.job?.cancel()
+        persistState.job = null
+        if (persistState.hasPending) {
+            persistState.hasPending = false
             PodsRepository.autoEq.flushPersist()
         }
     }
@@ -221,7 +220,7 @@ fun AutoEqScreen() {
                 },
                 onManageCustom = { profile ->
                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                    managingCustomProfileId = profile.id
+                    managingCustomProfile = profile
                 },
             )
             PersonalTiltCard(
@@ -447,18 +446,17 @@ fun AutoEqScreen() {
         }
     }
 
-    // Animated ModalBottomSheet for renaming or deleting a custom preset
-    val managedProfile = managingCustomProfileId?.let { targetId ->
-        eqState.customProfiles.find { it.id == targetId && !it.isBuiltIn }
-    }
-    if (managedProfile != null) {
+    // Animated ModalBottomSheet for renaming or deleting a custom preset.
+    // Hold a snapshot of the profile so deleting does not unmount the sheet mid-SheetFinisher animation.
+    val managedProfile = managingCustomProfile
+    if (managedProfile != null && !managedProfile.isBuiltIn) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         CustomPresetSheet(
             profile = managedProfile,
             renamedLabel = renamedLabel,
             deletedLabel = deletedLabel,
             sheetState = sheetState,
-            onDismiss = { managingCustomProfileId = null },
+            onDismiss = { managingCustomProfile = null },
             onRename = { newName ->
                 PodsRepository.autoEq.renameCustomProfile(managedProfile.id, newName)
             },
@@ -487,6 +485,11 @@ fun AutoEqScreen() {
         )
     }
 }
+
+private class CoalescedPersistHolder(
+    var job: Job? = null,
+    var hasPending: Boolean = false,
+)
 
 @Composable
 private fun EqHeroCard(
@@ -979,8 +982,15 @@ private fun IntensityAndEngineCard(eqState: AutoEqUiState) {
                     value = eqState.intensityPercent.toFloat(),
                     onValueChange = {
                         val v = it.toInt()
-                        PodsRepository.autoEq.setIntensityPercent(v)
-                        AppSettings.set(AppSettings.autoEqIntensityPercent, v)
+                        if (v != eqState.intensityPercent) {
+                            PodsRepository.autoEq.setIntensityPercent(v)
+                        }
+                    },
+                    onValueChangeFinished = {
+                        AppSettings.set(
+                            AppSettings.autoEqIntensityPercent,
+                            PodsRepository.autoEq.state.value.intensityPercent,
+                        )
                     },
                     valueRange = 0f..150f,
                 )

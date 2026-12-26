@@ -238,7 +238,11 @@ object AutoEqParser {
             ),
         )
         appendLine("Preamp: ${String.format(Locale.US, "%.1f", safePreamp)} dB")
-        val exportedBands = profile.bands + safeTilt.toExtraBands()
+        val intensityScale = safeIntensity / 100.0
+        val scaledBands = profile.bands.map { band ->
+            band.copy(gainDb = (band.gainDb * intensityScale).coerceIn(-24.0, 24.0))
+        }
+        val exportedBands = scaledBands + safeTilt.toExtraBands()
         exportedBands.forEachIndexed { idx, band ->
             val state = if (band.enabled) "ON" else "OFF"
             val freqStr = if (abs(band.freqHz - kotlin.math.round(band.freqHz)) < 0.05) {

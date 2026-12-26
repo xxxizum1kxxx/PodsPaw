@@ -21,7 +21,7 @@
     <!-- Listening modes -->
     <string name="mode_off">Off</string>
     <string name="mode_transparency">Transparency</string>
-    <string name="mode_transparency_short">Clear</string>
+    <string name="mode_transparency_short">Transparency</string>
     <string name="mode_adaptive">Adaptive</string>
     <string name="mode_anc">Noise Cancellation</string>
     <string name="mode_anc_short">ANC</string>
@@ -213,6 +213,9 @@
     <string name="settings_auto_connect">Auto-connect</string>
     <string name="settings_ear_play_pause">Ear detection playback</string>
     <string name="settings_diagnostics">Diagnostics</string>
+    <string name="settings_advanced_diagnostics">Advanced &amp; diagnostics</string>
+    <string name="settings_advanced_diagnostics_sub">Compatibility, logs, preview mode</string>
+    <string name="settings_preview_mode_sub">Simulate connected AirPods without hardware</string>
     <string name="settings_copy_diag">Copy</string>
     <string name="settings_share_diag">Share</string>
     <string name="settings_clear_logs">Clear logs</string>
@@ -237,6 +240,8 @@
     <string name="speed_default">Default</string>
     <string name="speed_slower">Slower</string>
     <string name="speed_slowest">Slowest</string>
+    <string name="duration_shorter">Shorter</string>
+    <string name="duration_shortest">Shortest</string>
     <string name="mic_auto">Automatic</string>
     <string name="mic_left">Left</string>
     <string name="mic_right">Right</string>

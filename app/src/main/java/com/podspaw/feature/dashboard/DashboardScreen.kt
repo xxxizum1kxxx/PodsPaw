@@ -46,7 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -62,6 +65,7 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.feature.eq.FrCurveCanvas
 import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.Capability
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.components.AirPodsHeroArtwork
 import com.podspaw.ui.components.ListeningAuraMode
@@ -96,6 +100,9 @@ fun DashboardScreen(
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
+    val caps = state.model.capabilities
+    val showListeningModes = Capability.LISTENING_MODE in caps
+    val smartAudioCaps = supportedSmartAudioCapabilities(caps)
 
     val toggleEq: () -> Unit = {
         if (!eqState.enabled) {
@@ -130,7 +137,9 @@ fun DashboardScreen(
                         compact = shortWindow,
                     )
                 }
-                item { ListeningModeSection(state = state) }
+                if (showListeningModes) {
+                    item { ListeningModeSection(state = state) }
+                }
                 item { BatteryBentoSection(state = state) }
             }
             LazyColumn(
@@ -146,7 +155,9 @@ fun DashboardScreen(
                         onToggleBypass = toggleEq,
                     )
                 }
-                item { SmartAudioSection(state = state) }
+                if (smartAudioCaps.isNotEmpty()) {
+                    item { SmartAudioSection(state = state, supportedCapabilities = smartAudioCaps) }
+                }
                 item {
                     FeatureBentoSection(
                         onOpenControls = onOpenControls,
@@ -175,7 +186,9 @@ fun DashboardScreen(
                     compact = false,
                 )
             }
-            item { ListeningModeSection(state = state) }
+            if (showListeningModes) {
+                item { ListeningModeSection(state = state) }
+            }
             item { BatteryBentoSection(state = state) }
             item {
                 QuickAutoEqCard(
@@ -184,7 +197,9 @@ fun DashboardScreen(
                     onToggleBypass = toggleEq,
                 )
             }
-            item { SmartAudioSection(state = state) }
+            if (smartAudioCaps.isNotEmpty()) {
+                item { SmartAudioSection(state = state, supportedCapabilities = smartAudioCaps) }
+            }
             item {
                 FeatureBentoSection(
                     onOpenControls = onOpenControls,
@@ -235,24 +250,22 @@ private fun HeroStageCard(
                     },
                     active = state.isConnected,
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.surfaceContainerHighest,
-                    modifier = Modifier.clip(CircleShape).clickable {
-                        richHaptics.liftOff()
-                        PodsRepository.toggleDemoPreview()
-                    },
-                ) {
-                    Text(
-                        text = if (state.previewDemoMode) {
-                            stringResource(R.string.action_exit_demo)
-                        } else {
-                            stringResource(R.string.action_preview_demo)
+                if (state.previewDemoMode) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHighest,
+                        modifier = Modifier.clip(CircleShape).clickable {
+                            richHaptics.liftOff()
+                            PodsRepository.toggleDemoPreview()
                         },
-                        style = MaterialTheme.typography.labelMedium.centered(),
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.action_exit_demo),
+                            style = MaterialTheme.typography.labelMedium.centered(),
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
 
@@ -312,34 +325,8 @@ private fun HeroStageCard(
                         )
                     }
                 }
-
-                if (state.connectedPeers.isNotEmpty() || state.aacpConnected || state.attConnected) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (state.aacpConnected) MiniTag("AACP", true)
-                        if (state.attConnected) MiniTag("ATT", true)
-                        if (state.bleExactPrecision) MiniTag("BLE 1%", false)
-                        state.connectedPeers.firstOrNull()?.type?.let { peer -> MiniTag(peer, false) }
-                    }
-                }
             }
         }
-    }
-}
-
-@Composable
-private fun MiniTag(label: String, highlight: Boolean) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = CircleShape,
-        color = if (highlight) scheme.primaryContainer else scheme.surfaceContainerHighest,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.centered(),
-            color = if (highlight) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
     }
 }
 
@@ -375,13 +362,20 @@ private fun StatusPill(text: String, active: Boolean) {
 private fun ListeningModeSection(state: PodsUiState) {
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
-    val modes = buildList {
-        if (state.controls.allowOffListeningMode || state.listeningMode == ListeningMode.OFF) {
-            add(ListeningMode.OFF to stringResource(R.string.mode_off))
+    val supported = supportedListeningModes(
+        capabilities = state.model.capabilities,
+        allowOff = state.controls.allowOffListeningMode,
+        currentMode = state.listeningMode,
+    )
+    if (supported.isEmpty()) return
+    val modes = supported.map { mode ->
+        val label = when (mode) {
+            ListeningMode.OFF -> stringResource(R.string.mode_off)
+            ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
+            ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive)
+            ListeningMode.ANC -> stringResource(R.string.mode_anc_short)
         }
-        add(ListeningMode.TRANSPARENCY to stringResource(R.string.mode_transparency_short))
-        add(ListeningMode.ADAPTIVE to stringResource(R.string.mode_adaptive))
-        add(ListeningMode.ANC to stringResource(R.string.mode_anc_short))
+        mode to label
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.section_listening))
@@ -409,6 +403,7 @@ private fun ListeningModeSection(state: PodsUiState) {
                         checkedContainerColor = scheme.primaryContainer,
                         checkedContentColor = scheme.onPrimaryContainer,
                     ),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                     modifier = Modifier.weight(1f).height(52.dp),
                 ) {
                     Text(
@@ -423,7 +418,7 @@ private fun ListeningModeSection(state: PodsUiState) {
         }
 
         AnimatedVisibility(
-            visible = state.listeningMode == ListeningMode.ADAPTIVE,
+            visible = supportsAdaptiveStrengthSlider(state.model.capabilities, state.listeningMode),
             enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
             exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
@@ -557,15 +552,28 @@ private fun InlineBatteryMeter(
             ) {
                 Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
                 if (inEar) {
-                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(scheme.primary))
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(scheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = YoinSymbols.Headphones,
+                            contentDescription = stringResource(R.string.status_in_ear),
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
                 }
             }
             if (reading.isCharging) {
                 Icon(
-                    imageVector = YoinSymbols.SparkleFilled,
+                    imageVector = ChargingBoltIcon,
                     contentDescription = stringResource(R.string.status_charging),
                     tint = scheme.tertiary,
-                    modifier = Modifier.size(13.dp),
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }
@@ -671,41 +679,50 @@ private fun QuickAutoEqCard(
 }
 
 @Composable
-private fun SmartAudioSection(state: PodsUiState) {
+private fun SmartAudioSection(
+    state: PodsUiState,
+    supportedCapabilities: List<Capability>,
+) {
+    if (supportedCapabilities.isEmpty()) return
     val haptic = LocalHapticFeedback.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionLabel(stringResource(R.string.section_smart_audio))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SmartChipTile(
-                icon = YoinSymbols.Mic,
-                label = stringResource(R.string.toggle_conversation_awareness),
-                checked = state.conversationalAwareness,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                    PodsRepository.setConversationalAwareness(!state.conversationalAwareness)
-                },
-                modifier = Modifier.weight(1f),
-            )
-            SmartChipTile(
-                icon = YoinSymbols.VolumeUp,
-                label = stringResource(R.string.toggle_personalized_volume),
-                checked = state.personalizedVolume,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                    PodsRepository.setPersonalizedVolume(!state.personalizedVolume)
-                },
-                modifier = Modifier.weight(1f),
-            )
-            SmartChipTile(
-                icon = YoinSymbols.Waves,
-                label = stringResource(R.string.toggle_loud_sound),
-                checked = state.loudSoundReduction,
-                onClick = {
-                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                    PodsRepository.setLoudSoundReduction(!state.loudSoundReduction)
-                },
-                modifier = Modifier.weight(1f),
-            )
+            supportedCapabilities.forEach { capability ->
+                when (capability) {
+                    Capability.CONVERSATION_AWARENESS -> SmartChipTile(
+                        icon = YoinSymbols.Mic,
+                        label = stringResource(R.string.toggle_conversation_awareness),
+                        checked = state.conversationalAwareness,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                            PodsRepository.setConversationalAwareness(!state.conversationalAwareness)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Capability.ADAPTIVE_VOLUME -> SmartChipTile(
+                        icon = YoinSymbols.VolumeUp,
+                        label = stringResource(R.string.toggle_personalized_volume),
+                        checked = state.personalizedVolume,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                            PodsRepository.setPersonalizedVolume(!state.personalizedVolume)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    Capability.LOUD_SOUND_REDUCTION -> SmartChipTile(
+                        icon = YoinSymbols.Waves,
+                        label = stringResource(R.string.toggle_loud_sound),
+                        checked = state.loudSoundReduction,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                            PodsRepository.setLoudSoundReduction(!state.loudSoundReduction)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    else -> Unit
+                }
+            }
         }
     }
 }
@@ -885,4 +902,54 @@ internal fun SectionLabel(text: String) {
         fontWeight = FontWeight.Medium,
         modifier = Modifier.padding(horizontal = 6.dp),
     )
+}
+
+internal fun supportedListeningModes(
+    capabilities: Set<Capability>,
+    allowOff: Boolean,
+    currentMode: ListeningMode,
+): List<ListeningMode> {
+    if (Capability.LISTENING_MODE !in capabilities) return emptyList()
+    return buildList {
+        if (allowOff || currentMode == ListeningMode.OFF) {
+            add(ListeningMode.OFF)
+        }
+        add(ListeningMode.TRANSPARENCY)
+        if (Capability.ADAPTIVE_AUDIO in capabilities) {
+            add(ListeningMode.ADAPTIVE)
+        }
+        add(ListeningMode.ANC)
+    }
+}
+
+internal fun supportsAdaptiveStrengthSlider(
+    capabilities: Set<Capability>,
+    currentMode: ListeningMode,
+): Boolean = Capability.ADAPTIVE_AUDIO in capabilities && currentMode == ListeningMode.ADAPTIVE
+
+internal fun supportedSmartAudioCapabilities(capabilities: Set<Capability>): List<Capability> =
+    listOf(
+        Capability.CONVERSATION_AWARENESS,
+        Capability.ADAPTIVE_VOLUME,
+        Capability.LOUD_SOUND_REDUCTION,
+    ).filter { it in capabilities }
+
+private val ChargingBoltIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "ChargingBolt",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(13.2f, 2.5f)
+            lineTo(5.6f, 13.0f)
+            horizontalLineTo(11.4f)
+            lineTo(10.4f, 21.5f)
+            lineTo(18.4f, 10.6f)
+            horizontalLineTo(12.5f)
+            close()
+        }
+    }.build()
 }
