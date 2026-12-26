@@ -22,11 +22,13 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
+import com.podspaw.R
 import com.podspaw.audio.engine.ActiveMediaSessionTracker
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
 import com.podspaw.protocol.BluetoothAacpClient
@@ -300,6 +302,17 @@ class PodsService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_SET_MODE -> {
+                promoteToForegroundIfNeeded()
+                if (!isForeground && !hasBluetoothPermissions(this)) {
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
+                if (code in 1..4) {
+                    PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
+                }
+            }
             ACTION_CONNECT_DEVICE -> {
                 val device = extractBluetoothDevice(intent)
                 if (device != null && AppSettings.autoConnectEnabled.value) {
@@ -329,39 +342,57 @@ class PodsService : Service() {
     }
 
     @Synchronized
+    private fun promoteToForegroundIfNeeded(
+        state: PodsUiState = PodsRepository.state.value,
+        activeEqTag: String? = PodsRepository.activeEqTag(),
+    ): Notification? {
+        if (isForeground) return null
+        val showActions = AppSettings.liveNotificationActions.value
+        val notification = if (state.isConnected) {
+            notificationManager.buildLiveNotification(
+                state = state,
+                activeEqTag = activeEqTag,
+                showActions = showActions,
+            )
+        } else {
+            notificationManager.buildLiveNotification(
+                title = state.deviceName.ifBlank { getString(R.string.app_name) },
+                body = getString(R.string.status_disconnected),
+                showActions = false,
+            )
+        }
+        return try {
+            startForeground(
+                PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+            )
+            isForeground = true
+            if (state.isConnected) {
+                notificationManager.markLiveNotificationPosted(
+                    state = state,
+                    activeEqTag = activeEqTag,
+                    showActions = showActions,
+                )
+            }
+            null
+        } catch (e: ForegroundServiceStartNotAllowedException) {
+            DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
+            if (state.isConnected) notification else null
+        } catch (t: Throwable) {
+            DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
+            if (state.isConnected) notification else null
+        }
+    }
+
+    @Synchronized
     private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqTag = PodsRepository.activeEqTag()
         var fallbackLiveNotification: Notification? = null
 
         if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
-            if (!isForeground) {
-                val showActions = AppSettings.liveNotificationActions.value
-                val notification = notificationManager.buildLiveNotification(
-                    state = state,
-                    activeEqTag = eqTag,
-                    showActions = showActions,
-                )
-                try {
-                    startForeground(
-                        PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
-                    )
-                    isForeground = true
-                    notificationManager.markLiveNotificationPosted(
-                        state = state,
-                        activeEqTag = eqTag,
-                        showActions = showActions,
-                    )
-                } catch (e: ForegroundServiceStartNotAllowedException) {
-                    fallbackLiveNotification = notification
-                    DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
-                } catch (t: Throwable) {
-                    fallbackLiveNotification = notification
-                    DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
-                }
-            }
+            fallbackLiveNotification = promoteToForegroundIfNeeded(state = state, activeEqTag = eqTag)
         } else if (isForeground && (!AppSettings.liveNotificationEnabled.value || !AppSettings.silentStandbyMonitor.value)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
