@@ -88,6 +88,15 @@
     <string name="eq_copied">已复制</string>
     <string name="eq_imported">已导入</string>
     <string name="eq_import_empty">未识别到有效滤波行</string>
+    <string name="eq_import_blank">请先粘贴 Equalizer APO 配置</string>
+    <string name="eq_import_name_label">预设名称（可选）</string>
+    <string name="eq_import_name_hint">例如 温暖低频</string>
+    <string name="eq_manage_preset">管理自定义预设</string>
+    <string name="eq_preset_name_label">预设名称</string>
+    <string name="eq_preset_name_empty">请输入预设名称</string>
+    <string name="eq_preset_deleted">已删除</string>
+    <string name="eq_preset_renamed">已重命名</string>
+    <string name="eq_edit_preset">编辑预设</string>
     <string name="eq_band_freq">频率</string>
     <string name="eq_band_gain">增益</string>
     <string name="eq_band_q">Q 值</string>
@@ -221,6 +230,9 @@
     <string name="settings_auto_connect">自动连接</string>
     <string name="settings_ear_play_pause">入耳检测播放</string>
     <string name="settings_diagnostics">诊断</string>
+    <string name="settings_advanced_diagnostics">高级与诊断</string>
+    <string name="settings_advanced_diagnostics_sub">兼容性、日志、预览模式</string>
+    <string name="settings_preview_mode_sub">无耳机时模拟已连接状态</string>
     <string name="settings_copy_diag">复制</string>
     <string name="settings_share_diag">分享</string>
     <string name="settings_clear_logs">清空日志</string>
@@ -245,6 +257,8 @@
     <string name="speed_default">默认</string>
     <string name="speed_slower">较慢</string>
     <string name="speed_slowest">最慢</string>
+    <string name="duration_shorter">较短</string>
+    <string name="duration_shortest">最短</string>
     <string name="mic_auto">自动</string>
     <string name="mic_left">左耳</string>
     <string name="mic_right">右耳</string>

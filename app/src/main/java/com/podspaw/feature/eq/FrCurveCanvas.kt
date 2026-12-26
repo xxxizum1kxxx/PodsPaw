@@ -135,7 +135,7 @@ fun FrCurveCanvas(
 
     val minFreq = FR_MIN_HZ
     val maxFreq = FR_MAX_HZ
-    val dbRange = if (compact) 4.5 else if (showRaw || showTarget) 14.0 else 9.0
+    val dbRange = if (showRaw || showTarget || showResult) 14.0 else if (compact) 4.5 else 9.0
 
     val curvePoints = remember(bands, intensityPercent, tilt, compact) {
         GraphicEqProjector.sampleCurve(
@@ -175,8 +175,8 @@ fun FrCurveCanvas(
         }
     }
 
-    val resultPointsDb = remember(rawResponsePointsDb, activeCoeffs, safeTilt, compact, showResult) {
-        if (compact || !showResult || rawResponsePointsDb.size < 2) {
+    val resultPointsDb = remember(rawResponsePointsDb, activeCoeffs, safeTilt, compact, showResult, showDelta) {
+        if (!showResult || rawResponsePointsDb.size < 2 || (compact && showDelta)) {
             emptyList()
         } else {
             val denom = (rawResponsePointsDb.size - 1).coerceAtLeast(1)
@@ -247,6 +247,7 @@ fun FrCurveCanvas(
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnDragBand by rememberUpdatedState(onDragBand)
     val currentDbRange by rememberUpdatedState(dbRange)
+    val currentCompact by rememberUpdatedState(compact)
 
     val tapEnabled = onSelectBand != null
     val dragEnabled = onDragBand != null
@@ -304,7 +305,7 @@ fun FrCurveCanvas(
                         change.consume()
                         val w = size.width.toFloat()
                         val h = size.height.toFloat()
-                        val pad = if (compact) h * 0.12f else h * 0.09f
+                        val pad = if (currentCompact) h * 0.12f else h * 0.09f
                         val usable = (h - pad * 2f).coerceAtLeast(1f)
                         val normY = ((change.position.y - pad) / usable).coerceIn(0f, 1f).toDouble()
                         val range = currentDbRange

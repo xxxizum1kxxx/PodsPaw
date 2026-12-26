@@ -241,7 +241,7 @@ private fun AnimatedColorSchemePreview() {
     val animated = animateColorScheme(
         targetColorScheme = YoinDarkColorScheme,
         darkTheme = true,
-        motionScheme = MotionScheme.expressive(),
+        motionScheme = YoinMotion.expressiveMotionScheme,
     )
     MaterialTheme(colorScheme = animated) {
         val cs = MaterialTheme.colorScheme
