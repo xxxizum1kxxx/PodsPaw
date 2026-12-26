@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.ParcelUuid
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.DisconnectReason
@@ -20,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.InputStream
 import java.io.OutputStream
@@ -96,6 +98,8 @@ class BluetoothAacpClient(
         },
     )
     private var attConnectJob: Job? = null
+    private var initJob: Job? = null
+    @Volatile private var hasReceivedProximityKeys: Boolean = false
     private val packetWriter = AacpPacketWriter(
         scope = scope,
         onWriteError = { t -> DiagnosticsLog.log("AACP", "Send failed: ${t.message}") },
@@ -162,6 +166,8 @@ class BluetoothAacpClient(
             val existingAddr = connectionRunner.currentAddress
             if (existingAddr != null && existingAddr != normalized) {
                 activeSessionToken = sessionCounter.incrementAndGet()
+                initJob?.cancel()
+                initJob = null
                 attConnectJob?.cancel()
                 attConnectJob = null
                 closeAacp()
@@ -213,6 +219,8 @@ class BluetoothAacpClient(
         if (matchesScope) {
             synchronized(connectLock) {
                 activeSessionToken = sessionCounter.incrementAndGet()
+                initJob?.cancel()
+                initJob = null
                 attConnectJob?.cancel()
                 attConnectJob = null
                 closeAacp()
@@ -280,7 +288,12 @@ class BluetoothAacpClient(
         cancel(deviceAddress = null, stopBle = true)
     }
 
-    fun send(packet: ByteArray): Boolean = packetWriter.enqueue(packet)
+    fun send(packet: ByteArray): Boolean {
+        if (packet.size >= 11 && packet[4] == AacpOpcodes.CONTROL_COMMAND && packet[6] == ControlCommandId.LISTENING_MODE.code) {
+            Log.d("PodsPawAACP", "TX LISTENING_MODE: ${packet.toHexShort()}")
+        }
+        return packetWriter.enqueue(packet)
+    }
 
     fun writeAtt(handle: AttHandle, data: ByteArray) {
         if (!attEngine.isConnected) return
@@ -325,16 +338,55 @@ class BluetoothAacpClient(
             }
             framer.reset()
             headEngine.reset()
+            hasReceivedProximityKeys = false
 
             PodsRepository.onConnected(device.name ?: guessed.shortName, device.address, guessed)
             bleScanner.start()
 
-            // Real Apple AAP initialization sequence (matches LibrePods AirPodsService)
+            // Paced Apple AAP initialization sequence (matches LibrePods AirPodsService).
+            // Sending feature flags / notifications / proximity keys immediately after handshake
+            // without spacing causes AirPods (especially Pro 3) to drop them silently.
+            Log.d("PodsPawAACP", "TX handshake (session=$sessionToken)")
             send(AacpPacketCodec.handshakePacket())
-            send(AacpPacketCodec.setFeatureFlagsPacket())
-            send(AacpPacketCodec.requestNotificationsPacket())
-            send(AacpPacketCodec.enableEqCapabilityPacket())
-            send(AacpPacketCodec.requestProximityKeysPacket())
+            initJob?.cancel()
+            initJob = scope.launch {
+                try {
+                    delay(200L)
+                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
+                    Log.d("PodsPawAACP", "TX setFeatureFlags (0xD7)")
+                    send(AacpPacketCodec.setFeatureFlagsPacket())
+                    delay(200L)
+                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
+                    Log.d("PodsPawAACP", "TX requestNotifications")
+                    send(AacpPacketCodec.requestNotificationsPacket())
+                    delay(200L)
+                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
+                    Log.d("PodsPawAACP", "TX enableEqCapability")
+                    send(AacpPacketCodec.enableEqCapabilityPacket())
+                    delay(200L)
+                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
+                    Log.d("PodsPawAACP", "TX requestProximityKeys")
+                    send(AacpPacketCodec.requestProximityKeysPacket())
+
+                    // One follow-up pass if battery or proximity keys haven't arrived yet.
+                    delay(2500L)
+                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
+                    val cur = PodsRepository.state.value
+                    val missingBattery = !cur.leftBattery.isAvailable && !cur.rightBattery.isAvailable && !cur.caseBattery.isAvailable
+                    if (missingBattery || !hasReceivedProximityKeys) {
+                        Log.d("PodsPawAACP", "TX init retry (missingBattery=$missingBattery, keys=$hasReceivedProximityKeys)")
+                        send(AacpPacketCodec.setFeatureFlagsPacket())
+                        delay(150L)
+                        if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
+                        send(AacpPacketCodec.requestNotificationsPacket())
+                        delay(150L)
+                        if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
+                        send(AacpPacketCodec.requestProximityKeysPacket())
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                }
+            }
 
             // Attach companion ATT channel on PSM 0x001F (best-effort)
             attConnectJob?.cancel()
@@ -350,6 +402,8 @@ class BluetoothAacpClient(
         } finally {
             val isCurrentSession = synchronized(connectLock) {
                 if (activeSessionToken == sessionToken) {
+                    initJob?.cancel()
+                    initJob = null
                     attConnectJob?.cancel()
                     attConnectJob = null
                     closeAacp(expectedSocket = localSock)
@@ -409,7 +463,16 @@ class BluetoothAacpClient(
         while (aacpSocket?.isConnected == true) {
             val read = input.read(chunk)
             if (read <= 0) break
-            val frames = framer.feed(chunk, read)
+            var frames = framer.feed(chunk, read)
+            // Classic L2CAP BluetoothSocket delivers one complete SDU per read().
+            // Flush single-SDU packets whose opcode has no fixed wire length so they
+            // are never trapped waiting for the next frame's header.
+            if (frames.isEmpty() && read in 6 until chunk.size &&
+                chunk[0] == 0x04.toByte() && chunk[1] == 0x00.toByte() &&
+                chunk[2] == 0x04.toByte() && chunk[3] == 0x00.toByte()
+            ) {
+                frames = framer.flush()
+            }
             for (frame in frames) {
                 handleIncomingFrame(frame)
             }
@@ -422,6 +485,7 @@ class BluetoothAacpClient(
             AacpOpcodes.BATTERY_INFO -> {
                 val payload = frame.copyOfRange(6, frame.size)
                 val readings = AacpPacketCodec.decodeBattery(payload)
+                Log.d("PodsPawAACP", "RX BATTERY_INFO (${frame.size}B): ${frame.toHexShort()} -> $readings")
                 if (readings.isNotEmpty()) PodsRepository.updateBatteries(readings)
             }
 
@@ -432,6 +496,10 @@ class BluetoothAacpClient(
 
             AacpOpcodes.CONTROL_COMMAND -> {
                 val cmd = AacpPacketCodec.decodeControlCommand(frame) ?: return
+                Log.d(
+                    "PodsPawAACP",
+                    "RX CONTROL_COMMAND ${cmd.identifier} (0x${(cmd.rawId.toInt() and 0xFF).toString(16)}): ${frame.toHexShort()}",
+                )
                 PodsRepository.applyRemoteControlCommand(cmd.identifier, cmd.value)
             }
 
@@ -444,10 +512,12 @@ class BluetoothAacpClient(
             AacpOpcodes.PROXIMITY_KEYS_RSP -> {
                 val keys = AacpPacketCodec.decodeProximityKeysResponse(frame)
                 if (keys.isNotEmpty()) {
+                    hasReceivedProximityKeys = true
                     bleScanner.setProximityKeys(
                         irkBytes = keys[ProximityKeyType.IRK],
                         encKeyBytes = keys[ProximityKeyType.ENC_KEY],
                     )
+                    Log.d("PodsPawAACP", "RX PROXIMITY_KEYS_RSP: stored ${keys.keys}")
                     DiagnosticsLog.log("BLE", "Stored proximity keys: ${keys.keys}")
                 }
             }
@@ -496,7 +566,23 @@ class BluetoothAacpClient(
                 DiagnosticsLog.log("EQ", "Headphone accommodation phone=${parsed.phoneEnabled} media=${parsed.mediaEnabled}")
             }
 
-            else -> DiagnosticsLog.log("AACP", "Unhandled opcode 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B)")
+            else -> {
+                Log.d(
+                    "PodsPawAACP",
+                    "RX UNHANDLED 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B): ${frame.toHexShort(16)}",
+                )
+                DiagnosticsLog.log("AACP", "Unhandled opcode 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B)")
+            }
+        }
+    }
+
+    private fun ByteArray.toHexShort(maxBytes: Int = size): String {
+        val count = minOf(size, maxBytes)
+        return buildString(count * 3) {
+            for (i in 0 until count) {
+                if (i > 0) append(' ')
+                append("%02X".format(this@toHexShort[i]))
+            }
         }
     }
 

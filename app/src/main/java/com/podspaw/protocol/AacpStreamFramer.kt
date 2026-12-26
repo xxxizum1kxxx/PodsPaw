@@ -90,7 +90,7 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
         return when (data[4]) {
             AacpOpcodes.BATTERY_INFO -> {
                 if (data.size < 7) return null
-                val count = (data[6].toInt() and 0xFF).coerceIn(0, 3)
+                val count = (data[6].toInt() and 0xFF).coerceIn(0, 4)
                 7 + count * 5
             }
             AacpOpcodes.EAR_DETECTION -> 8

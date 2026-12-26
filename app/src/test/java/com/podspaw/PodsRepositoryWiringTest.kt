@@ -13,6 +13,10 @@ import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.AttHandle
 import com.podspaw.protocol.AttStructs
+import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.BatteryStatus
+import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HearingAidConfig
@@ -375,5 +379,61 @@ class PodsRepositoryWiringTest {
         PodsRepository.flushPendingHeadphoneAccommodation()
         val afterFlushAccom = sentAacp.filter { it.size >= 5 && it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION }
         assertEquals("Coalesced trailing HEADPHONE_ACCOMMODATION packet should flush once", 2, afterFlushAccom.size)
+    }
+
+    @Test
+    fun unknownRemoteListeningModeByteDoesNotRevertToOff() {
+        PodsRepository.setListeningMode(ListeningMode.ADAPTIVE, fromRemote = true)
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE, byteArrayOf(0x00))
+        assertEquals(ListeningMode.ADAPTIVE, PodsRepository.state.value.listeningMode)
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE, byteArrayOf(0x7F))
+        assertEquals(ListeningMode.ADAPTIVE, PodsRepository.state.value.listeningMode)
+    }
+
+    @Test
+    fun bleProximityFillsMissingBatteryWhenAacpConnectedWithoutOverridingLiveAacp() {
+        PodsRepository.onDisconnected()
+        PodsRepository.onConnected("AirPods Pro 3", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro3)
+        PodsRepository.updateBatteries(
+            listOf(
+                BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
+                BatteryReading(BatteryComponent.RIGHT, 84, BatteryStatus.NOT_CHARGING),
+                BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
+            ),
+        )
+        PodsRepository.onBleProximityUpdate(
+            BleProximityStatus(
+                address = "AA:BB:CC:11:22:33",
+                modelName = "AirPods Pro 3",
+                leftBattery = 80,
+                rightBattery = 70,
+                caseBattery = 50,
+                leftCharging = false,
+                rightCharging = false,
+                caseCharging = true,
+                leftInEar = true,
+                rightInEar = true,
+                lidOpen = false,
+                exactPrecision = false,
+            ),
+        )
+        val s = PodsRepository.state.value
+        assertEquals(80, s.leftBattery.level)
+        assertTrue(s.leftBattery.isAvailable)
+        assertEquals(84, s.rightBattery.level)
+        assertEquals(50, s.caseBattery.level)
+        assertTrue(s.caseBattery.isAvailable)
+    }
+
+    @Test
+    fun updateBatteriesPreservesValidCaseLevelWhenCaseReportsDisconnected() {
+        PodsRepository.updateBatteries(
+            listOf(BatteryReading(BatteryComponent.CASE, 62, BatteryStatus.NOT_CHARGING)),
+        )
+        PodsRepository.updateBatteries(
+            listOf(BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED)),
+        )
+        assertTrue(PodsRepository.state.value.caseBattery.isAvailable)
+        assertEquals(62, PodsRepository.state.value.caseBattery.level)
     }
 }

@@ -290,8 +290,14 @@ object PodsRepository {
         val uFirst = first.toInt() and 0xFF
         val enabled = first == 0x01.toByte()
         when (id) {
-            ControlCommandId.LISTENING_MODE ->
-                setListeningMode(ListeningMode.fromCode(first), fromRemote = true)
+            ControlCommandId.LISTENING_MODE -> {
+                val mode = ListeningMode.fromCodeOrNull(first)
+                if (mode != null) {
+                    setListeningMode(mode, fromRemote = true)
+                } else {
+                    DiagnosticsLog.log("Pods", "Ignored unknown listening mode byte 0x${uFirst.toString(16)}")
+                }
+            }
             ControlCommandId.AUTO_ANC_STRENGTH ->
                 setAdaptiveStrength(AacpPacketCodec.decodeAdaptiveStrength(first), fromRemote = true)
             ControlCommandId.CONVERSATION_DETECT_CONFIG ->
@@ -443,30 +449,40 @@ object PodsRepository {
 
     fun onBleProximityUpdate(status: BleProximityStatus) {
         _state.update { current ->
+            val bleLeft = status.leftBattery?.let {
+                BatteryReading(
+                    BatteryComponent.LEFT, it,
+                    if (status.leftCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING,
+                )
+            }
+            val bleRight = status.rightBattery?.let {
+                BatteryReading(
+                    BatteryComponent.RIGHT, it,
+                    if (status.rightCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING,
+                )
+            }
+            val bleCase = status.caseBattery?.let {
+                BatteryReading(
+                    BatteryComponent.CASE, it,
+                    if (status.caseCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING,
+                )
+            }
             if (current.aacpConnected) {
-                current.copy(bleLidOpen = status.lidOpen, bleExactPrecision = status.exactPrecision)
+                // Fill any battery component AACP hasn't populated yet without overriding live AACP readings.
+                current.copy(
+                    bleLidOpen = status.lidOpen,
+                    bleExactPrecision = status.exactPrecision,
+                    leftBattery = if (current.leftBattery.isAvailable) current.leftBattery else (bleLeft ?: current.leftBattery),
+                    rightBattery = if (current.rightBattery.isAvailable) current.rightBattery else (bleRight ?: current.rightBattery),
+                    caseBattery = if (current.caseBattery.isAvailable) current.caseBattery else (bleCase ?: current.caseBattery),
+                )
             } else {
                 current.copy(
                     bleLidOpen = status.lidOpen,
                     bleExactPrecision = status.exactPrecision,
-                    leftBattery = status.leftBattery?.let {
-                        BatteryReading(
-                            BatteryComponent.LEFT, it,
-                            if (status.leftCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING,
-                        )
-                    } ?: current.leftBattery,
-                    rightBattery = status.rightBattery?.let {
-                        BatteryReading(
-                            BatteryComponent.RIGHT, it,
-                            if (status.rightCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING,
-                        )
-                    } ?: current.rightBattery,
-                    caseBattery = status.caseBattery?.let {
-                        BatteryReading(
-                            BatteryComponent.CASE, it,
-                            if (status.caseCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING,
-                        )
-                    } ?: current.caseBattery,
+                    leftBattery = bleLeft ?: current.leftBattery,
+                    rightBattery = bleRight ?: current.rightBattery,
+                    caseBattery = bleCase ?: current.caseBattery,
                     earDetection = EarDetectionState(
                         leftInEar = status.leftInEar,
                         rightInEar = status.rightInEar,
@@ -518,6 +534,9 @@ object PodsRepository {
                 deviceAddress = if (clearUnpairedIdentity) null else it.deviceAddress,
                 earDetection = EarDetectionState(),
                 connectedPeers = emptyList(),
+                leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
+                rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
+                caseBattery = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
             )
         }
         autoEq.onAirPodsConnectionChanged(connected = false, eqModelKey = null)
@@ -532,9 +551,15 @@ object PodsRepository {
             var case = current.caseBattery
             readings.forEach { r ->
                 when (r.component) {
-                    BatteryComponent.LEFT -> left = r
+                    BatteryComponent.LEFT, BatteryComponent.HEADSET -> left = r
                     BatteryComponent.RIGHT -> right = r
-                    BatteryComponent.CASE -> case = r
+                    BatteryComponent.CASE -> {
+                        // Match LibrePods battery.hpp: keep last valid case level when lid shuts
+                        // and AACP reports the case as disconnected.
+                        if (r.isAvailable || !case.isAvailable) {
+                            case = r
+                        }
+                    }
                 }
             }
             current.copy(leftBattery = left, rightBattery = right, caseBattery = case)

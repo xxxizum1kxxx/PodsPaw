@@ -314,4 +314,19 @@ class AacpFramerAndPacketsTest {
         assertTrue(r.isCharging)
         assertTrue(r.isOptimizedCharging)
     }
+
+    @Test
+    fun listeningModeFromCodeOrNullRejectsUnknownBytesAndHeadsetBatteryDecodes() {
+        assertEquals(ListeningMode.ADAPTIVE, ListeningMode.fromCodeOrNull(0x04))
+        assertNull(ListeningMode.fromCodeOrNull(0x00))
+        assertNull(ListeningMode.fromCodeOrNull(0x7F))
+
+        val headsetPayload = byteArrayOf(
+            0x01,
+            BatteryComponent.HEADSET.code, 0x01, 77, BatteryStatus.NOT_CHARGING.code, 0x01,
+        )
+        val reading = AacpPacketCodec.decodeBattery(headsetPayload).single()
+        assertEquals(BatteryComponent.HEADSET, reading.component)
+        assertEquals(77, reading.level)
+    }
 }

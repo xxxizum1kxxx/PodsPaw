@@ -126,12 +126,16 @@ enum class ListeningMode(val code: Byte) {
     }
 
     companion object {
+        fun fromCodeOrNull(code: Byte): ListeningMode? =
+            entries.find { it.code == code }
+
         fun fromCode(code: Byte): ListeningMode =
-            entries.find { it.code == code } ?: OFF
+            fromCodeOrNull(code) ?: OFF
     }
 }
 
 enum class BatteryComponent(val code: Byte) {
+    HEADSET(0x01),
     LEFT(0x04),
     RIGHT(0x02),
     CASE(0x08);
@@ -530,7 +534,7 @@ object AacpPacketCodec {
 
     fun decodeBattery(payload: ByteArray): List<BatteryReading> {
         if (payload.size < 2) return emptyList()
-        val count = (payload[0].toInt() and 0xFF).coerceIn(0, 3)
+        val count = (payload[0].toInt() and 0xFF).coerceIn(0, 4)
         val result = ArrayList<BatteryReading>(count)
         var offset = 1
         repeat(count) {

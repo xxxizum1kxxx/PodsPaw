@@ -225,13 +225,13 @@ class PodsNotificationManager(private val context: Context) {
     }
 
     private fun notificationIdFor(component: BatteryComponent): Int = when (component) {
-        BatteryComponent.LEFT -> NOTIF_ID_BATTERY_ALERT_LEFT
+        BatteryComponent.LEFT, BatteryComponent.HEADSET -> NOTIF_ID_BATTERY_ALERT_LEFT
         BatteryComponent.RIGHT -> NOTIF_ID_BATTERY_ALERT_RIGHT
         BatteryComponent.CASE -> NOTIF_ID_BATTERY_ALERT_CASE
     }
 
     private fun openBatteryAlertPendingIntentFor(component: BatteryComponent): PendingIntent = when (component) {
-        BatteryComponent.LEFT -> openBatteryAlertLeftPendingIntent
+        BatteryComponent.LEFT, BatteryComponent.HEADSET -> openBatteryAlertLeftPendingIntent
         BatteryComponent.RIGHT -> openBatteryAlertRightPendingIntent
         BatteryComponent.CASE -> openBatteryAlertCasePendingIntent
     }
@@ -358,7 +358,7 @@ class PodsNotificationManager(private val context: Context) {
         } else if (allowedToPost && lowBatteryAlerts.isNotEmpty()) {
             for (alert in lowBatteryAlerts) {
                 val componentLabel = when (alert.component) {
-                    BatteryComponent.LEFT -> context.getString(R.string.battery_left)
+                    BatteryComponent.LEFT, BatteryComponent.HEADSET -> context.getString(R.string.battery_left)
                     BatteryComponent.RIGHT -> context.getString(R.string.battery_right)
                     BatteryComponent.CASE -> context.getString(R.string.battery_case)
                 }
