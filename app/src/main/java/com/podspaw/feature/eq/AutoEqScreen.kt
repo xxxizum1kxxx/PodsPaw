@@ -120,9 +120,9 @@ private val EQ_FREQ_TICKS = listOf(
     20.0 to "20 Hz",
     100.0 to "100",
     500.0 to "500",
-    2000.0 to "2 kHz",
-    8000.0 to "8 kHz",
-    20000.0 to "20 kHz",
+    2000.0 to "2k",
+    8000.0 to "8k",
+    20000.0 to "20k",
 )
 
 @Immutable

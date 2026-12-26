@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -626,6 +628,11 @@ private fun ModeControlStrip() {
                     supportedModes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 }
+                val modeWeight = when (mode) {
+                    ListeningMode.TRANSPARENCY -> 1.48f
+                    ListeningMode.ADAPTIVE -> 1.12f
+                    ListeningMode.OFF, ListeningMode.ANC -> 0.80f
+                }
                 ToggleButton(
                     checked = checked,
                     onCheckedChange = {
@@ -639,12 +646,12 @@ private fun ModeControlStrip() {
                         checkedContainerColor = activeBg,
                         checkedContentColor = activeFg,
                     ),
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier.weight(1f).height(46.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.weight(modeWeight).height(46.dp),
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelLarge.centered(),
+                        style = MaterialTheme.typography.labelMedium.centered(),
                         fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -963,6 +970,7 @@ private fun FeatureEntrySection(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(IntrinsicSize.Max)
             .alpha(if (enabled) 1f else 0.45f),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -971,14 +979,14 @@ private fun FeatureEntrySection(
             subtitle = controlsSub,
             enabled = enabled,
             onClick = onOpenControls,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         )
         QuietEntryBlock(
             title = stringResource(R.string.entry_hearing),
             subtitle = hearingSub,
             enabled = enabled,
             onClick = onOpenHearing,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).fillMaxHeight(),
         )
     }
 }
@@ -994,7 +1002,7 @@ private fun QuietEntryBlock(
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = modifier
-            .height(92.dp)
+            .heightIn(min = 96.dp)
             .clip(ContinuousRoundedCornerShape(22.dp))
             .clickable(enabled = enabled) { onClick() },
         shape = ContinuousRoundedCornerShape(22.dp),
@@ -1009,15 +1017,15 @@ private fun QuietEntryBlock(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
