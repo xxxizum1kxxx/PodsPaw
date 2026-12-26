@@ -15,10 +15,11 @@ sealed interface NotificationActionEffect {
         val leftBattery: BatteryReading,
         val rightBattery: BatteryReading,
         val caseBattery: BatteryReading,
-        val showActions: Boolean,
         val eqCurve: TargetCurve?,
-        val isStandby: Boolean = false,
+        val showActions: Boolean,
     ) : NotificationActionEffect
+
+    data object ShowStandbyStatus : NotificationActionEffect
 
     data object DismissLiveStatus : NotificationActionEffect
 
@@ -72,21 +73,11 @@ class NotificationStateMachine {
                 leftBattery = state.leftBattery,
                 rightBattery = state.rightBattery,
                 caseBattery = state.caseBattery,
-                showActions = liveActionsEnabled,
                 eqCurve = activeEqCurve,
-                isStandby = false,
+                showActions = liveActionsEnabled,
             )
         } else if (silentStandbyEnabled) {
-            effects += NotificationActionEffect.ShowLiveStatus(
-                deviceName = "",
-                listeningMode = ListeningMode.OFF,
-                leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
-                rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
-                caseBattery = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
-                showActions = false,
-                eqCurve = null,
-                isStandby = true,
-            )
+            effects += NotificationActionEffect.ShowStandbyStatus
         } else {
             effects += NotificationActionEffect.DismissLiveStatus
         }

@@ -5,7 +5,6 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.podspaw.R
-import com.podspaw.audio.engine.EqBackendStatus
 import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.PodsUiState
@@ -44,23 +43,6 @@ fun RomCompatibilityReason.labelRes(): Int = when (this) {
 
 @Composable
 fun RomCompatibilityReason.localizedString(): String = stringResource(labelRes())
-
-@StringRes
-fun EqBackendStatus.labelRes(): Int = when (this) {
-    EqBackendStatus.DISABLED -> R.string.eq_status_disabled
-    EqBackendStatus.YIELDED_CALL -> R.string.eq_status_yielded_call
-    EqBackendStatus.BYPASSED -> R.string.eq_status_bypassed
-    EqBackendStatus.STANDBY -> R.string.eq_status_standby
-    EqBackendStatus.STANDBY_OTHER_OUTPUT -> R.string.eq_status_standby_other_output
-    EqBackendStatus.WAITING_FOR_PLAYER -> R.string.eq_status_waiting_player
-    EqBackendStatus.ACTIVE_DYNAMICS_PROCESSING -> R.string.eq_status_active_dp
-    EqBackendStatus.ACTIVE_EQUALIZER_FALLBACK -> R.string.eq_status_active_fallback
-    EqBackendStatus.ACTIVE_GENERIC -> R.string.eq_status_active
-    EqBackendStatus.READY -> R.string.eq_ready
-}
-
-@Composable
-fun EqBackendStatus.localizedString(): String = stringResource(labelRes())
 
 @StringRes
 fun TargetCurve.displayNameRes(): Int = when (this) {

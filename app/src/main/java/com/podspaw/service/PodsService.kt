@@ -1,6 +1,5 @@
 package com.podspaw.service
 
-import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Service
 import android.bluetooth.BluetoothDevice
@@ -154,28 +153,23 @@ class PodsService : Service() {
         return START_STICKY
     }
 
-    @SuppressLint("InlinedApi")
     private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqCurve = PodsRepository.activeEqCurve()
 
         if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
-            val notification = notificationManager.buildLiveNotification(
-                state = state,
-                activeEqCurve = eqCurve,
-                showActions = AppSettings.liveNotificationActions.value,
-            )
             if (!isForeground) {
+                val notification = notificationManager.buildLiveNotification(
+                    state = state,
+                    activeEqCurve = eqCurve,
+                    showActions = AppSettings.liveNotificationActions.value,
+                )
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        startForeground(
-                            PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
-                        )
-                    } else {
-                        startForeground(PodsNotificationManager.NOTIF_ID_LIVE_STATUS, notification)
-                    }
+                    startForeground(
+                        PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                    )
                     isForeground = true
                 } catch (e: ForegroundServiceStartNotAllowedException) {
                     DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")

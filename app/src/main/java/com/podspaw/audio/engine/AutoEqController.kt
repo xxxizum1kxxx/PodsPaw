@@ -12,17 +12,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class EqBackendStatus {
-    DISABLED,
-    YIELDED_CALL,
-    BYPASSED,
-    STANDBY,
-    STANDBY_OTHER_OUTPUT,
-    WAITING_FOR_PLAYER,
-    ACTIVE_DYNAMICS_PROCESSING,
-    ACTIVE_EQUALIZER_FALLBACK,
-    ACTIVE_GENERIC,
-    READY,
+sealed interface AutoEqEngineStatus {
+    data object Active127Band : AutoEqEngineStatus
+    data object DegradedLegacyFallback : AutoEqEngineStatus
+    data class Standby(val otherOutput: Boolean = false) : AutoEqEngineStatus
+    data object WaitingForPlayer : AutoEqEngineStatus
+    data object YieldedForCall : AutoEqEngineStatus
+    data object Bypassed : AutoEqEngineStatus
+    data object Disabled : AutoEqEngineStatus
+    data class EngineFailed(val reason: String? = null) : AutoEqEngineStatus
 }
 
 data class AutoEqUiState(
@@ -43,7 +41,7 @@ data class AutoEqUiState(
     val routedToAirPods: Boolean = false,
     val audioRouteKnown: Boolean = false,
     val activeSessionsCount: Int = 0,
-    val backendStatus: EqBackendStatus = EqBackendStatus.STANDBY,
+    val engineStatus: AutoEqEngineStatus = AutoEqEngineStatus.Standby(),
     val projectedPreampDb: Double = -4.8,
 ) {
     /**
@@ -297,38 +295,97 @@ class AutoEqController(
     fun onSessionClosed(sessionId: Int) {
         if (sessionId <= 0) return
         synchronized(lock) {
-            openSessions.remove(sessionId)
-            backends.remove(sessionId)?.let { backend ->
-                val flat = GraphicEqProjector.project(_state.value.activeProfile, 0)
-                backend.applyImmediate(flat, false)
+            val removedSession = openSessions.remove(sessionId)
+            val removedBackend = backends.remove(sessionId)
+            removedBackend?.let { backend ->
+                if (backend.health != EqBackendHealth.FAILED) {
+                    val flat = GraphicEqProjector.project(_state.value.activeProfile, 0)
+                    backend.applyImmediate(flat, false)
+                }
                 backend.release()
             }
-            _state.update { it.copy(activeSessionsCount = openSessions.size) }
+            if (removedSession || removedBackend != null) {
+                reapplyLocked(immediateDisable = false)
+            }
+        }
+    }
+
+    /**
+     * Releases existing (including failed) backends and re-attaches/re-applies the active profile.
+     */
+    fun retryEngine() {
+        synchronized(lock) {
+            releaseAllBackendsLocked()
+            reapplyLocked(immediateDisable = false)
+        }
+    }
+
+    private fun onBackendHealthChanged() {
+        synchronized(lock) {
+            val s = _state.value
+            val targetSessions = targetSessionsLocked(s)
+            val status = computeEngineStatusLocked(s, targetSessions)
+            if (s.engineStatus != status) {
+                _state.update { it.copy(engineStatus = status) }
+                DiagnosticsLog.log("AutoEq", "backend health changed status=$status")
+            }
+        }
+    }
+
+    private fun targetSessionsLocked(s: AutoEqUiState): Set<Int> = when (s.engineMode) {
+        EqEngineMode.GLOBAL -> if (s.shouldAttachBackend) setOf(0) else emptySet()
+        EqEngineMode.SESSION -> if (s.shouldAttachBackend) openSessions.toSet() else emptySet()
+    }
+
+    private fun computeEngineStatusLocked(s: AutoEqUiState, targetSessions: Set<Int>): AutoEqEngineStatus = when {
+        !s.enabled -> AutoEqEngineStatus.Disabled
+        s.inCallBypass -> AutoEqEngineStatus.YieldedForCall
+        s.bypassed -> AutoEqEngineStatus.Bypassed
+        s.connectionStateKnown && !s.airPodsConnected -> AutoEqEngineStatus.Standby(otherOutput = false)
+        s.audioRouteKnown && !s.routedToAirPods -> AutoEqEngineStatus.Standby(otherOutput = true)
+        !s.shouldAttachBackend -> AutoEqEngineStatus.Standby(otherOutput = false)
+        s.engineMode == EqEngineMode.SESSION && targetSessions.isEmpty() -> AutoEqEngineStatus.WaitingForPlayer
+        else -> {
+            val activeBackends = targetSessions.mapNotNull { backends[it] }
+            when {
+                activeBackends.isEmpty() ->
+                    AutoEqEngineStatus.EngineFailed("No audio effect backend attached")
+                activeBackends.any { it.health == EqBackendHealth.FAILED || it.health == EqBackendHealth.RELEASED } -> {
+                    val reason = activeBackends.firstOrNull {
+                        it.health == EqBackendHealth.FAILED || it.health == EqBackendHealth.RELEASED
+                    }?.failureReason
+                    AutoEqEngineStatus.EngineFailed(reason)
+                }
+                activeBackends.any { it.health == EqBackendHealth.DEGRADED_LEGACY_FALLBACK } ->
+                    AutoEqEngineStatus.DegradedLegacyFallback
+                else -> AutoEqEngineStatus.Active127Band
+            }
         }
     }
 
     private fun reapplyLocked(immediateDisable: Boolean) {
         val s = _state.value
         val projected = GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)
-        val shouldAttach = s.shouldAttachBackend
         val shouldApply = s.isEffectivelyActive
-
-        val targetSessions: Set<Int> = when (s.engineMode) {
-            EqEngineMode.GLOBAL -> if (shouldAttach) setOf(0) else emptySet()
-            EqEngineMode.SESSION -> if (shouldAttach) openSessions.toSet() else emptySet()
-        }
+        val targetSessions = targetSessionsLocked(s)
 
         // Release backends ONLY when detached (disconnect, speaker/other output, disabled, mode change, session close)
         val stale = backends.keys - targetSessions
         for (id in stale) {
             val b = backends.remove(id) ?: continue
-            b.applyImmediate(projected, false)
+            if (b.health != EqBackendHealth.FAILED) {
+                b.applyImmediate(projected, false)
+            }
             b.release()
         }
 
         for (id in targetSessions) {
             if (shouldApply) {
-                val backend = backends.getOrPut(id) { backendFactory(id) }
+                val backend = backends.getOrPut(id) {
+                    backendFactory(id).also { created ->
+                        created.setOnHealthChanged { onBackendHealthChanged() }
+                    }
+                }
                 backend.apply(projected, true)
             } else {
                 // Stay attached during A/B bypass and voice-call yield for click-free, zero-recreation resume
@@ -341,33 +398,19 @@ class AutoEqController(
             }
         }
 
-        val status = when {
-            !s.enabled -> EqBackendStatus.DISABLED
-            s.inCallBypass -> EqBackendStatus.YIELDED_CALL
-            s.bypassed -> EqBackendStatus.BYPASSED
-            s.connectionStateKnown && !s.airPodsConnected -> EqBackendStatus.STANDBY
-            s.audioRouteKnown && !s.routedToAirPods -> EqBackendStatus.STANDBY_OTHER_OUTPUT
-            !shouldAttach -> EqBackendStatus.STANDBY
-            s.engineMode == EqEngineMode.SESSION && targetSessions.isEmpty() -> EqBackendStatus.WAITING_FOR_PLAYER
-            else -> when (backends.values.firstOrNull()?.backendKind) {
-                EqBackendKind.DYNAMICS_PROCESSING -> EqBackendStatus.ACTIVE_DYNAMICS_PROCESSING
-                EqBackendKind.EQUALIZER_FALLBACK -> EqBackendStatus.ACTIVE_EQUALIZER_FALLBACK
-                EqBackendKind.INACTIVE, EqBackendKind.RELEASED -> EqBackendStatus.READY
-                null -> EqBackendStatus.ACTIVE_GENERIC
-            }
-        }
+        val status = computeEngineStatusLocked(s, targetSessions)
 
         _state.update {
             it.copy(
                 activeSessionsCount = openSessions.size,
-                backendStatus = status,
+                engineStatus = status,
                 projectedPreampDb = projected.preampDb,
             )
         }
         DiagnosticsLog.log(
             "AutoEq",
             "mode=${s.engineMode} active=$shouldApply profile=${s.activeProfile.id} " +
-                "intensity=${s.intensityPercent}% tilt=${s.tilt.spectralTiltDbPerOct} preamp=${"%.1f".format(projected.preampDb)}dB status=${status.name}",
+                "intensity=${s.intensityPercent}% tilt=${s.tilt.spectralTiltDbPerOct} preamp=${"%.1f".format(projected.preampDb)}dB status=$status",
         )
     }
 
@@ -380,7 +423,10 @@ class AutoEqController(
     private fun releaseAllBackendsLocked() {
         val flat = GraphicEqProjector.project(_state.value.activeProfile, 0)
         backends.values.forEach { backend ->
-            backend.applyImmediate(flat, false)
+            backend.setOnHealthChanged(null)
+            if (backend.health != EqBackendHealth.FAILED) {
+                backend.applyImmediate(flat, false)
+            }
             backend.release()
         }
         backends.clear()
