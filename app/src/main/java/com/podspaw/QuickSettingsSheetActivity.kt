@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
@@ -131,18 +132,35 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                            val isEqOn = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = eqState.activeProfile.targetCurve.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
+                                Column {
+                                    Text(
+                                        text = eqState.activeProfile.targetCurve.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    if (eqState.inCallBypass) {
+                                        Text(
+                                            text = stringResource(R.string.eq_status_yielded_call),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                                 Switch(
-                                    checked = eqState.enabled && !eqState.bypassed,
-                                    onCheckedChange = { PodsRepository.autoEq.toggleBypass() },
+                                    checked = isEqOn,
+                                    enabled = !eqState.inCallBypass,
+                                    onCheckedChange = { enabled ->
+                                        PodsRepository.autoEq.setQuickEnabled(enabled)
+                                        if (enabled && PodsRepository.autoEq.state.value.enabled) {
+                                            AppSettings.set(AppSettings.autoEqEnabled, true)
+                                        }
+                                        PodsRepository.notifySettingsChanged()
+                                    },
                                 )
                             }
                         }

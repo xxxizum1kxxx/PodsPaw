@@ -27,6 +27,13 @@ import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
 import com.podspaw.protocol.BluetoothAacpClient
 import com.podspaw.protocol.ListeningMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 /**
  * Companion service uniting:
@@ -42,6 +49,7 @@ class PodsService : Service() {
     private lateinit var aacpClient: BluetoothAacpClient
     private lateinit var mediaController: EarDetectionMediaController
     private lateinit var sessionTracker: ActiveMediaSessionTracker
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var isForeground = false
     private var justCreated = false
 
@@ -52,7 +60,10 @@ class PodsService : Service() {
                     PodsRepository.cycleListeningMode()
                 }
                 PodsNotificationManager.ACTION_TOGGLE_EQ -> {
-                    PodsRepository.autoEq.toggleBypass()
+                    PodsRepository.autoEq.toggleQuick()
+                    if (PodsRepository.autoEq.state.value.enabled) {
+                        AppSettings.set(AppSettings.autoEqEnabled, true)
+                    }
                     syncSurface()
                 }
                 ACTION_SET_MODE -> {
@@ -166,9 +177,22 @@ class PodsService : Service() {
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
         PodsRepository.onSendAttWrite = { handle, data -> aacpClient.writeAtt(handle, data) }
         PodsRepository.onEarDetectionEvent = { ear -> mediaController.onEarStateChanged(ear) }
+        PodsRepository.onCameraShutterTrigger = { _, _ -> mediaController.triggerCameraShutter() }
         PodsRepository.onStateUpdatedForNotification = { syncSurface() }
         aacpClient.start()
         justCreated = true
+
+        serviceScope.launch {
+            combine(
+                AppSettings.liveNotificationEnabled.state,
+                AppSettings.liveNotificationActions.state,
+                AppSettings.lowBatteryAlertEnabled.state,
+                AppSettings.lowBatteryThreshold.state,
+                AppSettings.silentStandbyMonitor.state,
+            ) { _, _, _, _, _ -> Unit }
+                .drop(1)
+                .collect { syncSurface() }
+        }
 
         evaluateAudioRoute()
         syncSurface()
@@ -240,6 +264,7 @@ class PodsService : Service() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         runCatching { unregisterReceiver(internalActionReceiver) }
         runCatching { unregisterReceiver(externalEventReceiver) }
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
@@ -250,6 +275,7 @@ class PodsService : Service() {
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSendAttWrite = null
         PodsRepository.onEarDetectionEvent = null
+        PodsRepository.onCameraShutterTrigger = null
         PodsRepository.onStateUpdatedForNotification = null
         PodsRepository.autoEq.releaseAllBackends()
         super.onDestroy()
