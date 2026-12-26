@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,20 @@ internal const val FR_MIN_HZ = 20.0
 internal const val FR_MAX_HZ = 20000.0
 internal const val BAND_SLIDER_MIN_HZ = 20.0
 internal const val BAND_SLIDER_MAX_HZ = 16000.0
+
+private val GridFrequenciesHz = doubleArrayOf(
+    50.0, 100.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
+)
+private val GridDbLevels = doubleArrayOf(-6.0, 6.0)
+private val GridDbLevelsWide = doubleArrayOf(-12.0, -6.0, 6.0, 12.0)
+private val YLabelTicks = doubleArrayOf(6.0, 0.0, -6.0)
+private val YLabelTicksWide = doubleArrayOf(12.0, 6.0, 0.0, -6.0, -12.0)
+
+private data class BandNodePoint(
+    val index: Int,
+    val freqHz: Double,
+    val gainDb: Double,
+)
 
 internal fun freqToLogFraction(
     freqHz: Double,
@@ -68,7 +83,6 @@ internal fun rememberFrCurveColors(active: Boolean): FrCurveColors {
         result = scheme.secondary.copy(alpha = 0.90f),
     )
 }
-
 /**
  * Interactive 4-layer Logarithmic Frequency Response Canvas (20 Hz – 20 kHz):
  * - Optional **Raw B&K 5128 FR** (muted dotted curve)
@@ -131,6 +145,87 @@ fun FrCurveCanvas(
             pointCount = if (compact) 64 else 128,
         )
     }
+
+    val safeTilt = remember(tilt) { tilt.sanitized() }
+    val activeCoeffs = remember(bands, intensityPercent, safeTilt) {
+        val scale = intensityPercent.coerceIn(0, 150) / 100.0
+        val targetCoeffs = BiquadFilter.precomputeCoefficients(bands, gainScale = scale)
+        val tiltCoeffs = BiquadFilter.precomputeCoefficients(safeTilt.toExtraBands(), gainScale = 1.0)
+        when {
+            targetCoeffs.isEmpty() -> tiltCoeffs
+            tiltCoeffs.isEmpty() -> targetCoeffs
+            else -> targetCoeffs + tiltCoeffs
+        }
+    }
+
+    val bandNodes = remember(bands, activeCoeffs, safeTilt, compact, showDelta, showNodes) {
+        if (compact || !showDelta || !showNodes) {
+            emptyList()
+        } else {
+            bands.mapIndexedNotNull { idx, band ->
+                if (!band.enabled) return@mapIndexedNotNull null
+                val rawDb = BiquadFilter.compositeMagnitudeDb(activeCoeffs, band.freqHz) +
+                    safeTilt.tiltOffsetDb(band.freqHz)
+                BandNodePoint(
+                    index = idx,
+                    freqHz = band.freqHz,
+                    gainDb = safeTilt.applyTrebleGuard(band.freqHz, rawDb),
+                )
+            }
+        }
+    }
+
+    val resultPointsDb = remember(rawResponsePointsDb, activeCoeffs, safeTilt, compact, showResult) {
+        if (compact || !showResult || rawResponsePointsDb.size < 2) {
+            emptyList()
+        } else {
+            val denom = (rawResponsePointsDb.size - 1).coerceAtLeast(1)
+            rawResponsePointsDb.mapIndexed { idx, rawDb ->
+                val t = idx.toDouble() / denom
+                val f = minFreq * (maxFreq / minFreq).pow(t)
+                val eqDb = BiquadFilter.compositeMagnitudeDb(activeCoeffs, f) + safeTilt.tiltOffsetDb(f)
+                (rawDb + safeTilt.applyTrebleGuard(f, eqDb)).toFloat()
+            }
+        }
+    }
+
+    val density = LocalDensity.current
+    val preampDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) }
+    val arrayDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
+    val fillBrush = remember(fillTop, fillBottom) {
+        Brush.verticalGradient(colors = listOf(fillTop, fillBottom))
+    }
+    val deltaStroke = remember(compact, density) {
+        with(density) {
+            Stroke(
+                width = (if (compact) 2.2.dp else 2.8.dp).toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            )
+        }
+    }
+    val arraySolidStroke = remember(density) {
+        with(density) {
+            Stroke(
+                width = 1.8.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            )
+        }
+    }
+    val arrayDashedStroke = remember(density, arrayDashEffect) {
+        with(density) {
+            Stroke(
+                width = 1.8.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+                pathEffect = arrayDashEffect,
+            )
+        }
+    }
+    val strokePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val arrayCurvePath = remember { Path() }
 
     val freqToX: (Double, Float) -> Float = { f, width ->
         freqToLogFraction(f, minFreq, maxFreq) * width
@@ -230,12 +325,12 @@ fun FrCurveCanvas(
         val zeroY = dbToY(0.0, h)
 
         if (!compact) {
-            listOf(50.0, 100.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0).forEach { f ->
+            for (f in GridFrequenciesHz) {
                 val x = freqToX(f, w)
                 drawLine(gridColor, Offset(x, 0f), Offset(x, h), strokeWidth = 1.dp.toPx())
             }
-            val gridDbTicks = if (dbRange >= 12.0) listOf(-12.0, -6.0, 6.0, 12.0) else listOf(-6.0, 6.0)
-            gridDbTicks.forEach { db ->
+            val gridDbTicks = if (dbRange >= 12.0) GridDbLevelsWide else GridDbLevels
+            for (db in gridDbTicks) {
                 val y = dbToY(db, h)
                 drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1.dp.toPx())
             }
@@ -252,30 +347,26 @@ fun FrCurveCanvas(
                 start = Offset(0f, py),
                 end = Offset(w, py),
                 strokeWidth = 1.4.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                pathEffect = preampDashEffect,
             )
         }
 
         // Helper for 64-point normalized log arrays
         fun drawArrayCurve(points: List<Float>, color: Color, dashed: Boolean) {
             if (points.size < 2) return
-            val path = Path()
+            arrayCurvePath.reset()
+            val denom = points.size - 1
             points.forEachIndexed { idx, db ->
-                val t = idx.toDouble() / (points.size - 1)
+                val t = idx.toDouble() / denom
                 val f = minFreq * (maxFreq / minFreq).pow(t)
                 val x = freqToX(f, w)
                 val y = dbToY(db.toDouble(), h)
-                if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                if (idx == 0) arrayCurvePath.moveTo(x, y) else arrayCurvePath.lineTo(x, y)
             }
             drawPath(
-                path = path,
+                path = arrayCurvePath,
                 color = color,
-                style = Stroke(
-                    width = 1.8.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                    pathEffect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) else null,
-                ),
+                style = if (dashed) arrayDashedStroke else arraySolidStroke,
             )
         }
 
@@ -285,22 +376,14 @@ fun FrCurveCanvas(
         if (!compact && showTarget && targetResponsePointsDb.isNotEmpty()) {
             drawArrayCurve(targetResponsePointsDb, targetColor, dashed = true)
         }
-        if (!compact && showResult && rawResponsePointsDb.size >= 2) {
-            val scale = intensityPercent.coerceIn(0, 150) / 100.0
-            val effectiveBands = bands + tilt.toExtraBands()
-            val resultPts = rawResponsePointsDb.mapIndexed { idx, rawDb ->
-                val t = idx.toDouble() / (rawResponsePointsDb.size - 1)
-                val f = minFreq * (maxFreq / minFreq).pow(t)
-                val eqDb = BiquadFilter.compositeMagnitudeDb(effectiveBands, f, scale) + tilt.tiltOffsetDb(f)
-                (rawDb + tilt.applyTrebleGuard(f, eqDb)).toFloat()
-            }
-            drawArrayCurve(resultPts, resultColor, dashed = false)
+        if (resultPointsDb.size >= 2) {
+            drawArrayCurve(resultPointsDb, resultColor, dashed = false)
         }
 
         // Compensation Delta Curve + soft gradient fill
         if (showDelta && curvePoints.size >= 2) {
-            val strokePath = Path()
-            val fillPath = Path()
+            strokePath.reset()
+            fillPath.reset()
             curvePoints.forEachIndexed { idx, (f, db) ->
                 val x = freqToX(f, w)
                 val y = dbToY(db, h)
@@ -318,23 +401,19 @@ fun FrCurveCanvas(
 
             drawPath(
                 path = fillPath,
-                brush = Brush.verticalGradient(colors = listOf(fillTop, fillBottom)),
+                brush = fillBrush,
             )
             drawPath(
                 path = strokePath,
                 color = lineColor,
-                style = Stroke(
-                    width = if (compact) 2.2.dp.toPx() else 2.8.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                ),
+                style = deltaStroke,
             )
         }
 
         // Y-axis dB scale labels aligned with horizontal gridlines
         if (!compact) {
-            val yLabelTicks = if (dbRange >= 12.0) listOf(12.0, 6.0, 0.0, -6.0, -12.0) else listOf(6.0, 0.0, -6.0)
-            yLabelTicks.forEach { db ->
+            val yLabelTicks = if (dbRange >= 12.0) YLabelTicksWide else YLabelTicks
+            for (db in yLabelTicks) {
                 val label = when {
                     db > 0.0 -> "+${db.toInt()}"
                     db < 0.0 -> "${db.toInt()}"
@@ -351,16 +430,11 @@ fun FrCurveCanvas(
         }
 
         // PEQ band nodes locked directly onto the composite delta curve
-        if (!compact && showDelta && showNodes) {
-            val scale = intensityPercent.coerceIn(0, 150) / 100.0
-            val effectiveBands = bands + tilt.toExtraBands()
-            bands.forEachIndexed { idx, band ->
-                if (!band.enabled) return@forEachIndexed
-                val x = freqToX(band.freqHz, w)
-                val rawDb = BiquadFilter.compositeMagnitudeDb(effectiveBands, band.freqHz, scale) +
-                    tilt.tiltOffsetDb(band.freqHz)
-                val y = dbToY(tilt.applyTrebleGuard(band.freqHz, rawDb), h)
-                val isSelected = idx == selectedBandIndex
+        if (bandNodes.isNotEmpty()) {
+            bandNodes.forEach { node ->
+                val x = freqToX(node.freqHz, w)
+                val y = dbToY(node.gainDb, h)
+                val isSelected = node.index == selectedBandIndex
                 val radius = if (isSelected) 7.dp.toPx() else 4.8.dp.toPx()
                 drawCircle(
                     color = if (isSelected) nodeSelectedColor else lineColor,

@@ -163,6 +163,52 @@ class PawGuardrailTest {
     }
 
     @Test
+    fun airPodsArtworkMemoizesShapesAndDefersAnimatedReads() {
+        val artworkFile = File(projectRoot(), "app/src/main/java/com/podspaw/ui/components/AirPodsArtwork.kt")
+        val blockComment = Regex("""/\*[\s\S]*?\*/""")
+        val lineComment = Regex("""//.*$""", RegexOption.MULTILINE)
+        val code = artworkFile.readText().replace(blockComment, "").replace(lineComment, "")
+        val violations = mutableListOf<String>()
+
+        if (code.contains("MaterialShapes.Circle.toShape(")) {
+            violations += "AirPodsArtwork.kt must use CircleShape instead of MaterialShapes.Circle.toShape()"
+        }
+        if (Regex("""\.toShape\s*\(""").containsMatchIn(code)) {
+            // If toShape() is ever introduced, ensure every call is inside a remember(...) block
+            var depth = 0
+            var rememberDepth: Int? = null
+            code.lines().forEachIndexed { idx, line ->
+                if (rememberDepth == null && Regex("""\bremember\s*\(""").containsMatchIn(line)) {
+                    rememberDepth = depth
+                }
+                if (Regex("""\.toShape\s*\(""").containsMatchIn(line) && rememberDepth == null) {
+                    violations += "AirPodsArtwork.kt:${idx + 1}: un-memoized toShape() call outside remember(...)"
+                }
+                depth += line.count { it == '{' } - line.count { it == '}' }
+                val activeRememberDepth = rememberDepth
+                if (activeRememberDepth != null && depth <= activeRememberDepth) {
+                    rememberDepth = null
+                }
+            }
+        }
+        val delegatedAnimRegex = Regex("""\bby\s+animate(?:Color|Float|Dp)AsState\s*\(""")
+        if (delegatedAnimRegex.containsMatchIn(code)) {
+            violations += "AirPodsArtwork.kt must hold State references instead of delegating animated states in composition"
+        }
+        val drawMaxIdx = code.indexOf("private fun DrawScope.drawAirPodsMax(")
+        if (drawMaxIdx >= 0) {
+            val drawMaxBody = code.substring(drawMaxIdx)
+            if (Regex("""\bPath\s*\(""").containsMatchIn(drawMaxBody)) {
+                violations += "drawAirPodsMax must reuse cached Path from drawWithCache instead of allocating Path()"
+            }
+            if (Regex("""\bStroke\s*\(""").containsMatchIn(drawMaxBody)) {
+                violations += "drawAirPodsMax must reuse cached Stroke from drawWithCache instead of allocating Stroke()"
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
     fun testsAvoidIgnoreAndThreadSleep() {
         val testRoot = File(projectRoot(), "app/src/test/java/com/podspaw")
         testRoot.walkTopDown()
