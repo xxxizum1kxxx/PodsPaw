@@ -204,6 +204,9 @@
     <string name="settings_auto_connect">自动连接</string>
     <string name="settings_ear_play_pause">入耳检测播放</string>
     <string name="settings_diagnostics">诊断</string>
+    <string name="settings_advanced_diagnostics">高级与诊断</string>
+    <string name="settings_advanced_diagnostics_sub">兼容性、日志、预览模式</string>
+    <string name="settings_preview_mode_sub">无耳机时模拟已连接状态</string>
     <string name="settings_copy_diag">复制</string>
     <string name="settings_share_diag">分享</string>
     <string name="settings_clear_logs">清空日志</string>
@@ -228,6 +231,8 @@
     <string name="speed_default">默认</string>
     <string name="speed_slower">较慢</string>
     <string name="speed_slowest">最慢</string>
+    <string name="duration_shorter">较短</string>
+    <string name="duration_shortest">最短</string>
     <string name="mic_auto">自动</string>
     <string name="mic_left">左耳</string>
     <string name="mic_right">右耳</string>
