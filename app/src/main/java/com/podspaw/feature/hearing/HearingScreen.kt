@@ -37,10 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -50,10 +47,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,13 +75,18 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
-import com.podspaw.feature.controls.SubPageHeader
-import com.podspaw.feature.controls.SwitchCardRow
-import com.podspaw.feature.dashboard.SectionLabel
+import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.TransparencyConfig
+import com.podspaw.ui.components.CalmSectionLabel
+import com.podspaw.ui.components.CalmSubPageHeader
+import com.podspaw.ui.components.GroupedActionRow
+import com.podspaw.ui.components.GroupedRowGap
+import com.podspaw.ui.components.GroupedSliderRow
+import com.podspaw.ui.components.GroupedSwitchRow
 import com.podspaw.ui.components.SheetInsets
 import com.podspaw.ui.components.WidthClass
+import com.podspaw.ui.components.groupedRowShape
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.rememberSheetProperties
@@ -236,7 +238,7 @@ fun HearingScreen(onBack: () -> Unit) {
                 .navigationBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
-            SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack)
+            CalmSubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack)
             Row(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
@@ -272,7 +274,7 @@ fun HearingScreen(onBack: () -> Unit) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            item { SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack) }
+            item { CalmSubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack) }
             item { TransparencySection() }
             item { HearingAidSection() }
             item { LoudSoundProtectionSection() }
@@ -284,6 +286,20 @@ fun HearingScreen(onBack: () -> Unit) {
 private fun TransparencySection() {
     val t = rememberPodsSlice(PodsUiState::toTransparencySlice).config
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var local by remember { mutableStateOf(t) }
+    var isDragging by remember { mutableStateOf(false) }
+    LaunchedEffect(t) {
+        if (!isDragging) {
+            local = t
+        }
+    }
+    val coalescer = remember(scope) {
+        SliderWriteCoalescer<TransparencyConfig>(scope = scope) { cfg ->
+            PodsRepository.updateTransparency(cfg)
+        }
+    }
+
     val balanceCenterLabel = stringResource(R.string.hearing_balance_center)
     val balanceLeftTemplate = stringResource(R.string.hearing_balance_left, 0)
     val balanceRightTemplate = stringResource(R.string.hearing_balance_right, 0)
@@ -291,6 +307,13 @@ private fun TransparencySection() {
     val toneDarkerTemplate = stringResource(R.string.hearing_tone_darker, 0)
     val toneBrighterTemplate = stringResource(R.string.hearing_tone_brighter, 0)
 
+    val formatSignedPct: (Float) -> String = { v ->
+        val pct = (v.coerceIn(-1f, 1f) * 100f).roundToInt()
+        if (pct > 0) "+$pct%" else "$pct%"
+    }
+    val formatPct: (Float) -> String = { v ->
+        "${(v.coerceIn(0f, 1f) * 100f).roundToInt()}%"
+    }
     val formatBalance: (Float) -> String = { value ->
         val (dir, pct) = classifySignedDirection(value)
         when (dir) {
@@ -299,7 +322,6 @@ private fun TransparencySection() {
             else -> balanceCenterLabel
         }
     }
-
     val formatTone: (Float) -> String = { value ->
         val (dir, pct) = classifySignedDirection(value)
         when (dir) {
@@ -309,106 +331,118 @@ private fun TransparencySection() {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.hearing_transparency_custom))
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = ContinuousRoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
+    val totalRows = if (local.enabled) 7 else 1
+
+    Column {
+        CalmSectionLabel(stringResource(R.string.hearing_transparency_custom))
+        GroupedSwitchRow(
+            title = stringResource(R.string.hearing_transparency_enable),
+            checked = local.enabled,
+            onCheckedChange = { enabled ->
+                val updated = local.copy(enabled = enabled)
+                local = updated
+                coalescer.commitNow(updated)
+            },
+            shape = groupedRowShape(0, totalRows),
+        )
+        AnimatedVisibility(
+            visible = local.enabled,
+            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.hearing_transparency_enable),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
-                        checked = t.enabled,
-                        onCheckedChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                            PodsRepository.updateTransparency(t.copy(enabled = it))
-                        },
-                    )
-                }
-                AnimatedVisibility(
-                    visible = t.enabled,
-                    enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-                    exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SignedPercentSlider(
-                            label = stringResource(R.string.hearing_amplification),
-                            value = t.amplification,
-                            enabled = t.enabled,
-                            onChange = { PodsRepository.updateTransparency(t.copy(amplification = it)) },
-                        )
-                        SignedPercentSlider(
-                            label = stringResource(R.string.hearing_balance),
-                            value = t.balance,
-                            enabled = t.enabled,
-                            valueFormatter = formatBalance,
-                            onChange = { PodsRepository.updateTransparency(t.copy(balance = it)) },
-                        )
-                        SignedPercentSlider(
-                            label = stringResource(R.string.hearing_tone),
-                            value = t.tone,
-                            enabled = t.enabled,
-                            valueFormatter = formatTone,
-                            onChange = { PodsRepository.updateTransparency(t.copy(tone = it)) },
-                        )
-                        PercentSlider(
-                            label = stringResource(R.string.hearing_ambient_nr),
-                            value = t.ambientNoiseReduction,
-                            enabled = t.enabled,
-                            onChange = { PodsRepository.updateTransparency(t.copy(ambientNoiseReduction = it)) },
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.hearing_conv_boost),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (t.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Switch(
-                                checked = t.conversationBoost,
-                                enabled = t.enabled,
-                                onCheckedChange = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                                    PodsRepository.updateTransparency(t.copy(conversationBoost = it))
-                                },
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            TextButton(
-                                enabled = t.enabled,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    PodsRepository.updateTransparency(TransparencyConfig(enabled = t.enabled))
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = YoinSymbols.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.hearing_reset))
-                            }
-                        }
-                    }
-                }
+            Column(
+                modifier = Modifier.padding(top = GroupedRowGap),
+                verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
+            ) {
+                GroupedSliderRow(
+                    title = stringResource(R.string.hearing_amplification),
+                    valueLabel = formatSignedPct(local.amplification),
+                    value = local.amplification,
+                    valueRange = -1f..1f,
+                    onValueChange = { v ->
+                        isDragging = true
+                        val updated = local.copy(amplification = v)
+                        local = updated
+                        coalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(local)
+                    },
+                    shape = groupedRowShape(1, 7),
+                )
+                GroupedSliderRow(
+                    title = stringResource(R.string.hearing_balance),
+                    valueLabel = formatBalance(local.balance),
+                    value = local.balance,
+                    valueRange = -1f..1f,
+                    onValueChange = { v ->
+                        isDragging = true
+                        val updated = local.copy(balance = v)
+                        local = updated
+                        coalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(local)
+                    },
+                    shape = groupedRowShape(2, 7),
+                )
+                GroupedSliderRow(
+                    title = stringResource(R.string.hearing_tone),
+                    valueLabel = formatTone(local.tone),
+                    value = local.tone,
+                    valueRange = -1f..1f,
+                    onValueChange = { v ->
+                        isDragging = true
+                        val updated = local.copy(tone = v)
+                        local = updated
+                        coalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(local)
+                    },
+                    shape = groupedRowShape(3, 7),
+                )
+                GroupedSliderRow(
+                    title = stringResource(R.string.hearing_ambient_nr),
+                    valueLabel = formatPct(local.ambientNoiseReduction),
+                    value = local.ambientNoiseReduction,
+                    valueRange = 0f..1f,
+                    onValueChange = { v ->
+                        isDragging = true
+                        val updated = local.copy(ambientNoiseReduction = v)
+                        local = updated
+                        coalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(local)
+                    },
+                    shape = groupedRowShape(4, 7),
+                )
+                GroupedSwitchRow(
+                    title = stringResource(R.string.hearing_conv_boost),
+                    checked = local.conversationBoost,
+                    onCheckedChange = { enabled ->
+                        val updated = local.copy(conversationBoost = enabled)
+                        local = updated
+                        coalescer.commitNow(updated)
+                    },
+                    shape = groupedRowShape(5, 7),
+                )
+                GroupedActionRow(
+                    title = stringResource(R.string.hearing_reset),
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        val reset = TransparencyConfig(enabled = local.enabled)
+                        local = reset
+                        isDragging = false
+                        coalescer.commitNow(reset)
+                    },
+                    shape = groupedRowShape(6, 7),
+                )
             }
         }
     }
@@ -419,137 +453,148 @@ private fun TransparencySection() {
 private fun HearingAidSection() {
     val h = rememberPodsSlice(PodsUiState::toHearingAidSlice).config
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    var local by remember { mutableStateOf(h) }
+    var isDragging by remember { mutableStateOf(false) }
+    LaunchedEffect(h) {
+        if (!isDragging) {
+            local = h
+        }
+    }
+    val coalescer = remember(scope) {
+        SliderWriteCoalescer<HearingAidConfig>(scope = scope) { cfg ->
+            PodsRepository.updateHearingAid(cfg)
+        }
+    }
     var earMode by remember { mutableStateOf(AudiogramEarMode.BOTH) }
     var selectedBand by remember { mutableIntStateOf(3) } // 1 kHz default
     var showResetHearingAidSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(h.enabled) {
-        if (!h.enabled) showResetHearingAidSheet = false
+    LaunchedEffect(local.enabled) {
+        if (!local.enabled) showResetHearingAidSheet = false
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.hearing_aid))
-        Surface(
-            modifier = Modifier.fillMaxWidth().seamGraphic(),
-            shape = ContinuousRoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.hearing_aid_enable),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
-                        checked = h.enabled,
-                        onCheckedChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                            PodsRepository.updateHearingAid(h.copy(enabled = it))
-                        },
-                    )
-                }
+    val totalRows = if (local.enabled) 6 else 1
 
-                AnimatedVisibility(
-                    visible = h.enabled,
-                    enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-                    exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+    Column {
+        CalmSectionLabel(stringResource(R.string.hearing_aid))
+        GroupedSwitchRow(
+            title = stringResource(R.string.hearing_aid_enable),
+            checked = local.enabled,
+            onCheckedChange = { enabled ->
+                val updated = local.copy(enabled = enabled)
+                local = updated
+                coalescer.commitNow(updated)
+            },
+            shape = groupedRowShape(0, totalRows),
+        )
+
+        AnimatedVisibility(
+            visible = local.enabled,
+            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+        ) {
+            Column(
+                modifier = Modifier.padding(top = GroupedRowGap),
+                verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().seamGraphic(),
+                    shape = groupedRowShape(1, 6),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                         AudiogramEditor(
-                            left = h.leftAudiogram,
-                            right = h.rightAudiogram,
-                            enabled = h.enabled,
+                            left = local.leftAudiogram,
+                            right = local.rightAudiogram,
+                            enabled = local.enabled,
                             earMode = earMode,
                             selectedBand = selectedBand,
                             onEarModeChange = { earMode = it },
                             onSelectBand = { selectedBand = it },
+                            onAudiogramDrag = { nextLeft, nextRight ->
+                                isDragging = true
+                                val updated = local.copy(leftAudiogram = nextLeft, rightAudiogram = nextRight)
+                                local = updated
+                                coalescer.onValueChanged(updated)
+                            },
+                            onAudiogramDragEnd = { nextLeft, nextRight ->
+                                isDragging = false
+                                val updated = local.copy(leftAudiogram = nextLeft, rightAudiogram = nextRight)
+                                local = updated
+                                coalescer.onValueChangeFinished(updated)
+                            },
+                            onAudiogramDragCancel = {
+                                isDragging = false
+                                local = h
+                                coalescer.cancel()
+                            },
                             onAudiogramChange = { nextLeft, nextRight ->
-                                PodsRepository.updateHearingAid(
-                                    h.copy(leftAudiogram = nextLeft, rightAudiogram = nextRight),
-                                )
+                                val updated = local.copy(leftAudiogram = nextLeft, rightAudiogram = nextRight)
+                                local = updated
+                                coalescer.commitNow(updated)
                             },
                         )
-
-                        PercentSlider(
-                            label = stringResource(R.string.hearing_own_voice),
-                            value = h.ownVoiceAmplification,
-                            enabled = h.enabled,
-                            onChange = { PodsRepository.updateHearingAid(h.copy(ownVoiceAmplification = it)) },
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.hearing_media_assist),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (h.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Switch(
-                                checked = h.mediaAssist,
-                                enabled = h.enabled,
-                                onCheckedChange = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                                    PodsRepository.updateHearingAid(h.copy(mediaAssist = it))
-                                },
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.hearing_phone_assist),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = if (h.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Switch(
-                                checked = h.phoneAssist,
-                                enabled = h.enabled,
-                                onCheckedChange = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                                    PodsRepository.updateHearingAid(h.copy(phoneAssist = it))
-                                },
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            TextButton(
-                                enabled = h.enabled,
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                    if (hasNonZeroAudiogram(h)) {
-                                        showResetHearingAidSheet = true
-                                    } else {
-                                        PodsRepository.updateHearingAid(HearingAidConfig(enabled = h.enabled))
-                                    }
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = YoinSymbols.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(stringResource(R.string.hearing_reset))
-                            }
-                        }
                     }
                 }
 
-                HearingSafetyNotice()
+                GroupedSliderRow(
+                    title = stringResource(R.string.hearing_own_voice),
+                    valueLabel = "${(local.ownVoiceAmplification.coerceIn(0f, 1f) * 100f).roundToInt()}%",
+                    value = local.ownVoiceAmplification,
+                    valueRange = 0f..1f,
+                    onValueChange = { v ->
+                        isDragging = true
+                        val updated = local.copy(ownVoiceAmplification = v)
+                        local = updated
+                        coalescer.onValueChanged(updated)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(local)
+                    },
+                    shape = groupedRowShape(2, 6),
+                )
+                GroupedSwitchRow(
+                    title = stringResource(R.string.hearing_media_assist),
+                    checked = local.mediaAssist,
+                    onCheckedChange = { enabled ->
+                        val updated = local.copy(mediaAssist = enabled)
+                        local = updated
+                        coalescer.commitNow(updated)
+                    },
+                    shape = groupedRowShape(3, 6),
+                )
+                GroupedSwitchRow(
+                    title = stringResource(R.string.hearing_phone_assist),
+                    checked = local.phoneAssist,
+                    onCheckedChange = { enabled ->
+                        val updated = local.copy(phoneAssist = enabled)
+                        local = updated
+                        coalescer.commitNow(updated)
+                    },
+                    shape = groupedRowShape(4, 6),
+                )
+                GroupedActionRow(
+                    title = stringResource(R.string.hearing_reset),
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        if (hasNonZeroAudiogram(local)) {
+                            showResetHearingAidSheet = true
+                        } else {
+                            val reset = HearingAidConfig(enabled = local.enabled)
+                            local = reset
+                            isDragging = false
+                            coalescer.commitNow(reset)
+                        }
+                    },
+                    shape = groupedRowShape(5, 6),
+                )
             }
         }
+
+        Spacer(Modifier.height(10.dp))
+        HearingSafetyNotice()
     }
 
     if (showResetHearingAidSheet) {
@@ -589,7 +634,10 @@ private fun HearingAidSection() {
                     FilledTonalButton(
                         onClick = {
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            PodsRepository.updateHearingAid(HearingAidConfig(enabled = h.enabled))
+                            val reset = HearingAidConfig(enabled = local.enabled)
+                            local = reset
+                            isDragging = false
+                            coalescer.commitNow(reset)
                             showResetHearingAidSheet = false
                         },
                     ) {
@@ -604,12 +652,13 @@ private fun HearingAidSection() {
 @Composable
 private fun LoudSoundProtectionSection() {
     val slice = rememberPodsSlice(PodsUiState::toLoudSoundProtectionSlice)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.hearing_protection))
-        SwitchCardRow(
+    Column {
+        CalmSectionLabel(stringResource(R.string.hearing_protection))
+        GroupedSwitchRow(
             title = stringResource(R.string.toggle_loud_sound),
             checked = slice.loudSoundReduction,
-            onChange = { PodsRepository.setLoudSoundReduction(it) },
+            onCheckedChange = { PodsRepository.setLoudSoundReduction(it) },
+            shape = groupedRowShape(0, 1),
         )
     }
 }
@@ -619,26 +668,15 @@ private fun HearingSafetyNotice() {
     val scheme = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = ContinuousRoundedCornerShape(14.dp),
-        color = scheme.surfaceContainerHigh,
+        shape = ContinuousRoundedCornerShape(16.dp),
+        color = scheme.surfaceContainerLow,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(
-                imageVector = YoinSymbols.Info,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 1.dp).size(16.dp),
-            )
-            Text(
-                text = stringResource(R.string.hearing_safety_notice),
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = stringResource(R.string.hearing_safety_notice),
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
     }
 }
 
@@ -652,6 +690,9 @@ private fun AudiogramEditor(
     selectedBand: Int,
     onEarModeChange: (AudiogramEarMode) -> Unit,
     onSelectBand: (Int) -> Unit,
+    onAudiogramDrag: (List<Float>, List<Float>) -> Unit,
+    onAudiogramDragEnd: (List<Float>, List<Float>) -> Unit,
+    onAudiogramDragCancel: () -> Unit,
     onAudiogramChange: (List<Float>, List<Float>) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -679,6 +720,9 @@ private fun AudiogramEditor(
     val currentLeft by rememberUpdatedState(activeLeft)
     val currentRight by rememberUpdatedState(activeRight)
     val currentOnSelectBand by rememberUpdatedState(onSelectBand)
+    val currentOnAudiogramDrag by rememberUpdatedState(onAudiogramDrag)
+    val currentOnAudiogramDragEnd by rememberUpdatedState(onAudiogramDragEnd)
+    val currentOnAudiogramDragCancel by rememberUpdatedState(onAudiogramDragCancel)
     val currentOnAudiogramChange by rememberUpdatedState(onAudiogramChange)
 
     val earOptions = listOf(
@@ -826,11 +870,11 @@ private fun AudiogramEditor(
                                         draftLeft = nextL
                                         draftRight = nextR
                                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        currentOnAudiogramChange(nextL, nextR)
+                                        currentOnAudiogramDrag(nextL, nextR)
                                     },
                                     onDragEnd = {
                                         if (isDragging) {
-                                            currentOnAudiogramChange(draftLeft, draftRight)
+                                            currentOnAudiogramDragEnd(draftLeft, draftRight)
                                         }
                                         isDragging = false
                                         dragBand = -1
@@ -840,6 +884,7 @@ private fun AudiogramEditor(
                                         isDragging = false
                                         dragBand = -1
                                         lastSnappedDb = Float.NaN
+                                        currentOnAudiogramDragCancel()
                                     },
                                     onDrag = { change, _ ->
                                         if (dragBand in AUDIOGRAM_FREQUENCIES_HZ.indices) {
@@ -858,7 +903,7 @@ private fun AudiogramEditor(
                                                 draftLeft = nextL
                                                 draftRight = nextR
                                                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                                currentOnAudiogramChange(nextL, nextR)
+                                                currentOnAudiogramDrag(nextL, nextR)
                                             }
                                         }
                                     },
@@ -1119,104 +1164,5 @@ private fun LegendDot(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun SignedPercentSlider(
-    label: String,
-    value: Float,
-    enabled: Boolean = true,
-    valueFormatter: (Float) -> String = { v ->
-        val pct = (v.coerceIn(-1f, 1f) * 100f).roundToInt()
-        if (pct > 0) "+$pct%" else "$pct%"
-    },
-    onChange: (Float) -> Unit,
-) {
-    var dragging by remember { mutableStateOf(false) }
-    var localValue by remember { mutableFloatStateOf(value.coerceIn(-1f, 1f)) }
-    LaunchedEffect(value, dragging) {
-        if (!dragging) localValue = value.coerceIn(-1f, 1f)
-    }
-    val displayValue = if (dragging) localValue else value.coerceIn(-1f, 1f)
-    val contentAlpha = if (enabled) 1f else 0.45f
-
-    Column {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
-            )
-            Text(
-                text = valueFormatter(displayValue),
-                style = MaterialTheme.typography.bodyMedium.withTabularFigures(),
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
-            )
-        }
-        Slider(
-            value = displayValue,
-            enabled = enabled,
-            onValueChange = {
-                dragging = true
-                localValue = it
-                onChange(it)
-            },
-            onValueChangeFinished = {
-                dragging = false
-                onChange(localValue)
-            },
-            valueRange = -1f..1f,
-            colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-        )
-    }
-}
-
-@Composable
-private fun PercentSlider(
-    label: String,
-    value: Float,
-    enabled: Boolean = true,
-    valueFormatter: (Float) -> String = { v -> "${(v.coerceIn(0f, 1f) * 100f).roundToInt()}%" },
-    onChange: (Float) -> Unit,
-) {
-    var dragging by remember { mutableStateOf(false) }
-    var localValue by remember { mutableFloatStateOf(value.coerceIn(0f, 1f)) }
-    LaunchedEffect(value, dragging) {
-        if (!dragging) localValue = value.coerceIn(0f, 1f)
-    }
-    val displayValue = if (dragging) localValue else value.coerceIn(0f, 1f)
-    val contentAlpha = if (enabled) 1f else 0.45f
-
-    Column {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = contentAlpha),
-            )
-            Text(
-                text = valueFormatter(displayValue),
-                style = MaterialTheme.typography.bodyMedium.withTabularFigures(),
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
-            )
-        }
-        Slider(
-            value = displayValue,
-            enabled = enabled,
-            onValueChange = {
-                dragging = true
-                localValue = it
-                onChange(it)
-            },
-            onValueChangeFinished = {
-                dragging = false
-                onChange(localValue)
-            },
-            valueRange = 0f..1f,
-            colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest),
-        )
     }
 }
