@@ -260,6 +260,28 @@
     <string name="hearing_safety_notice">非医疗器械。请将放大音量保持在舒适水平，以保护听力。</string>
 
     <!-- Settings -->
+    <string name="settings_preferences">偏好设置</string>
+    <string name="settings_playback_title">播放与连接</string>
+    <string name="settings_playback_sub">自动连接、入耳检测与对话压低</string>
+    <string name="settings_system_title">通知与系统</string>
+    <string name="settings_system_sub">实时状态、低电量提醒、快捷磁贴与小组件</string>
+    <string name="settings_appearance_sub">主题、配色方案、模式光晕与顶栏样式</string>
+    <string name="settings_value_auto">自动</string>
+    <string name="settings_value_manual">手动</string>
+    <string name="settings_connection_wear">连接与佩戴</string>
+    <string name="settings_audio_coexistence">音频协同</string>
+    <string name="settings_yield_hearing_assist_sub">助听器媒体辅助生效时自动暂停 Auto-EQ</string>
+    <string name="settings_status_notifications">状态通知</string>
+    <string name="settings_battery_alerts">电量提醒</string>
+    <string name="settings_low_battery_threshold">低电量提醒阈值</string>
+    <string name="settings_qs_widgets">快捷磁贴与小组件</string>
+    <string name="settings_theme_color">主题与配色</string>
+    <string name="settings_effects_layout">效果与布局</string>
+    <string name="settings_compatibility">兼容性与钩子</string>
+    <string name="settings_testing">测试</string>
+    <string name="settings_hardware_firmware_v2">固件 v2</string>
+    <string name="settings_hardware_firmware_v3">固件 v3</string>
+    <string name="settings_hardware_att_channel">ATT 通道（PSM 0x001F）</string>
     <string name="settings_appearance">外观</string>
     <string name="settings_theme_mode">主题</string>
     <string name="settings_theme_system">跟随系统</string>

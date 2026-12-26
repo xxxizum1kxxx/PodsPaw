@@ -86,7 +86,10 @@ import com.podspaw.feature.hearing.HearingAidScreen
 import com.podspaw.feature.hearing.HearingScreen
 import com.podspaw.feature.onboarding.OnboardingScreen
 import com.podspaw.feature.settings.AdvancedDiagnosticsScreen
+import com.podspaw.feature.settings.AppearanceSettingsScreen
+import com.podspaw.feature.settings.PlaybackSettingsScreen
 import com.podspaw.feature.settings.SettingsScreen
+import com.podspaw.feature.settings.SystemSettingsScreen
 import com.podspaw.ui.components.ExpressivePageBackground
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.LocalSnackbarHost
@@ -171,6 +174,9 @@ enum class SubDestination {
     CUSTOM_TRANSPARENCY,
     HEARING_AID,
     ONBOARDING,
+    SETTINGS_PLAYBACK,
+    SETTINGS_SYSTEM,
+    SETTINGS_APPEARANCE,
     ADVANCED_DIAGNOSTICS,
 }
 
@@ -348,6 +354,18 @@ fun MainShell(
                                         )
                                         PodsTab.EQ -> AutoEqScreen()
                                         PodsTab.SETTINGS -> SettingsScreen(
+                                            onOpenPlayback = {
+                                                richHaptics.liftOff()
+                                                pushSub(SubDestination.SETTINGS_PLAYBACK)
+                                            },
+                                            onOpenSystem = {
+                                                richHaptics.liftOff()
+                                                pushSub(SubDestination.SETTINGS_SYSTEM)
+                                            },
+                                            onOpenAppearance = {
+                                                richHaptics.liftOff()
+                                                pushSub(SubDestination.SETTINGS_APPEARANCE)
+                                            },
                                             onOpenOnboarding = {
                                                 richHaptics.liftOff()
                                                 pushSub(SubDestination.ONBOARDING)
@@ -572,6 +590,9 @@ private fun SubDestinationContent(
         SubDestination.CUSTOM_TRANSPARENCY -> CustomTransparencyScreen(onBack = onBack)
         SubDestination.HEARING_AID -> HearingAidScreen(onBack = onBack)
         SubDestination.ONBOARDING -> OnboardingScreen(onDone = onOnboardingDone)
+        SubDestination.SETTINGS_PLAYBACK -> PlaybackSettingsScreen(onBack = onBack)
+        SubDestination.SETTINGS_SYSTEM -> SystemSettingsScreen(onBack = onBack)
+        SubDestination.SETTINGS_APPEARANCE -> AppearanceSettingsScreen(onBack = onBack)
         SubDestination.ADVANCED_DIAGNOSTICS -> AdvancedDiagnosticsScreen(onBack = onBack)
         SubDestination.NONE -> Unit
     }

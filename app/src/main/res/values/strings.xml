@@ -260,6 +260,28 @@
     <string name="hearing_safety_notice">Not a medical device. Keep amplification at a comfortable level to protect your hearing.</string>
 
     <!-- Settings -->
+    <string name="settings_preferences">Preferences</string>
+    <string name="settings_playback_title">Playback &amp; connection</string>
+    <string name="settings_playback_sub">Auto-connect, ear detection, conversation ducking</string>
+    <string name="settings_system_title">Notifications &amp; system</string>
+    <string name="settings_system_sub">Live status, battery alerts, Quick Settings, widgets</string>
+    <string name="settings_appearance_sub">Theme, palette, mode aura, top bar</string>
+    <string name="settings_value_auto">Auto</string>
+    <string name="settings_value_manual">Manual</string>
+    <string name="settings_connection_wear">Connection &amp; wear</string>
+    <string name="settings_audio_coexistence">Audio coexistence</string>
+    <string name="settings_yield_hearing_assist_sub">Yield Auto-EQ when Hearing Assist media processing is active</string>
+    <string name="settings_status_notifications">Status notifications</string>
+    <string name="settings_battery_alerts">Battery alerts</string>
+    <string name="settings_low_battery_threshold">Low battery threshold</string>
+    <string name="settings_qs_widgets">Quick Settings &amp; widgets</string>
+    <string name="settings_theme_color">Theme &amp; color</string>
+    <string name="settings_effects_layout">Effects &amp; layout</string>
+    <string name="settings_compatibility">Compatibility &amp; hooks</string>
+    <string name="settings_testing">Testing</string>
+    <string name="settings_hardware_firmware_v2">Firmware v2</string>
+    <string name="settings_hardware_firmware_v3">Firmware v3</string>
+    <string name="settings_hardware_att_channel">ATT channel (PSM 0x001F)</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_theme_mode">Theme</string>
     <string name="settings_theme_system">System</string>

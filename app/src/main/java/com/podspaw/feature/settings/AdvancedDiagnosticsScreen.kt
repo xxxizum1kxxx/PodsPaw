@@ -136,7 +136,7 @@ private fun CompatibilityAndPreviewSection(shortWindow: Boolean) {
 
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp)) {
         Column {
-            CalmSectionLabel(stringResource(R.string.settings_connection))
+            CalmSectionLabel(stringResource(R.string.settings_compatibility))
             Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
                 GroupedActionRow(
                     title = stringResource(R.string.health_rom),
@@ -166,17 +166,20 @@ private fun CompatibilityAndPreviewSection(shortWindow: Boolean) {
             }
         }
 
-        GroupedSwitchRow(
-            title = stringResource(R.string.action_preview_demo),
-            subtitle = stringResource(R.string.settings_preview_mode_sub),
-            checked = health.previewDemoMode,
-            onCheckedChange = { enabled ->
-                if (enabled != health.previewDemoMode) {
-                    PodsRepository.toggleDemoPreview()
-                }
-            },
-            shape = groupedRowShape(0, 1),
-        )
+        Column {
+            CalmSectionLabel(stringResource(R.string.settings_testing))
+            GroupedSwitchRow(
+                title = stringResource(R.string.action_preview_demo),
+                subtitle = stringResource(R.string.settings_preview_mode_sub),
+                checked = health.previewDemoMode,
+                onCheckedChange = { enabled ->
+                    if (enabled != health.previewDemoMode) {
+                        PodsRepository.toggleDemoPreview()
+                    }
+                },
+                shape = groupedRowShape(0, 1),
+            )
+        }
     }
 }
 
