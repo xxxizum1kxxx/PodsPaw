@@ -280,6 +280,7 @@ class PodsService : Service() {
 
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
         PodsRepository.onSendAttWrite = { handle, data -> aacpClient.writeAtt(handle, data) }
+        PodsRepository.onSetHeadTracking = { enabled -> aacpClient.setHeadTracking(enabled) }
         PodsRepository.onEarDetectionEvent = { ear -> mediaController.onEarStateChanged(ear) }
         PodsRepository.onCameraShutterTrigger = { _, _ -> mediaController.triggerCameraShutter() }
         PodsRepository.onStateUpdatedForNotification = { syncSurface() }
@@ -427,6 +428,7 @@ class PodsService : Service() {
         if (::notificationManager.isInitialized) notificationManager.dismissAll()
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSendAttWrite = null
+        PodsRepository.onSetHeadTracking = null
         PodsRepository.onEarDetectionEvent = null
         PodsRepository.onCameraShutterTrigger = null
         PodsRepository.onStateUpdatedForNotification = null

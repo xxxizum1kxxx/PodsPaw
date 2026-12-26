@@ -895,21 +895,21 @@ private fun SmartAudioSection(
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
             supportedCapabilities.forEachIndexed { index, capability ->
-                val (label, checked, toggle) = when (capability) {
-                    Capability.CONVERSATION_AWARENESS -> Triple(
+                val (label, checked, setChecked) = when (capability) {
+                    Capability.CONVERSATION_AWARENESS -> Triple<String, Boolean, (Boolean) -> Unit>(
                         stringResource(R.string.toggle_conversation_awareness),
                         slice.conversationalAwareness,
-                        { PodsRepository.setConversationalAwareness(!slice.conversationalAwareness) },
+                        { next -> PodsRepository.setConversationalAwareness(next) },
                     )
-                    Capability.ADAPTIVE_VOLUME -> Triple(
+                    Capability.ADAPTIVE_VOLUME -> Triple<String, Boolean, (Boolean) -> Unit>(
                         stringResource(R.string.toggle_personalized_volume),
                         slice.personalizedVolume,
-                        { PodsRepository.setPersonalizedVolume(!slice.personalizedVolume) },
+                        { next -> PodsRepository.setPersonalizedVolume(next) },
                     )
-                    Capability.LOUD_SOUND_REDUCTION -> Triple(
+                    Capability.LOUD_SOUND_REDUCTION -> Triple<String, Boolean, (Boolean) -> Unit>(
                         stringResource(R.string.toggle_loud_sound),
                         slice.loudSoundReduction,
-                        { PodsRepository.setLoudSoundReduction(!slice.loudSoundReduction) },
+                        { next -> PodsRepository.setLoudSoundReduction(next) },
                     )
                     else -> return@forEachIndexed
                 }
@@ -921,10 +921,10 @@ private fun SmartAudioSection(
                 ToggleButton(
                     checked = checked,
                     enabled = enabled,
-                    onCheckedChange = {
+                    onCheckedChange = { next ->
                         if (!enabled) return@ToggleButton
                         haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                        toggle()
+                        setChecked(next)
                     },
                     shapes = shapes,
                     colors = ToggleButtonDefaults.toggleButtonColors(

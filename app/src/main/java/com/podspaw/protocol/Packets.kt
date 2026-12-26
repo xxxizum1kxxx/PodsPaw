@@ -355,6 +355,33 @@ object AacpPacketCodec {
         0x1A, 0x05, 0x01, 0x00, 0x00, 0x00, 0x00,
     )
 
+    /** Matches LibrePods `AACPManager.createAlternateStartHeadTrackingPacket()` (default on Pro 2/3). */
+    fun alternateStartHeadTrackingPacket(): ByteArray = AacpOpcodes.HEADER + byteArrayOf(
+        AacpOpcodes.HEAD_TRACKING, 0x00,
+        0x00, 0x00, 0x10, 0x00, 0x0F, 0x00, 0x08, 0x73,
+        0x42, 0x0B, 0x08, 0x10, 0x10, 0x02, 0x1A, 0x05,
+        0x01, 0x40, 0x9C.toByte(), 0x00, 0x00,
+    )
+
+    /** Matches LibrePods `AACPManager.createAlternateStopHeadTrackingPacket()`. */
+    fun alternateStopHeadTrackingPacket(): ByteArray = AacpOpcodes.HEADER + byteArrayOf(
+        AacpOpcodes.HEAD_TRACKING, 0x00,
+        0x00, 0x00, 0x10, 0x00, 0x0F, 0x00, 0x08, 0x75,
+        0x42, 0x0B, 0x08, 0x10, 0x10, 0x02, 0x1A, 0x05,
+        0x01, 0x00, 0x00, 0x00, 0x00,
+    )
+
+    /** Matches LibrePods `isHeadTrackingData`: checks opcode `0x17` sensor frame header & min size. */
+    fun isHeadTrackingSensorFrame(frame: ByteArray): Boolean =
+        frame.size >= 70 &&
+            frame[4] == AacpOpcodes.HEAD_TRACKING &&
+            frame[6] == 0x00.toByte() &&
+            frame[7] == 0x00.toByte() &&
+            frame[8] == 0x10.toByte() &&
+            frame[9] == 0x00.toByte() &&
+            (frame[10] == 0x44.toByte() || frame[10] == 0x45.toByte()) &&
+            frame[11] == 0x00.toByte()
+
     fun encodeControlCommand(id: ControlCommandId, value: ByteArray): ByteArray {
         val out = ByteArray(AacpOpcodes.HEADER.size + 7)
         System.arraycopy(AacpOpcodes.HEADER, 0, out, 0, 4)

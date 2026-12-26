@@ -2,6 +2,7 @@ package com.podspaw
 
 import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AppleProximityDecoder
+import com.podspaw.protocol.BluetoothCryptography
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadGestureEngine
 import com.podspaw.protocol.RomCompatibilityReason
@@ -36,6 +37,60 @@ class BleProximityAndHeadTest {
         assertTrue(status.caseCharging)
         assertTrue(status.lidOpen)
         assertFalse(status.exactPrecision)
+    }
+
+    @Test
+    fun unencryptedNullCaseBatteryClearsChargingFlag() {
+        val mfg = ByteArray(27)
+        mfg[0] = 0x07
+        mfg[1] = 0x19
+        mfg[2] = 0x01
+        mfg[3] = 0x27 // AirPods Pro 3 (0x2720)
+        mfg[4] = 0x20
+        mfg[5] = 0x20 // primaryLeft=1
+        mfg[6] = 0xFF.toByte() // both buds unknown
+        mfg[7] = 0x7F // case nibble = 0xF (unknown), all charging bits set (0x07)
+        mfg[8] = 0x08 // lid shut
+
+        val status = AppleProximityDecoder.decode("AA:BB:CC:DD:EE:FF", mfg)
+        assertNotNull(status)
+        assertEquals(null, status!!.leftBattery)
+        assertEquals(null, status.rightBattery)
+        assertEquals(null, status.caseBattery)
+        assertFalse(status.leftCharging)
+        assertFalse(status.rightCharging)
+        assertFalse(status.caseCharging)
+    }
+
+    @Test
+    fun decryptedSentinelFFClearsBatteryAndChargingFlags() {
+        val encKey = ByteArray(16) { (it + 1).toByte() }
+        val plain = ByteArray(16)
+        plain[1] = 0xFF.toByte() // left unknown (0xFF has bit 7 set)
+        plain[2] = 94.toByte()   // right 94% discharging
+        plain[3] = 0xFF.toByte() // case unknown (must NOT report charging=true)
+        // Encrypt with AES/ECB/NoPadding so decryptProximityTail recovers `plain`.
+        val cipher = javax.crypto.Cipher.getInstance("AES/ECB/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(encKey, "AES"))
+        val encrypted = cipher.doFinal(plain)
+        val mfg = ByteArray(27)
+        mfg[0] = 0x07
+        mfg[1] = 0x19
+        mfg[3] = 0x27
+        mfg[4] = 0x20
+        mfg[5] = 0x20 // primaryLeft=1 (flipped=false)
+        encrypted.copyInto(mfg, mfg.size - 16)
+
+        val status = AppleProximityDecoder.decode("AA:BB:CC:DD:EE:FF", mfg, encKey)
+        assertNotNull(status)
+        assertTrue(status!!.exactPrecision)
+        assertEquals(null, status.leftBattery)
+        assertFalse(status.leftCharging)
+        assertEquals(94, status.rightBattery)
+        assertFalse(status.rightCharging)
+        assertEquals(null, status.caseBattery)
+        assertFalse(status.caseCharging)
+        assertNotNull(BluetoothCryptography.decryptProximityTail(mfg, encKey))
     }
 
     @Test

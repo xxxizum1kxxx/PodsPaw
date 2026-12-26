@@ -99,7 +99,12 @@ class BluetoothAacpClient(
     )
     private var attConnectJob: Job? = null
     private var initJob: Job? = null
+    private var headTrackingFallbackJob: Job? = null
     @Volatile private var hasReceivedProximityKeys: Boolean = false
+    @Volatile private var headTrackingActive: Boolean = false
+    @Volatile private var headTrackingSensorPackets: Int = 0
+    @Volatile private var headTrackingDebugLogged: Int = 0
+    @Volatile private var sentLegacyHeadTracking: Boolean = false
     private val packetWriter = AacpPacketWriter(
         scope = scope,
         onWriteError = { t -> DiagnosticsLog.log("AACP", "Send failed: ${t.message}") },
@@ -170,6 +175,7 @@ class BluetoothAacpClient(
                 initJob = null
                 attConnectJob?.cancel()
                 attConnectJob = null
+                resetHeadTrackingState()
                 closeAacp()
             }
         }
@@ -223,6 +229,7 @@ class BluetoothAacpClient(
                 initJob = null
                 attConnectJob?.cancel()
                 attConnectJob = null
+                resetHeadTrackingState()
                 closeAacp()
             }
             if (stopBle) bleScanner.stop()
@@ -289,10 +296,64 @@ class BluetoothAacpClient(
     }
 
     fun send(packet: ByteArray): Boolean {
-        if (packet.size >= 11 && packet[4] == AacpOpcodes.CONTROL_COMMAND && packet[6] == ControlCommandId.LISTENING_MODE.code) {
-            Log.d("PodsPawAACP", "TX LISTENING_MODE: ${packet.toHexShort()}")
+        if (packet.size >= 7 && packet[0] == AacpOpcodes.HEADER_BYTE_0) {
+            when (packet[4]) {
+                AacpOpcodes.CONTROL_COMMAND -> {
+                    val cmdName = ControlCommandId.fromCode(packet[6])?.name ?: "UNKNOWN"
+                    Log.d(
+                        "PodsPawAACP",
+                        "TX CONTROL_COMMAND $cmdName (0x${(packet[6].toInt() and 0xFF).toString(16)}): ${packet.toHexShort()}",
+                    )
+                }
+                AacpOpcodes.HEAD_TRACKING -> {
+                    Log.d("PodsPawAACP", "TX HEAD_TRACKING (${packet.size}B): ${packet.toHexShort()}")
+                }
+            }
         }
         return packetWriter.enqueue(packet)
+    }
+
+    fun setHeadTracking(enabled: Boolean) {
+        headTrackingFallbackJob?.cancel()
+        headTrackingFallbackJob = null
+        headEngine.reset()
+        headTrackingDebugLogged = 0
+        headTrackingSensorPackets = 0
+
+        if (enabled) {
+            headTrackingActive = true
+            sentLegacyHeadTracking = false
+            val sessionToken = activeSessionToken
+            Log.d("PodsPawAACP", "Head tracking start (alternate packet first, session=$sessionToken)")
+            send(AacpPacketCodec.alternateStartHeadTrackingPacket())
+            headTrackingFallbackJob = scope.launch {
+                delay(1000L)
+                if (activeSessionToken != sessionToken || !headTrackingActive) return@launch
+                if (headTrackingSensorPackets == 0 && aacpSocket?.isConnected == true) {
+                    sentLegacyHeadTracking = true
+                    Log.d("PodsPawAACP", "No HEAD_TRACKING sensor frames after 1s; trying legacy start packet")
+                    send(AacpPacketCodec.startHeadTrackingPacket())
+                }
+            }
+        } else {
+            headTrackingActive = false
+            Log.d("PodsPawAACP", "Head tracking stop (sentLegacy=$sentLegacyHeadTracking)")
+            send(AacpPacketCodec.alternateStopHeadTrackingPacket())
+            if (sentLegacyHeadTracking) {
+                send(AacpPacketCodec.stopHeadTrackingPacket())
+                sentLegacyHeadTracking = false
+            }
+        }
+    }
+
+    private fun resetHeadTrackingState() {
+        headTrackingFallbackJob?.cancel()
+        headTrackingFallbackJob = null
+        headTrackingActive = false
+        headTrackingSensorPackets = 0
+        headTrackingDebugLogged = 0
+        sentLegacyHeadTracking = false
+        headEngine.reset()
     }
 
     fun writeAtt(handle: AttHandle, data: ByteArray) {
@@ -368,17 +429,18 @@ class BluetoothAacpClient(
                     Log.d("PodsPawAACP", "TX requestProximityKeys")
                     send(AacpPacketCodec.requestProximityKeysPacket())
 
-                    // One follow-up pass if battery or proximity keys haven't arrived yet.
+                    // Follow-up pass so SET_FEATURE_FLAGS (0x4D) and notifications stick reliably
+                    // after ATT attaches concurrently (needed for Adaptive mode & Conversation Awareness).
                     delay(2500L)
                     if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
                     val cur = PodsRepository.state.value
                     val missingBattery = !cur.leftBattery.isAvailable && !cur.rightBattery.isAvailable && !cur.caseBattery.isAvailable
-                    if (missingBattery || !hasReceivedProximityKeys) {
-                        Log.d("PodsPawAACP", "TX init retry (missingBattery=$missingBattery, keys=$hasReceivedProximityKeys)")
-                        send(AacpPacketCodec.setFeatureFlagsPacket())
-                        delay(150L)
-                        if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
-                        send(AacpPacketCodec.requestNotificationsPacket())
+                    Log.d("PodsPawAACP", "TX init pass 2 (missingBattery=$missingBattery, keys=$hasReceivedProximityKeys)")
+                    send(AacpPacketCodec.setFeatureFlagsPacket())
+                    delay(150L)
+                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
+                    send(AacpPacketCodec.requestNotificationsPacket())
+                    if (!hasReceivedProximityKeys) {
                         delay(150L)
                         if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
                         send(AacpPacketCodec.requestProximityKeysPacket())
@@ -406,6 +468,7 @@ class BluetoothAacpClient(
                     initJob = null
                     attConnectJob?.cancel()
                     attConnectJob = null
+                    resetHeadTrackingState()
                     closeAacp(expectedSocket = localSock)
                     true
                 } else {
@@ -491,6 +554,7 @@ class BluetoothAacpClient(
 
             AacpOpcodes.EAR_DETECTION -> {
                 val payload = frame.copyOfRange(6, frame.size)
+                Log.d("PodsPawAACP", "RX EAR_DETECTION (${frame.size}B): ${frame.toHexShort()}")
                 AacpPacketCodec.decodeEarDetection(payload)?.let { PodsRepository.updateEarDetection(it) }
             }
 
@@ -528,7 +592,13 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.HEAD_TRACKING -> {
+                if (headTrackingDebugLogged < 5) {
+                    headTrackingDebugLogged++
+                    Log.d("PodsPawAACP", "RX HEAD_TRACKING (${frame.size}B): ${frame.toHexShort(24)}")
+                }
+                if (frame.size < 60) return
                 headEngine.processPacket(frame)?.let { sample ->
+                    headTrackingSensorPackets++
                     PodsRepository.onHeadOrientation(sample)
                 }
             }
@@ -541,6 +611,7 @@ class BluetoothAacpClient(
 
             AacpOpcodes.CONVERSATION_AWARENESS -> {
                 val status = AacpPacketCodec.decodeConversationAwareness(frame) ?: return
+                Log.d("PodsPawAACP", "RX CONVERSATION_AWARENESS (${frame.size}B): ${frame.toHexShort()} status=$status")
                 DiagnosticsLog.log("CA", "Conversation awareness status=$status")
                 onConversationAwareness?.invoke(status)
             }

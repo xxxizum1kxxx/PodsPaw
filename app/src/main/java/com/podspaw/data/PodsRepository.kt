@@ -50,11 +50,13 @@ object PodsRepository {
 
     var onSendAacpPacket: ((ByteArray) -> Unit)? = null
     var onSendAttWrite: ((AttHandle, ByteArray) -> Unit)? = null
+    var onSetHeadTracking: ((Boolean) -> Unit)? = null
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
     var onCameraShutterTrigger: ((StemPressType, StemPressBudType) -> Unit)? = null
     var onStateUpdatedForNotification: ((PodsUiState) -> Unit)? = null
     var onPersistEqState: (() -> Unit)? = null
 
+    private var aacpCaseLive: Boolean = false
     private var lastHearingAidRaw: ByteArray? = null
     private val accommodationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val accommodationLock = Any()
@@ -277,10 +279,27 @@ object PodsRepository {
             DiagnosticsLog.log("Pods", "Stem camera trigger → ${after.cameraControlEnabled}")
         }
         if (after.headTrackingEnabled != before.headTrackingEnabled) {
-            emitAacp(
-                if (after.headTrackingEnabled) AacpPacketCodec.startHeadTrackingPacket()
-                else AacpPacketCodec.stopHeadTrackingPacket(),
-            )
+            if (!after.headTrackingEnabled) {
+                _state.update {
+                    it.copy(
+                        controls = it.controls.copy(
+                            headPitchDeg = 0f,
+                            headYawDeg = 0f,
+                            headRollDeg = 0f,
+                            headCalibrated = false,
+                        ),
+                    )
+                }
+            }
+            val callback = onSetHeadTracking
+            if (callback != null) {
+                callback(after.headTrackingEnabled)
+            } else {
+                emitAacp(
+                    if (after.headTrackingEnabled) AacpPacketCodec.alternateStartHeadTrackingPacket()
+                    else AacpPacketCodec.alternateStopHeadTrackingPacket(),
+                )
+            }
         }
     }
 
@@ -401,6 +420,7 @@ object PodsRepository {
     }
 
     fun onConnected(name: String, address: String?, model: AirPodsModelSpec) {
+        aacpCaseLive = false
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTED,
@@ -468,13 +488,21 @@ object PodsRepository {
                 )
             }
             if (current.aacpConnected) {
-                // Fill any battery component AACP hasn't populated yet without overriding live AACP readings.
+                // Fill missing battery components without overriding live AACP readings.
+                // When AACP reports the case disconnected, allow live (non-cached) BLE updates
+                // to refresh the case level and charging badge.
+                val nextCase = when {
+                    aacpCaseLive -> current.caseBattery
+                    !current.caseBattery.isAvailable -> bleCase ?: current.caseBattery
+                    !status.caseFromCache && bleCase != null -> bleCase
+                    else -> current.caseBattery
+                }
                 current.copy(
                     bleLidOpen = status.lidOpen,
                     bleExactPrecision = status.exactPrecision,
                     leftBattery = if (current.leftBattery.isAvailable) current.leftBattery else (bleLeft ?: current.leftBattery),
                     rightBattery = if (current.rightBattery.isAvailable) current.rightBattery else (bleRight ?: current.rightBattery),
-                    caseBattery = if (current.caseBattery.isAvailable) current.caseBattery else (bleCase ?: current.caseBattery),
+                    caseBattery = nextCase,
                 )
             } else {
                 current.copy(
@@ -521,6 +549,7 @@ object PodsRepository {
     }
 
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {
+        aacpCaseLive = false
         lastHearingAidRaw = null
         resetHeadphoneAccommodationDebounce()
         val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
@@ -537,6 +566,14 @@ object PodsRepository {
                 leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
                 rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
                 caseBattery = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
+                controls = it.controls.copy(
+                    headTrackingEnabled = false,
+                    headPitchDeg = 0f,
+                    headYawDeg = 0f,
+                    headRollDeg = 0f,
+                    headCalibrated = false,
+                    lastHeadGesture = null,
+                ),
             )
         }
         autoEq.onAirPodsConnectionChanged(connected = false, eqModelKey = null)
@@ -554,6 +591,7 @@ object PodsRepository {
                     BatteryComponent.LEFT, BatteryComponent.HEADSET -> left = r
                     BatteryComponent.RIGHT -> right = r
                     BatteryComponent.CASE -> {
+                        aacpCaseLive = r.isAvailable
                         // Match LibrePods battery.hpp: keep last valid case level when lid shuts
                         // and AACP reports the case as disconnected.
                         if (r.isAvailable || !case.isAvailable) {

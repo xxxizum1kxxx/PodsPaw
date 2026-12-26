@@ -436,4 +436,113 @@ class PodsRepositoryWiringTest {
         assertTrue(PodsRepository.state.value.caseBattery.isAvailable)
         assertEquals(62, PodsRepository.state.value.caseBattery.level)
     }
+
+    @Test
+    fun bleCaseRefreshRespectsLiveAacpAndCacheFlags() {
+        PodsRepository.onDisconnected()
+        PodsRepository.onConnected("AirPods Pro 3", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro3)
+        // Initial cached BLE fill populates missing case as NOT_CHARGING.
+        PodsRepository.onBleProximityUpdate(
+            BleProximityStatus(
+                address = "AA:BB:CC:11:22:33",
+                modelName = "AirPods Pro 3",
+                leftBattery = 90,
+                rightBattery = 92,
+                caseBattery = 78,
+                leftCharging = false,
+                rightCharging = false,
+                caseCharging = false,
+                leftInEar = true,
+                rightInEar = true,
+                lidOpen = false,
+                exactPrecision = true,
+                caseFromCache = true,
+            ),
+        )
+        assertEquals(78, PodsRepository.state.value.caseBattery.level)
+        assertFalse(PodsRepository.state.value.caseBattery.isCharging)
+
+        // While AACP case is disconnected, live BLE (!caseFromCache) refreshes case level & charging.
+        PodsRepository.onBleProximityUpdate(
+            BleProximityStatus(
+                address = "AA:BB:CC:11:22:33",
+                modelName = "AirPods Pro 3",
+                leftBattery = 90,
+                rightBattery = 92,
+                caseBattery = 79,
+                leftCharging = false,
+                rightCharging = false,
+                caseCharging = true,
+                leftInEar = true,
+                rightInEar = true,
+                lidOpen = true,
+                exactPrecision = true,
+                caseFromCache = false,
+            ),
+        )
+        assertEquals(79, PodsRepository.state.value.caseBattery.level)
+        assertTrue(PodsRepository.state.value.caseBattery.isCharging)
+
+        // Cached closed-case BLE must NOT clobber the already-populated case battery.
+        PodsRepository.onBleProximityUpdate(
+            BleProximityStatus(
+                address = "AA:BB:CC:11:22:33",
+                modelName = "AirPods Pro 3",
+                leftBattery = 90,
+                rightBattery = 92,
+                caseBattery = 50,
+                leftCharging = false,
+                rightCharging = false,
+                caseCharging = false,
+                leftInEar = true,
+                rightInEar = true,
+                lidOpen = false,
+                exactPrecision = true,
+                caseFromCache = true,
+            ),
+        )
+        assertEquals(79, PodsRepository.state.value.caseBattery.level)
+
+        // Live AACP case reading always wins over BLE.
+        PodsRepository.updateBatteries(
+            listOf(BatteryReading(BatteryComponent.CASE, 81, BatteryStatus.NOT_CHARGING)),
+        )
+        PodsRepository.onBleProximityUpdate(
+            BleProximityStatus(
+                address = "AA:BB:CC:11:22:33",
+                modelName = "AirPods Pro 3",
+                leftBattery = 90,
+                rightBattery = 92,
+                caseBattery = 40,
+                leftCharging = false,
+                rightCharging = false,
+                caseCharging = true,
+                leftInEar = true,
+                rightInEar = true,
+                lidOpen = true,
+                exactPrecision = true,
+                caseFromCache = false,
+            ),
+        )
+        assertEquals(81, PodsRepository.state.value.caseBattery.level)
+        assertFalse(PodsRepository.state.value.caseBattery.isCharging)
+    }
+
+    @Test
+    fun onDisconnectedResetsHeadTrackingStateAndOrientation() {
+        PodsRepository.updateControls { it.copy(headTrackingEnabled = true) }
+        PodsRepository.onHeadOrientation(
+            com.podspaw.protocol.HeadOrientationSample(pitchDeg = 12f, yawDeg = -18f, rollDeg = 5f, calibrated = true),
+        )
+        assertTrue(PodsRepository.state.value.controls.headTrackingEnabled)
+        assertTrue(PodsRepository.state.value.controls.headCalibrated)
+
+        PodsRepository.onDisconnected()
+        val c = PodsRepository.state.value.controls
+        assertFalse(c.headTrackingEnabled)
+        assertFalse(c.headCalibrated)
+        assertEquals(0f, c.headPitchDeg, 1e-4f)
+        assertEquals(0f, c.headYawDeg, 1e-4f)
+        assertEquals(0f, c.headRollDeg, 1e-4f)
+    }
 }

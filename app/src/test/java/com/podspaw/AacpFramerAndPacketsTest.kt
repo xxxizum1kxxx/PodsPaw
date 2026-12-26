@@ -85,6 +85,42 @@ class AacpFramerAndPacketsTest {
         )
         assertArrayEquals(expectedStart, AacpPacketCodec.startHeadTrackingPacket())
         assertArrayEquals(expectedStop, AacpPacketCodec.stopHeadTrackingPacket())
+
+        val expectedAltStart = byteArrayOf(
+            0x04, 0x00, 0x04, 0x00, 0x17, 0x00,
+            0x00, 0x00, 0x10, 0x00, 0x0F, 0x00, 0x08, 0x73,
+            0x42, 0x0B, 0x08, 0x10, 0x10, 0x02, 0x1A, 0x05,
+            0x01, 0x40, 0x9C.toByte(), 0x00, 0x00,
+        )
+        val expectedAltStop = byteArrayOf(
+            0x04, 0x00, 0x04, 0x00, 0x17, 0x00,
+            0x00, 0x00, 0x10, 0x00, 0x0F, 0x00, 0x08, 0x75,
+            0x42, 0x0B, 0x08, 0x10, 0x10, 0x02, 0x1A, 0x05,
+            0x01, 0x00, 0x00, 0x00, 0x00,
+        )
+        assertArrayEquals(expectedAltStart, AacpPacketCodec.alternateStartHeadTrackingPacket())
+        assertArrayEquals(expectedAltStop, AacpPacketCodec.alternateStopHeadTrackingPacket())
+    }
+
+    @Test
+    fun framerHandlesCoalescedAndFragmentedHeadTrackingFrames() {
+        val framer = AacpStreamFramer()
+        val payloadLen = 0x44 // 68 bytes -> total 80 bytes
+        val ht = ByteArray(12 + payloadLen)
+        ht[0] = 0x04; ht[2] = 0x04
+        ht[4] = AacpOpcodes.HEAD_TRACKING
+        ht[8] = 0x10
+        ht[10] = payloadLen.toByte()
+        ht[11] = 0x00
+        val mode = AacpPacketCodec.encodeListeningMode(ListeningMode.ANC)
+        val combined = ht + mode
+
+        assertTrue(AacpPacketCodec.isHeadTrackingSensorFrame(ht))
+        assertEquals(emptyList<ByteArray>(), framer.feed(combined.copyOfRange(0, 30)))
+        val out = framer.feed(combined.copyOfRange(30, combined.size))
+        assertEquals(2, out.size)
+        assertArrayEquals(ht, out[0])
+        assertArrayEquals(mode, out[1])
     }
 
     @Test

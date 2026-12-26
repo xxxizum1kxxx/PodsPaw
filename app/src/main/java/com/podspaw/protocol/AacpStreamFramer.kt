@@ -99,6 +99,12 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
             AacpOpcodes.CONTROL_COMMAND -> 11
             AacpOpcodes.CONVERSATION_AWARENESS -> 10
             AacpOpcodes.CUSTOM_EQ -> 13
+            AacpOpcodes.HEAD_TRACKING -> {
+                if (data.size < 12) return null
+                val payloadLen = (data[10].toInt() and 0xFF) or ((data[11].toInt() and 0xFF) shl 8)
+                if (payloadLen <= 0 || payloadLen > 512) return null
+                12 + payloadLen
+            }
             AacpOpcodes.HEADPHONE_ACCOMMODATION -> 140
             AacpOpcodes.CONNECTED_DEVICES -> {
                 if (data.size < 9) return null

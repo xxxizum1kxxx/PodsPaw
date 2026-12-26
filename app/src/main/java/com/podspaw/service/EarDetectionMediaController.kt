@@ -66,7 +66,7 @@ class EarDetectionMediaController(private val context: Context) {
                     DiagnosticsLog.log("CA", "Ducked volume $current -> $target")
                 }
             }
-            6, 8, 9 -> {
+            3, 6, 8, 9 -> {
                 val restore = preDuckVolume ?: return
                 preDuckVolume = null
                 val current = am.getStreamVolume(AudioManager.STREAM_MUSIC)
