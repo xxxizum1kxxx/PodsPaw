@@ -21,7 +21,7 @@
     <!-- Listening modes -->
     <string name="mode_off">Off</string>
     <string name="mode_transparency">Transparency</string>
-    <string name="mode_transparency_short">Clear</string>
+    <string name="mode_transparency_short">Transparency</string>
     <string name="mode_adaptive">Adaptive</string>
     <string name="mode_anc">Noise Cancellation</string>
     <string name="mode_anc_short">ANC</string>
@@ -88,6 +88,15 @@
     <string name="eq_copied">Copied</string>
     <string name="eq_imported">Imported</string>
     <string name="eq_import_empty">No valid filter lines found</string>
+    <string name="eq_import_blank">Paste an Equalizer APO profile first</string>
+    <string name="eq_import_name_label">Preset name (optional)</string>
+    <string name="eq_import_name_hint">e.g. Warm Bass</string>
+    <string name="eq_manage_preset">Manage custom preset</string>
+    <string name="eq_preset_name_label">Preset name</string>
+    <string name="eq_preset_name_empty">Enter a preset name</string>
+    <string name="eq_preset_deleted">Deleted</string>
+    <string name="eq_preset_renamed">Renamed</string>
+    <string name="eq_edit_preset">Edit preset</string>
     <string name="eq_band_freq">Frequency</string>
     <string name="eq_band_gain">Gain</string>
     <string name="eq_band_q">Q factor</string>
@@ -103,6 +112,23 @@
     <string name="eq_bass_shelf">Bass shelf</string>
     <string name="eq_spectral_tilt">Spectral tilt</string>
     <string name="eq_treble_guard">Guard above 8 kHz</string>
+    <string name="eq_mode_simple">Simple</string>
+    <string name="eq_mode_pro">Pro</string>
+    <string name="eq_tone_section">Tone</string>
+    <string name="eq_tone_bass">Bass</string>
+    <string name="eq_tone_warmth">Warmth</string>
+    <string name="eq_preset_balanced">Balanced</string>
+    <string name="eq_preset_neutral">Neutral</string>
+    <string name="eq_preset_harman">Harman</string>
+    <string name="eq_preset_flat">Flat</string>
+    <string name="eq_preset_warm">Warm</string>
+    <string name="eq_preset_smooth">Smooth</string>
+    <string name="eq_preset_custom">Custom</string>
+    <string name="eq_undo">Undo</string>
+    <string name="eq_reset">Reset</string>
+    <string name="eq_band_deleted">Band deleted</string>
+    <string name="eq_profile_reset">Reset to default</string>
+    <string name="eq_undone">Undone</string>
 
     <!-- Controls & Hearing -->
     <string name="controls_press_hold">Press and hold</string>
@@ -204,6 +230,9 @@
     <string name="settings_auto_connect">Auto-connect</string>
     <string name="settings_ear_play_pause">Ear detection playback</string>
     <string name="settings_diagnostics">Diagnostics</string>
+    <string name="settings_advanced_diagnostics">Advanced &amp; diagnostics</string>
+    <string name="settings_advanced_diagnostics_sub">Compatibility, logs, preview mode</string>
+    <string name="settings_preview_mode_sub">Simulate connected AirPods without hardware</string>
     <string name="settings_copy_diag">Copy</string>
     <string name="settings_share_diag">Share</string>
     <string name="settings_clear_logs">Clear logs</string>
@@ -231,6 +260,8 @@
     <string name="speed_default">Default</string>
     <string name="speed_slower">Slower</string>
     <string name="speed_slowest">Slowest</string>
+    <string name="duration_shorter">Shorter</string>
+    <string name="duration_shortest">Shortest</string>
     <string name="mic_auto">Automatic</string>
     <string name="mic_left">Left</string>
     <string name="mic_right">Right</string>

@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
  * through [onSendAacpPacket] / [onSendAttWrite] (verified by `PodsRepositoryWiringTest`).
  */
 object PodsRepository {
-    val autoEq = AutoEqController(onPersist = { onPersistEqState?.invoke() })
+    val autoEq = AutoEqController(onPersist = { persistEqState() })
 
     private val _state = MutableStateFlow(PodsUiState())
     val state: StateFlow<PodsUiState> = _state.asStateFlow()
@@ -531,9 +531,12 @@ object PodsRepository {
 
     fun selectProfile(profile: AutoEqProfile) {
         autoEq.selectProfile(profile)
-        AppSettings.set(AppSettings.autoEqSelectedProfileId, profile.id)
-        onPersistEqState?.invoke()
         notifyObserver()
+    }
+
+    private fun persistEqState() {
+        AppSettings.set(AppSettings.autoEqSelectedProfileId, autoEq.state.value.activeProfile.id)
+        onPersistEqState?.invoke()
     }
 
     fun activeEqTag(): String? {

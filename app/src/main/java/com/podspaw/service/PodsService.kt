@@ -1,6 +1,7 @@
 package com.podspaw.service
 
 import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
 import android.app.Service
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
@@ -46,7 +47,6 @@ class PodsService : Service() {
             when (intent?.action) {
                 PodsNotificationManager.ACTION_CYCLE_ANC -> {
                     PodsRepository.cycleListeningMode()
-                    syncSurface()
                 }
                 PodsNotificationManager.ACTION_TOGGLE_EQ -> {
                     PodsRepository.autoEq.toggleBypass()
@@ -56,7 +56,6 @@ class PodsService : Service() {
                     val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
                     if (code in 1..4) {
                         PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
-                        syncSurface()
                     }
                 }
             }
@@ -78,7 +77,6 @@ class PodsService : Service() {
                     DiagnosticsLog.log("Service", "AirPods ACL disconnected (${device?.address})")
                     PodsRepository.onDisconnected()
                     mediaController.reset()
-                    syncSurface()
                 }
                 "android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION" -> {
                     val sessionId = intent.getIntExtra("android.media.extra.AUDIO_SESSION", -1)
@@ -162,16 +160,18 @@ class PodsService : Service() {
         return START_STICKY
     }
 
+    @Synchronized
     private fun promoteToForegroundIfNeeded(
         state: PodsUiState = PodsRepository.state.value,
         activeEqTag: String? = PodsRepository.activeEqTag(),
-    ) {
-        if (isForeground) return
+    ): Notification? {
+        if (isForeground) return null
+        val showActions = AppSettings.liveNotificationActions.value
         val notification = if (state.isConnected) {
             notificationManager.buildLiveNotification(
                 state = state,
                 activeEqTag = activeEqTag,
-                showActions = AppSettings.liveNotificationActions.value,
+                showActions = showActions,
             )
         } else {
             notificationManager.buildLiveNotification(
@@ -180,31 +180,44 @@ class PodsService : Service() {
                 showActions = false,
             )
         }
-        try {
+        return try {
             startForeground(
                 PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
             )
             isForeground = true
+            if (state.isConnected) {
+                notificationManager.markLiveNotificationPosted(
+                    state = state,
+                    activeEqTag = activeEqTag,
+                    showActions = showActions,
+                )
+            }
+            null
         } catch (e: ForegroundServiceStartNotAllowedException) {
             DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
+            if (state.isConnected) notification else null
         } catch (t: Throwable) {
             DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
+            if (state.isConnected) notification else null
         }
     }
 
+    @Synchronized
     private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqTag = PodsRepository.activeEqTag()
+        var fallbackLiveNotification: Notification? = null
 
         if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
-            promoteToForegroundIfNeeded(state = state, activeEqTag = eqTag)
+            fallbackLiveNotification = promoteToForegroundIfNeeded(state = state, activeEqTag = eqTag)
         } else if (isForeground && (!AppSettings.liveNotificationEnabled.value || !AppSettings.silentStandbyMonitor.value)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
+            notificationManager.onForegroundRemoved()
         }
-        notificationManager.update(state, eqTag)
+        notificationManager.update(state, eqTag, fallbackLiveNotification = fallbackLiveNotification)
         PodsWidgetUpdater.updateAll(this, state)
     }
 
