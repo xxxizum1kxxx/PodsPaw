@@ -21,6 +21,15 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import java.util.UUID
 
+enum class EqUndoAction {
+    BAND_DELETED,
+    BAND_EDITED,
+    BAND_ADDED,
+    BAND_TOGGLED,
+    BAND_DRAGGED,
+    PROFILE_RESET,
+}
+
 sealed interface AutoEqEngineStatus {
     data object Active127Band : AutoEqEngineStatus
     data object DegradedLegacyFallback : AutoEqEngineStatus
@@ -52,7 +61,12 @@ data class AutoEqUiState(
     val activeSessionsCount: Int = 0,
     val engineStatus: AutoEqEngineStatus = AutoEqEngineStatus.Standby(),
     val projectedPreampDb: Double = -4.8,
+    val canUndo: Boolean = false,
+    val lastUndoAction: EqUndoAction? = null,
 ) {
+    /** Whether the active profile is a modified custom profile that can be reset to built-in default. */
+    val isModifiedCustomProfile: Boolean
+        get() = !activeProfile.isBuiltIn
     /**
      * Whether a backend should remain attached to the audio HAL right now (stays `true` during
      * A/B bypass and voice-call yield so mute/unmute is click-free and instantaneous without
@@ -88,9 +102,39 @@ class AutoEqController(
     private val _state = MutableStateFlow(AutoEqUiState())
     val state: StateFlow<AutoEqUiState> = _state.asStateFlow()
 
+    private data class UndoSnapshot(
+        val activeProfile: AutoEqProfile,
+        val customProfiles: List<AutoEqProfile>,
+        val modelProfileSelection: Map<String, String>,
+        val action: EqUndoAction,
+    )
+
     private val workerScope = CoroutineScope(SupervisorJob() + workerDispatcher)
     private val backends = LinkedHashMap<Int, EqBackend>()
     private val openSessions = LinkedHashSet<Int>()
+    private val undoStack = ArrayDeque<UndoSnapshot>()
+    private var pendingDragSnapshot: UndoSnapshot? = null
+
+    private companion object {
+        const val MAX_UNDO_HISTORY = 30
+    }
+
+    private fun captureSnapshotLocked(action: EqUndoAction): UndoSnapshot {
+        val current = _state.value
+        return UndoSnapshot(
+            activeProfile = current.activeProfile,
+            customProfiles = current.customProfiles,
+            modelProfileSelection = current.modelProfileSelection,
+            action = action,
+        )
+    }
+
+    private fun pushUndoLocked(snapshot: UndoSnapshot) {
+        undoStack.addLast(snapshot)
+        while (undoStack.size > MAX_UNDO_HISTORY) {
+            undoStack.removeFirst()
+        }
+    }
 
     private var workerRunning: Boolean = false
     private var pendingReconcile: Boolean = false
@@ -138,7 +182,11 @@ class AutoEqController(
                 modelProfileSelection = nextModelProfileSelection,
                 tilt = nextTilt,
                 bypassedPackages = nextBypassedPackages,
+                canUndo = false,
+                lastUndoAction = null,
             )
+            undoStack.clear()
+            pendingDragSnapshot = null
             val next = if (!nextBase.shouldAttachBackend) {
                 nextBase.copy(
                     engineStatus = computeEngineStatus(nextBase, targetSessions = emptySet()),
@@ -322,8 +370,43 @@ class AutoEqController(
         }
     }
 
-    fun updateActiveProfileBands(profile: AutoEqProfile, persistNow: Boolean = true) {
+    fun beginDragEdit() {
         synchronized(lock) {
+            if (pendingDragSnapshot == null) {
+                pendingDragSnapshot = captureSnapshotLocked(EqUndoAction.BAND_DRAGGED)
+            }
+        }
+    }
+
+    fun endDragEdit() {
+        var shouldPersist = false
+        synchronized(lock) {
+            val snapshot = pendingDragSnapshot
+            pendingDragSnapshot = null
+            if (snapshot != null && snapshot.activeProfile != _state.value.activeProfile) {
+                pushUndoLocked(snapshot)
+                _state.update {
+                    it.copy(
+                        canUndo = undoStack.isNotEmpty(),
+                        lastUndoAction = undoStack.lastOrNull()?.action,
+                    )
+                }
+                shouldPersist = true
+            }
+        }
+        if (shouldPersist) persist()
+    }
+
+    fun updateActiveProfileBands(
+        profile: AutoEqProfile,
+        persistNow: Boolean = true,
+        recordUndo: Boolean = true,
+        action: EqUndoAction = EqUndoAction.BAND_EDITED,
+    ) {
+        synchronized(lock) {
+            if (recordUndo) {
+                pushUndoLocked(captureSnapshotLocked(action))
+            }
             _state.update { current ->
                 val updatedCustom = if (profile.isBuiltIn) {
                     current.customProfiles
@@ -337,11 +420,67 @@ class AutoEqController(
                     activeProfile = profile,
                     customProfiles = updatedCustom,
                     modelProfileSelection = updatedMap,
+                    canUndo = undoStack.isNotEmpty(),
+                    lastUndoAction = undoStack.lastOrNull()?.action,
                 )
             }
         }
         scheduleReconcile(immediateDisable = false)
-        if (persistNow) persist()
+        if (persistNow && recordUndo) persist()
+    }
+
+    fun undo(): Boolean {
+        val undone = synchronized(lock) {
+            pendingDragSnapshot = null
+            val snapshot = if (undoStack.isNotEmpty()) undoStack.removeLast() else return false
+            _state.update { current ->
+                current.copy(
+                    activeProfile = snapshot.activeProfile,
+                    customProfiles = snapshot.customProfiles,
+                    modelProfileSelection = snapshot.modelProfileSelection,
+                    canUndo = undoStack.isNotEmpty(),
+                    lastUndoAction = undoStack.lastOrNull()?.action,
+                )
+            }
+            true
+        }
+        if (undone) {
+            scheduleReconcile(immediateDisable = false)
+            persist()
+        }
+        return undone
+    }
+
+    fun resetToDefault(modelKey: String? = null) {
+        val changed = synchronized(lock) {
+            pendingDragSnapshot = null
+            val current = _state.value
+            val targetModelKey = modelKey ?: current.activeProfile.modelKey
+            val builtIn = BuiltInEqCatalog.defaultForModel(targetModelKey)
+            if (current.activeProfile == builtIn) return
+            pushUndoLocked(captureSnapshotLocked(EqUndoAction.PROFILE_RESET))
+            val customModelId = "custom_$targetModelKey"
+            val cleanedCustom = if (current.activeProfile.id == customModelId) {
+                current.customProfiles.filterNot { it.id == customModelId }
+            } else {
+                current.customProfiles
+            }
+            val updatedMap = current.modelProfileSelection + (builtIn.modelKey to builtIn.id)
+            _state.update {
+                it.copy(
+                    activeProfile = builtIn,
+                    customProfiles = cleanedCustom,
+                    modelProfileSelection = updatedMap,
+                    canUndo = undoStack.isNotEmpty(),
+                    lastUndoAction = undoStack.lastOrNull()?.action,
+                )
+            }
+            true
+        }
+        if (changed) {
+            scheduleReconcile(immediateDisable = false)
+            persist()
+        }
     }
 
     fun addCustomProfile(profile: AutoEqProfile) {
