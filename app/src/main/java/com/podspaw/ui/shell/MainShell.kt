@@ -75,7 +75,10 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.feature.controls.CallsAndMicScreen
 import com.podspaw.feature.controls.ControlsScreen
+import com.podspaw.feature.controls.HeadTrackingScreen
+import com.podspaw.feature.controls.StemTimingScreen
 import com.podspaw.feature.dashboard.DashboardScreen
 import com.podspaw.feature.eq.AutoEqScreen
 import com.podspaw.feature.hearing.HearingScreen
@@ -159,6 +162,9 @@ enum class PodsTab(
 enum class SubDestination {
     NONE,
     CONTROLS,
+    HEAD_TRACKING,
+    STEM_TIMING,
+    CALLS_AND_MIC,
     HEARING,
     ONBOARDING,
     ADVANCED_DIAGNOSTICS,
@@ -545,7 +551,15 @@ private fun SubDestinationContent(
     onOnboardingDone: () -> Unit,
 ) {
     when (destination) {
-        SubDestination.CONTROLS -> ControlsScreen(onBack = onBack)
+        SubDestination.CONTROLS -> ControlsScreen(
+            onBack = onBack,
+            onOpenHeadTracking = { onPush(SubDestination.HEAD_TRACKING) },
+            onOpenStemTiming = { onPush(SubDestination.STEM_TIMING) },
+            onOpenCallsAndMic = { onPush(SubDestination.CALLS_AND_MIC) },
+        )
+        SubDestination.HEAD_TRACKING -> HeadTrackingScreen(onBack = onBack)
+        SubDestination.STEM_TIMING -> StemTimingScreen(onBack = onBack)
+        SubDestination.CALLS_AND_MIC -> CallsAndMicScreen(onBack = onBack)
         SubDestination.HEARING -> HearingScreen(onBack = onBack)
         SubDestination.ONBOARDING -> OnboardingScreen(onDone = onOnboardingDone)
         SubDestination.ADVANCED_DIAGNOSTICS -> AdvancedDiagnosticsScreen(onBack = onBack)

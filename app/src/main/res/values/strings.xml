@@ -57,7 +57,7 @@
 
     <!-- Feature entries -->
     <string name="entry_controls">Controls &amp; gestures</string>
-    <string name="entry_controls_sub">Stem press, calls, head gestures</string>
+    <string name="entry_controls_sub">Press, gestures, calls, device</string>
     <string name="entry_hearing">Hearing &amp; transparency</string>
     <string name="entry_hearing_sub">Amplification, balance, protection</string>
     <string name="entry_hardware">Device info &amp; rename</string>
@@ -165,7 +165,26 @@
     <string name="eq_undone">Undone</string>
 
     <!-- Controls & Hearing -->
+    <string name="status_on">On</string>
+    <string name="status_off">Off</string>
+    <string name="status_custom">Custom</string>
+    <string name="status_tracking">Tracking</string>
     <string name="controls_head_section">Head</string>
+    <string name="controls_gestures_section">Gestures &amp; interaction</string>
+    <string name="controls_calls_audio_section">Calls &amp; audio</string>
+    <string name="controls_device_section">Device &amp; battery</string>
+    <string name="controls_stem_press_section">Stem press</string>
+    <string name="controls_volume_section">Volume control</string>
+    <string name="controls_head_entry">Head tracking &amp; gestures</string>
+    <string name="controls_head_entry_sub">Live orientation, nod and shake</string>
+    <string name="controls_head_tracking_sub">Stream live 3-axis orientation</string>
+    <string name="controls_head_gestures_sub">Nod to answer, shake to decline calls</string>
+    <string name="controls_timing_entry">Press timing &amp; touch</string>
+    <string name="controls_timing_entry_sub">Press speed, hold duration</string>
+    <string name="controls_timing_entry_sub_swipe">Press speed, hold duration, volume swipe</string>
+    <string name="controls_calls_entry">Calls &amp; microphone</string>
+    <string name="controls_calls_entry_sub">Call actions, microphone side</string>
+    <string name="controls_device_name">Device name</string>
     <string name="controls_rhythm_section">Rhythm</string>
     <string name="controls_wear_section">Wear</string>
     <string name="controls_press_hold">Press and hold</string>

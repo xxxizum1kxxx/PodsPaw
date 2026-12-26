@@ -57,7 +57,7 @@
 
     <!-- Feature entries -->
     <string name="entry_controls">控制与手势</string>
-    <string name="entry_controls_sub">按住耳机柄、通话、头部手势</string>
+    <string name="entry_controls_sub">按压、手势、通话与设备</string>
     <string name="entry_hearing">听力与通透</string>
     <string name="entry_hearing_sub">放大、平衡、听力保护</string>
     <string name="entry_hardware">设备信息与重命名</string>
@@ -165,7 +165,26 @@
     <string name="eq_undone">已撤销</string>
 
     <!-- Controls & Hearing -->
+    <string name="status_on">开启</string>
+    <string name="status_off">关闭</string>
+    <string name="status_custom">自定义</string>
+    <string name="status_tracking">追踪中</string>
     <string name="controls_head_section">头部</string>
+    <string name="controls_gestures_section">手势与交互</string>
+    <string name="controls_calls_audio_section">通话与音频</string>
+    <string name="controls_device_section">设备与电池</string>
+    <string name="controls_stem_press_section">耳机柄按压</string>
+    <string name="controls_volume_section">音量控制</string>
+    <string name="controls_head_entry">头部追踪与手势</string>
+    <string name="controls_head_entry_sub">实时姿态、点头与摇头手势</string>
+    <string name="controls_head_tracking_sub">实时显示三轴头部姿态</string>
+    <string name="controls_head_gestures_sub">点头接听，摇头拒接来电</string>
+    <string name="controls_timing_entry">按压节奏与触控</string>
+    <string name="controls_timing_entry_sub">按压速度与按住时长</string>
+    <string name="controls_timing_entry_sub_swipe">按压速度、按住时长与滑动调音量</string>
+    <string name="controls_calls_entry">通话与麦克风</string>
+    <string name="controls_calls_entry_sub">通话按键与麦克风方向</string>
+    <string name="controls_device_name">设备名称</string>
     <string name="controls_rhythm_section">节奏</string>
     <string name="controls_wear_section">佩戴</string>
     <string name="controls_press_hold">按住操作</string>
