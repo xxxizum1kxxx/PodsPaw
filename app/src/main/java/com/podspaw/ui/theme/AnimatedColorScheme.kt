@@ -13,8 +13,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,7 +71,7 @@ fun animateColorScheme(
     val localScope = rememberCoroutineScope()
     val transition = sharedTransition ?: remember { ColorSchemeTransition(localScope) }
     val displayed = transition.currentOrInitial(targetColorScheme)
-    SideEffect { transition.animateTo(targetColorScheme, darkTheme, spec) }
+    SideEffect { transition.animateTo(targetColorScheme, spec) }
     return displayed
 }
 
@@ -88,7 +86,6 @@ class ColorSchemeTransition(private val scope: CoroutineScope) {
 
     internal fun animateTo(
         destination: ColorScheme,
-        darkTheme: Boolean,
         spec: FiniteAnimationSpec<Float>,
     ) {
         // Multiple windows observe the same target. Attaching another window
@@ -107,7 +104,7 @@ class ColorSchemeTransition(private val scope: CoroutineScope) {
                     displayed = if (step == COLOR_WASH_STEPS) {
                         destination
                     } else {
-                        lerpColorScheme(from, destination, step / COLOR_WASH_STEPS.toFloat(), darkTheme)
+                        lerpColorScheme(from, destination, step / COLOR_WASH_STEPS.toFloat())
                     }
                 }
             }
@@ -172,121 +169,67 @@ private fun sameAnimatedTokens(a: ColorScheme, b: ColorScheme): Boolean =
 
 /**
  * Lerps all 48 tokens (the 12 Fixed-tone ones included, so a component reading
- * them never flashes the builders' baseline purple mid-wash) and rebuilds the
- * scheme via [darkColorScheme] / [lightColorScheme].
+ * them never flashes baseline defaults mid-wash) and rebuilds the scheme via
+ * the [ColorScheme] constructor directly.
  */
-private fun lerpColorScheme(
+internal fun lerpColorScheme(
     from: ColorScheme,
     to: ColorScheme,
     fraction: Float,
-    darkTheme: Boolean,
 ): ColorScheme {
     fun token(select: (ColorScheme) -> Color): Color =
         lerp(select(from), select(to), fraction)
 
-    return if (darkTheme) {
-        darkColorScheme(
-            primary = token { it.primary },
-            onPrimary = token { it.onPrimary },
-            primaryContainer = token { it.primaryContainer },
-            onPrimaryContainer = token { it.onPrimaryContainer },
-            inversePrimary = token { it.inversePrimary },
-            secondary = token { it.secondary },
-            onSecondary = token { it.onSecondary },
-            secondaryContainer = token { it.secondaryContainer },
-            onSecondaryContainer = token { it.onSecondaryContainer },
-            tertiary = token { it.tertiary },
-            onTertiary = token { it.onTertiary },
-            tertiaryContainer = token { it.tertiaryContainer },
-            onTertiaryContainer = token { it.onTertiaryContainer },
-            background = token { it.background },
-            onBackground = token { it.onBackground },
-            surface = token { it.surface },
-            onSurface = token { it.onSurface },
-            surfaceVariant = token { it.surfaceVariant },
-            onSurfaceVariant = token { it.onSurfaceVariant },
-            surfaceTint = token { it.surfaceTint },
-            inverseSurface = token { it.inverseSurface },
-            inverseOnSurface = token { it.inverseOnSurface },
-            error = token { it.error },
-            onError = token { it.onError },
-            errorContainer = token { it.errorContainer },
-            onErrorContainer = token { it.onErrorContainer },
-            outline = token { it.outline },
-            outlineVariant = token { it.outlineVariant },
-            scrim = token { it.scrim },
-            surfaceBright = token { it.surfaceBright },
-            surfaceDim = token { it.surfaceDim },
-            surfaceContainer = token { it.surfaceContainer },
-            surfaceContainerHigh = token { it.surfaceContainerHigh },
-            surfaceContainerHighest = token { it.surfaceContainerHighest },
-            surfaceContainerLow = token { it.surfaceContainerLow },
-            surfaceContainerLowest = token { it.surfaceContainerLowest },
-            primaryFixed = token { it.primaryFixed },
-            primaryFixedDim = token { it.primaryFixedDim },
-            onPrimaryFixed = token { it.onPrimaryFixed },
-            onPrimaryFixedVariant = token { it.onPrimaryFixedVariant },
-            secondaryFixed = token { it.secondaryFixed },
-            secondaryFixedDim = token { it.secondaryFixedDim },
-            onSecondaryFixed = token { it.onSecondaryFixed },
-            onSecondaryFixedVariant = token { it.onSecondaryFixedVariant },
-            tertiaryFixed = token { it.tertiaryFixed },
-            tertiaryFixedDim = token { it.tertiaryFixedDim },
-            onTertiaryFixed = token { it.onTertiaryFixed },
-            onTertiaryFixedVariant = token { it.onTertiaryFixedVariant },
-        )
-    } else {
-        lightColorScheme(
-            primary = token { it.primary },
-            onPrimary = token { it.onPrimary },
-            primaryContainer = token { it.primaryContainer },
-            onPrimaryContainer = token { it.onPrimaryContainer },
-            inversePrimary = token { it.inversePrimary },
-            secondary = token { it.secondary },
-            onSecondary = token { it.onSecondary },
-            secondaryContainer = token { it.secondaryContainer },
-            onSecondaryContainer = token { it.onSecondaryContainer },
-            tertiary = token { it.tertiary },
-            onTertiary = token { it.onTertiary },
-            tertiaryContainer = token { it.tertiaryContainer },
-            onTertiaryContainer = token { it.onTertiaryContainer },
-            background = token { it.background },
-            onBackground = token { it.onBackground },
-            surface = token { it.surface },
-            onSurface = token { it.onSurface },
-            surfaceVariant = token { it.surfaceVariant },
-            onSurfaceVariant = token { it.onSurfaceVariant },
-            surfaceTint = token { it.surfaceTint },
-            inverseSurface = token { it.inverseSurface },
-            inverseOnSurface = token { it.inverseOnSurface },
-            error = token { it.error },
-            onError = token { it.onError },
-            errorContainer = token { it.errorContainer },
-            onErrorContainer = token { it.onErrorContainer },
-            outline = token { it.outline },
-            outlineVariant = token { it.outlineVariant },
-            scrim = token { it.scrim },
-            surfaceBright = token { it.surfaceBright },
-            surfaceDim = token { it.surfaceDim },
-            surfaceContainer = token { it.surfaceContainer },
-            surfaceContainerHigh = token { it.surfaceContainerHigh },
-            surfaceContainerHighest = token { it.surfaceContainerHighest },
-            surfaceContainerLow = token { it.surfaceContainerLow },
-            surfaceContainerLowest = token { it.surfaceContainerLowest },
-            primaryFixed = token { it.primaryFixed },
-            primaryFixedDim = token { it.primaryFixedDim },
-            onPrimaryFixed = token { it.onPrimaryFixed },
-            onPrimaryFixedVariant = token { it.onPrimaryFixedVariant },
-            secondaryFixed = token { it.secondaryFixed },
-            secondaryFixedDim = token { it.secondaryFixedDim },
-            onSecondaryFixed = token { it.onSecondaryFixed },
-            onSecondaryFixedVariant = token { it.onSecondaryFixedVariant },
-            tertiaryFixed = token { it.tertiaryFixed },
-            tertiaryFixedDim = token { it.tertiaryFixedDim },
-            onTertiaryFixed = token { it.onTertiaryFixed },
-            onTertiaryFixedVariant = token { it.onTertiaryFixedVariant },
-        )
-    }
+    return ColorScheme(
+        primary = token { it.primary },
+        onPrimary = token { it.onPrimary },
+        primaryContainer = token { it.primaryContainer },
+        onPrimaryContainer = token { it.onPrimaryContainer },
+        inversePrimary = token { it.inversePrimary },
+        secondary = token { it.secondary },
+        onSecondary = token { it.onSecondary },
+        secondaryContainer = token { it.secondaryContainer },
+        onSecondaryContainer = token { it.onSecondaryContainer },
+        tertiary = token { it.tertiary },
+        onTertiary = token { it.onTertiary },
+        tertiaryContainer = token { it.tertiaryContainer },
+        onTertiaryContainer = token { it.onTertiaryContainer },
+        background = token { it.background },
+        onBackground = token { it.onBackground },
+        surface = token { it.surface },
+        onSurface = token { it.onSurface },
+        surfaceVariant = token { it.surfaceVariant },
+        onSurfaceVariant = token { it.onSurfaceVariant },
+        surfaceTint = token { it.surfaceTint },
+        inverseSurface = token { it.inverseSurface },
+        inverseOnSurface = token { it.inverseOnSurface },
+        error = token { it.error },
+        onError = token { it.onError },
+        errorContainer = token { it.errorContainer },
+        onErrorContainer = token { it.onErrorContainer },
+        outline = token { it.outline },
+        outlineVariant = token { it.outlineVariant },
+        scrim = token { it.scrim },
+        surfaceBright = token { it.surfaceBright },
+        surfaceDim = token { it.surfaceDim },
+        surfaceContainer = token { it.surfaceContainer },
+        surfaceContainerHigh = token { it.surfaceContainerHigh },
+        surfaceContainerHighest = token { it.surfaceContainerHighest },
+        surfaceContainerLow = token { it.surfaceContainerLow },
+        surfaceContainerLowest = token { it.surfaceContainerLowest },
+        primaryFixed = token { it.primaryFixed },
+        primaryFixedDim = token { it.primaryFixedDim },
+        onPrimaryFixed = token { it.onPrimaryFixed },
+        onPrimaryFixedVariant = token { it.onPrimaryFixedVariant },
+        secondaryFixed = token { it.secondaryFixed },
+        secondaryFixedDim = token { it.secondaryFixedDim },
+        onSecondaryFixed = token { it.onSecondaryFixed },
+        onSecondaryFixedVariant = token { it.onSecondaryFixedVariant },
+        tertiaryFixed = token { it.tertiaryFixed },
+        tertiaryFixedDim = token { it.tertiaryFixedDim },
+        onTertiaryFixed = token { it.onTertiaryFixed },
+        onTertiaryFixedVariant = token { it.onTertiaryFixedVariant },
+    )
 }
 
 // ── Preview ──────────────────────────────────────────────────────────────
@@ -298,7 +241,7 @@ private fun AnimatedColorSchemePreview() {
     val animated = animateColorScheme(
         targetColorScheme = YoinDarkColorScheme,
         darkTheme = true,
-        motionScheme = MotionScheme.expressive(),
+        motionScheme = YoinMotion.expressiveMotionScheme,
     )
     MaterialTheme(colorScheme = animated) {
         val cs = MaterialTheme.colorScheme

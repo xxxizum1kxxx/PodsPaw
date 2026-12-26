@@ -7,15 +7,14 @@ import com.podspaw.protocol.ListeningMode
 
 sealed interface NotificationActionEffect {
     data class ShowLiveStatus(
-        val title: String,
-        val body: String,
-        val showActions: Boolean,
+        val deviceName: String,
+        val listeningMode: ListeningMode,
+        val batterySummary: String,
         val eqTag: String?,
-        val deviceName: String = "",
-        val listeningMode: ListeningMode = ListeningMode.OFF,
-        val batterySummary: String = "",
-        val isStandby: Boolean = false,
+        val showActions: Boolean,
     ) : NotificationActionEffect
+
+    data object ShowStandbyStatus : NotificationActionEffect
 
     data object DismissLiveStatus : NotificationActionEffect
 
@@ -64,37 +63,15 @@ class NotificationStateMachine {
         if (!liveStatusEnabled) {
             effects += NotificationActionEffect.DismissLiveStatus
         } else if (isConnected) {
-            val modeLabel = when (state.listeningMode) {
-                ListeningMode.OFF -> "Off"
-                ListeningMode.TRANSPARENCY -> "Transparency"
-                ListeningMode.ADAPTIVE -> "Adaptive"
-                ListeningMode.ANC -> "Noise Cancellation"
-            }
-            val bodyParts = buildList {
-                if (state.batterySummary.isNotBlank()) add(state.batterySummary)
-                if (!activeEqTag.isNullOrBlank()) add(activeEqTag)
-            }
             effects += NotificationActionEffect.ShowLiveStatus(
-                title = "${state.deviceName}  $modeLabel",
-                body = bodyParts.joinToString("   ").ifBlank { "Connected" },
-                showActions = liveActionsEnabled,
-                eqTag = activeEqTag,
                 deviceName = state.deviceName,
                 listeningMode = state.listeningMode,
                 batterySummary = state.batterySummary,
-                isStandby = false,
+                eqTag = activeEqTag,
+                showActions = liveActionsEnabled,
             )
         } else if (silentStandbyEnabled) {
-            effects += NotificationActionEffect.ShowLiveStatus(
-                title = "PodsPaw",
-                body = "Waiting for AirPods",
-                showActions = false,
-                eqTag = null,
-                deviceName = "PodsPaw",
-                listeningMode = ListeningMode.OFF,
-                batterySummary = "",
-                isStandby = true,
-            )
+            effects += NotificationActionEffect.ShowStandbyStatus
         } else {
             effects += NotificationActionEffect.DismissLiveStatus
         }

@@ -2,7 +2,6 @@ package com.podspaw
 
 import android.app.Application
 import com.podspaw.audio.engine.EqEngineMode
-import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
@@ -32,18 +31,16 @@ class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener 
             AppSettings.set(AppSettings.autoEqCustomProfilesJson, PodsRepository.autoEq.exportPersistedJson())
         }
 
-        // Hydrate Auto-EQ controller from saved preferences (supporting both custom & built-in profiles)
-        val eq = PodsRepository.autoEq
-        eq.hydrate(AppSettings.autoEqCustomProfilesJson.value)
-        eq.setEnabled(AppSettings.autoEqEnabled.value)
-        eq.setAutoMatch(AppSettings.autoEqAutoMatch.value)
-        eq.setIntensityPercent(AppSettings.autoEqIntensityPercent.value)
+        // Hydrate Auto-EQ controller atomically from saved preferences (supporting both custom & built-in profiles)
         val mode = EqEngineMode.entries.find { it.key == AppSettings.autoEqEngineMode.value } ?: EqEngineMode.GLOBAL
-        eq.setEngineMode(mode)
-        val savedId = AppSettings.autoEqSelectedProfileId.value
-        val savedProfile = eq.state.value.customProfiles.find { it.id == savedId }
-            ?: BuiltInEqCatalog.byId(savedId)
-        savedProfile?.let { eq.selectProfile(it) }
+        PodsRepository.autoEq.hydrate(
+            rawJson = AppSettings.autoEqCustomProfilesJson.value,
+            enabled = AppSettings.autoEqEnabled.value,
+            autoMatch = AppSettings.autoEqAutoMatch.value,
+            intensityPercent = AppSettings.autoEqIntensityPercent.value,
+            engineMode = mode,
+            selectedProfileId = AppSettings.autoEqSelectedProfileId.value,
+        )
 
         // Hydrate persisted local controls
         PodsRepository.hydrateLocalControls(

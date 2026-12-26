@@ -1,6 +1,11 @@
 package com.podspaw
 
+import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.audio.eq.FilterType
+import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersonalTiltConfig
+import com.podspaw.audio.eq.TargetCurve
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.ControlsConfig
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.StemPressAction
@@ -47,6 +52,8 @@ class PodsRepositoryWiringTest {
 
     @After
     fun tearDown() {
+        PodsRepository.headphoneAccommodationDebounceMs = PodsRepository.HEADPHONE_ACCOMMODATION_DEBOUNCE_MS
+        PodsRepository.headphoneAccommodationClockMs = { System.currentTimeMillis() }
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSendAttWrite = null
         PodsRepository.onPersistEqState = null
@@ -169,6 +176,39 @@ class PodsRepositoryWiringTest {
     }
 
     @Test
+    fun selectedProfileIdPersistsAcrossSelectBandEditImportAndDelete() {
+        val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+        PodsRepository.selectProfile(pro3)
+        assertEquals(pro3.id, AppSettings.autoEqSelectedProfileId.value)
+
+        // Band edit forks built-in into custom preset and persists its new ID
+        val forked = PodsRepository.autoEq.createEditableCopy(
+            pro3,
+            pro3.bands + PeqBand(FilterType.PEAKING, 1000.0, 1.0, 1.4),
+        )
+        PodsRepository.autoEq.updateActiveProfileBands(forked)
+        assertEquals(forked.id, AppSettings.autoEqSelectedProfileId.value)
+
+        // Import adds custom profile and persists its ID
+        val imported = pro3.copy(
+            id = "custom_import_wiring_test",
+            name = "Imported Test",
+            targetCurve = TargetCurve.CUSTOM,
+            isBuiltIn = false,
+        )
+        PodsRepository.autoEq.addCustomProfile(imported)
+        assertEquals(imported.id, AppSettings.autoEqSelectedProfileId.value)
+
+        // Deleting active imported profile falls back to its modelKey default and persists it
+        PodsRepository.autoEq.deleteCustomProfile(imported.id)
+        assertEquals("pro3_jm1_tilt", AppSettings.autoEqSelectedProfileId.value)
+
+        // Clean up forked preset so repo singleton stays clean
+        PodsRepository.autoEq.deleteCustomProfile(forked.id)
+        PodsRepository.selectProfile(BuiltInEqCatalog.defaultForModel("airpods_pro_2"))
+    }
+
+    @Test
     fun applyRemoteControlCommandSyncsStateWithoutEchoingPackets() {
         sentAacp.clear()
         sentAtt.clear()
@@ -233,5 +273,38 @@ class PodsRepositoryWiringTest {
         notifCalls = 0
         PodsRepository.notifySettingsChanged()
         assertEquals(1, notifCalls)
+    }
+
+    @Test
+    fun rapidHearingAidEditsDebounceHeadphoneAccommodationAacpPackets() {
+        var nowMs = 1_000L
+        PodsRepository.headphoneAccommodationClockMs = { nowMs }
+        PodsRepository.headphoneAccommodationDebounceMs = 100L
+        PodsRepository.updateHearingAid(HearingAidConfig(enabled = true), fromRemote = true)
+        sentAacp.clear()
+        sentAtt.clear()
+
+        // Simulate 6 rapid drag steps separated by 15ms each (< 100ms debounce window)
+        for (step in 1..6) {
+            val db = step * 5f
+            PodsRepository.updateHearingAid(
+                HearingAidConfig(
+                    enabled = true,
+                    leftAudiogram = listOf(db, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+                    rightAudiogram = listOf(db, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+                ),
+            )
+            nowMs += 15L
+        }
+
+        val immediateAccom = sentAacp.filter { it.size >= 5 && it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION }
+        assertEquals("Rapid drags must not flood HEADPHONE_ACCOMMODATION packets", 1, immediateAccom.size)
+        assertEquals(6, sentAtt.count { it.first == AttHandle.HEARING_AID })
+
+        // Deterministically flush the pending coalesced trailing packet
+        nowMs += 100L
+        PodsRepository.flushPendingHeadphoneAccommodation()
+        val afterFlushAccom = sentAacp.filter { it.size >= 5 && it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION }
+        assertEquals("Coalesced trailing HEADPHONE_ACCOMMODATION packet should flush once", 2, afterFlushAccom.size)
     }
 }

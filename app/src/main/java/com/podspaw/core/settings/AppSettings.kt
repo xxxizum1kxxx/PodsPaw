@@ -64,6 +64,11 @@ object AppSettings {
         keys.values.forEach { loadInto(sp, it) }
     }
 
+    @Synchronized
+    internal fun setPreferencesForTest(sp: SharedPreferences?) {
+        prefs = sp
+    }
+
     @Suppress("UNCHECKED_CAST")
     @Synchronized
     fun <T> register(name: String, default: T): Key<T> {
@@ -75,6 +80,7 @@ object AppSettings {
     }
 
     fun <T> set(key: Key<T>, value: T) {
+        if (key.flow.value == value) return
         key.flow.value = value
         val editor = prefs?.edit() ?: return
         when (value) {

@@ -86,13 +86,26 @@ object GraphicEqProjector {
         val scale = intensityPercent.coerceIn(0, 150) / 100.0
         val safeTilt = tilt.sanitized()
         // Keep listener preference tilt (bass shelf + spectral tilt) independent from target intensity
-        val tiltBands = safeTilt.toExtraBands()
+        val targetCoeffs = BiquadFilter.precomputeCoefficients(profile.bands, gainScale = scale, sampleRate = sampleRate)
+        val tiltCoeffs = BiquadFilter.precomputeCoefficients(safeTilt.toExtraBands(), gainScale = 1.0, sampleRate = sampleRate)
+        val activeCoeffs = when {
+            targetCoeffs.isEmpty() -> tiltCoeffs
+            tiltCoeffs.isEmpty() -> targetCoeffs
+            else -> targetCoeffs + tiltCoeffs
+        }
+        val hasSpectralTilt = kotlin.math.abs(safeTilt.spectralTiltDbPerOct) >= 0.01f
+        if (activeCoeffs.isEmpty() && !hasSpectralTilt) {
+            return ProjectedEq(
+                centerFrequenciesHz = CenterFrequenciesHz,
+                upperCutoffFrequenciesHz = UpperCutoffFrequenciesHz,
+                bandGainsDb = DoubleArray(BAND_COUNT),
+                preampDb = 0.0,
+            )
+        }
         val gains = DoubleArray(BAND_COUNT) { i ->
             val f = CenterFrequenciesHz[i]
-            val targetDb = BiquadFilter.compositeMagnitudeDb(profile.bands, f, gainScale = scale, sampleRate = sampleRate)
-            val tiltDb = BiquadFilter.compositeMagnitudeDb(tiltBands, f, gainScale = 1.0, sampleRate = sampleRate) +
-                safeTilt.tiltOffsetDb(f)
-            val raw = targetDb + tiltDb
+            val raw = BiquadFilter.compositeMagnitudeDb(activeCoeffs, f, sampleRate = sampleRate) +
+                if (hasSpectralTilt) safeTilt.tiltOffsetDb(f) else 0.0
             val guarded = safeTilt.applyTrebleGuard(f, raw)
             (if (guarded.isFinite()) guarded else 0.0).coerceIn(-18.0, 18.0)
         }
@@ -116,8 +129,10 @@ object GraphicEqProjector {
         bands: List<PeqBand>,
         sampleRate: Double = BiquadFilter.DEFAULT_SAMPLE_RATE,
     ): Double {
+        val coeffs = BiquadFilter.precomputeCoefficients(bands, gainScale = 1.0, sampleRate = sampleRate)
+        if (coeffs.isEmpty()) return 0.0
         val gains = DoubleArray(BAND_COUNT) { i ->
-            BiquadFilter.compositeMagnitudeDb(bands, CenterFrequenciesHz[i], gainScale = 1.0, sampleRate = sampleRate)
+            BiquadFilter.compositeMagnitudeDb(coeffs, CenterFrequenciesHz[i], sampleRate = sampleRate)
         }
         return computeSafePreamp(gains)
     }
@@ -133,15 +148,28 @@ object GraphicEqProjector {
     ): List<Pair<Double, Double>> {
         val scale = intensityPercent.coerceIn(0, 150) / 100.0
         val safeTilt = tilt.sanitized()
-        val tiltBands = safeTilt.toExtraBands()
+        val targetCoeffs = BiquadFilter.precomputeCoefficients(bands, gainScale = scale)
+        val tiltCoeffs = BiquadFilter.precomputeCoefficients(safeTilt.toExtraBands(), gainScale = 1.0)
+        val activeCoeffs = when {
+            targetCoeffs.isEmpty() -> tiltCoeffs
+            tiltCoeffs.isEmpty() -> targetCoeffs
+            else -> targetCoeffs + tiltCoeffs
+        }
+        val hasSpectralTilt = kotlin.math.abs(safeTilt.spectralTiltDbPerOct) >= 0.01f
         val ratio = maxFreqHz / minFreqHz
+        val denom = (pointCount - 1).coerceAtLeast(1)
+        if (activeCoeffs.isEmpty() && !hasSpectralTilt) {
+            return List(pointCount) { idx ->
+                val t = idx.toDouble() / denom
+                (minFreqHz * ratio.pow(t)) to 0.0
+            }
+        }
         return List(pointCount) { idx ->
-            val t = idx.toDouble() / (pointCount - 1).coerceAtLeast(1)
+            val t = idx.toDouble() / denom
             val freq = minFreqHz * ratio.pow(t)
-            val targetDb = BiquadFilter.compositeMagnitudeDb(bands, freq, gainScale = scale)
-            val tiltDb = BiquadFilter.compositeMagnitudeDb(tiltBands, freq, gainScale = 1.0) +
-                safeTilt.tiltOffsetDb(freq)
-            val guarded = safeTilt.applyTrebleGuard(freq, targetDb + tiltDb)
+            val raw = BiquadFilter.compositeMagnitudeDb(activeCoeffs, freq) +
+                if (hasSpectralTilt) safeTilt.tiltOffsetDb(freq) else 0.0
+            val guarded = safeTilt.applyTrebleGuard(freq, raw)
             freq to (if (guarded.isFinite()) guarded else 0.0)
         }
     }

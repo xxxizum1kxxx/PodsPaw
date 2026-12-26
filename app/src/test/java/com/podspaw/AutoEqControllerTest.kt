@@ -1,51 +1,106 @@
 package com.podspaw
 
+import android.content.SharedPreferences
 import com.podspaw.audio.engine.AutoEqController
+import com.podspaw.audio.engine.AutoEqEngineStatus
+import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.engine.EqBackend
+import com.podspaw.audio.engine.EqBackendHealth
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.GraphicEqProjector
 import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersonalTiltConfig
+import com.podspaw.audio.eq.TargetCurve
+import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.DiagnosticsLog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AutoEqControllerTest {
 
-    private class FakeBackend(val sessionId: Int) : EqBackend {
+    private class FakeBackend(
+        val sessionId: Int,
+        initialHealth: EqBackendHealth = EqBackendHealth.ACTIVE_127_BAND,
+        initialFailureReason: String? = null,
+        private val onApply: ((Thread) -> Unit)? = null,
+        private val onRelease: ((Thread) -> Unit)? = null,
+    ) : EqBackend {
         var lastEnabled: Boolean = false
         var lastProjected: GraphicEqProjector.ProjectedEq? = null
         var applyCount: Int = 0
         var released: Boolean = false
+        private var currentHealth: EqBackendHealth = initialHealth
+        private var currentFailureReason: String? = initialFailureReason
+        private var healthListener: (() -> Unit)? = null
+
         override val backendName: String = "Fake($sessionId)"
+        override val health: EqBackendHealth
+            get() = if (released) EqBackendHealth.RELEASED else currentHealth
+        override val failureReason: String?
+            get() = currentFailureReason
+
+        override fun setOnHealthChanged(listener: (() -> Unit)?) {
+            healthListener = listener
+        }
+
+        fun simulateHealthChange(newHealth: EqBackendHealth, reason: String? = null) {
+            currentHealth = newHealth
+            currentFailureReason = reason
+            healthListener?.invoke()
+        }
 
         override fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) {
             lastProjected = projected
             lastEnabled = enabled
             applyCount++
+            onApply?.invoke(Thread.currentThread())
         }
 
         override fun release() {
             released = true
+            onRelease?.invoke(Thread.currentThread())
         }
     }
 
     @Test
     fun autoMatchesModelOnConnectAndBypassesOnDisconnect() {
         val created = mutableListOf<FakeBackend>()
-        val controller = AutoEqController(backendFactory = { FakeBackend(it).also(created::add) })
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also(created::add) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+
+        assertEquals(AutoEqEngineStatus.Standby(otherOutput = false), controller.state.value.engineStatus)
 
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_3")
         assertEquals("pro3_jm1_tilt", controller.state.value.activeProfile.id)
         assertTrue(controller.state.value.isEffectivelyActive)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
         assertEquals(1, created.size)
         assertTrue(created.first().lastEnabled)
 
         controller.onAirPodsConnectionChanged(connected = false, eqModelKey = null)
         assertFalse(controller.state.value.isEffectivelyActive)
+        assertEquals(AutoEqEngineStatus.Standby(otherOutput = false), controller.state.value.engineStatus)
         assertFalse(created.first().lastEnabled)
         assertTrue(created.first().released)
     }
@@ -53,15 +108,20 @@ class AutoEqControllerTest {
     @Test
     fun speakerRouteAndCallAutoBypassImmediately() {
         val created = mutableListOf<FakeBackend>()
-        val controller = AutoEqController(backendFactory = { FakeBackend(it).also(created::add) })
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also(created::add) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
 
         controller.onAudioRouteChanged(routedToAirPods = true)
         assertTrue(controller.state.value.isEffectivelyActive)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
         assertEquals(1, created.size)
 
         // Switching to phone speaker bypasses & releases session 0 backend
         controller.onAudioRouteChanged(routedToAirPods = false)
         assertFalse(controller.state.value.isEffectivelyActive)
+        assertEquals(AutoEqEngineStatus.Standby(otherOutput = true), controller.state.value.engineStatus)
         assertTrue(created.last().released)
 
         // Back on AirPods, then VoIP/voice call arrives -> auto-yields immediately without tearing down HAL
@@ -70,35 +130,104 @@ class AutoEqControllerTest {
         val duringCallBackend = created.last()
         controller.onPlaybackStateChanged(mediaPlaying = true, inCall = true)
         assertFalse(controller.state.value.isEffectivelyActive)
-        assertEquals("Yielded (call)", controller.state.value.backendStatus)
+        assertEquals(AutoEqEngineStatus.YieldedForCall, controller.state.value.engineStatus)
         assertFalse(duringCallBackend.lastEnabled)
         assertFalse("Bypass/in-call should keep backend alive for click-free resume", duringCallBackend.released)
 
         // Call ends -> resumes cleanly on the same backend
         controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
         assertTrue(controller.state.value.isEffectivelyActive)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
         assertTrue(duringCallBackend.lastEnabled)
     }
 
     @Test
-    fun switchingGlobalToSessionModeReleasesOldBackendsCleanly() {
+    fun switchingGlobalToSessionModeReleasesOldBackendsCleanlyAndUpdatesStatusOnClose() {
         val created = mutableMapOf<Int, FakeBackend>()
-        val controller = AutoEqController(backendFactory = { FakeBackend(it).also { b -> created[it] = b } })
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also { b -> created[it] = b } },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
 
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
         assertTrue(created.containsKey(0))
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
 
         controller.setEngineMode(EqEngineMode.SESSION)
         assertTrue("Global session 0 backend must be released", created[0]?.released == true)
-        assertEquals("Waiting for player", controller.state.value.backendStatus)
+        assertEquals(AutoEqEngineStatus.WaitingForPlayer, controller.state.value.engineStatus)
 
         controller.onSessionOpened(42)
         assertTrue(created[42]?.lastEnabled == true)
         assertEquals(1, controller.state.value.activeSessionsCount)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
 
+        controller.onSessionOpened(43)
+        assertEquals(2, controller.state.value.activeSessionsCount)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+
+        // Closing one of two sessions stays active
         controller.onSessionClosed(42)
         assertTrue(created[42]?.released == true)
+        assertEquals(1, controller.state.value.activeSessionsCount)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+
+        // Closing the last session returns to WaitingForPlayer
+        controller.onSessionClosed(43)
+        assertTrue(created[43]?.released == true)
         assertEquals(0, controller.state.value.activeSessionsCount)
+        assertEquals(AutoEqEngineStatus.WaitingForPlayer, controller.state.value.engineStatus)
+    }
+
+    @Test
+    fun degradedFallbackAndEngineFailureStatusesAndRetryRecovery() {
+        val created = mutableListOf<FakeBackend>()
+        var nextHealth = EqBackendHealth.DEGRADED_LEGACY_FALLBACK
+        var nextReason: String? = null
+        val controller = AutoEqController(
+            backendFactory = { id ->
+                FakeBackend(id, initialHealth = nextHealth, initialFailureReason = nextReason).also(created::add)
+            },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+
+        // Legacy 5-band fallback emits DegradedLegacyFallback
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+        assertEquals(AutoEqEngineStatus.DegradedLegacyFallback, controller.state.value.engineStatus)
+
+        // Runtime write failure transitions to EngineFailed via health callback
+        created.last().simulateHealthChange(EqBackendHealth.FAILED, "HAL rejected write")
+        assertEquals(AutoEqEngineStatus.EngineFailed("HAL rejected write"), controller.state.value.engineStatus)
+
+        // retryEngine() releases broken backend and recovers when new backend is healthy
+        val failedBackend = created.last()
+        nextHealth = EqBackendHealth.ACTIVE_127_BAND
+        nextReason = null
+        controller.retryEngine()
+        assertTrue("Broken backend must be released on retryEngine()", failedBackend.released)
+        assertEquals(2, created.size)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertTrue(created.last().lastEnabled)
+    }
+
+    @Test
+    fun initFailureEmitsEngineFailedAndNeverActive() {
+        val controller = AutoEqController(
+            backendFactory = { id ->
+                FakeBackend(
+                    sessionId = id,
+                    initialHealth = EqBackendHealth.FAILED,
+                    initialFailureReason = "AudioEffect init failed",
+                )
+            },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+        assertEquals(
+            AutoEqEngineStatus.EngineFailed("AudioEffect init failed"),
+            controller.state.value.engineStatus,
+        )
     }
 
     @Test
@@ -107,6 +236,7 @@ class AutoEqControllerTest {
         val controller = AutoEqController(
             backendFactory = { FakeBackend(it) },
             onPersist = { savedJson = it },
+            workerDispatcher = Dispatchers.Unconfined,
         )
         val custom = BuiltInEqCatalog.defaultForModel("airpods_pro_2").copy(
             id = "custom_warm",
@@ -117,7 +247,10 @@ class AutoEqControllerTest {
         controller.selectProfile(custom)
         controller.updateTilt { PersonalTiltConfig(bassShelfDb = 2.5f, spectralTiltDbPerOct = -0.4f) }
 
-        val restored = AutoEqController(backendFactory = { FakeBackend(it) })
+        val restored = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
         restored.hydrate(savedJson)
         assertEquals(1, restored.state.value.customProfiles.size)
         assertEquals("custom_warm", restored.state.value.modelProfileSelection["airpods_pro_2"])
@@ -128,21 +261,395 @@ class AutoEqControllerTest {
     }
 
     @Test
-    fun bypassAndIntensityScaleSafely() {
-        val controller = AutoEqController(backendFactory = { FakeBackend(it) })
+    fun bypassDisabledAndIntensityScaleSafely() {
+        val created = mutableListOf<FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also(created::add) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
         assertTrue(controller.state.value.isEffectivelyActive)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
 
         controller.toggleBypass()
         assertFalse(controller.state.value.isEffectivelyActive)
+        assertFalse(created.first().lastEnabled)
+        assertEquals(AutoEqEngineStatus.Bypassed, controller.state.value.engineStatus)
 
         controller.toggleBypass()
         assertTrue(controller.state.value.isEffectivelyActive)
+        assertTrue(created.first().lastEnabled)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+
+        controller.setEnabled(false)
+        assertFalse(controller.state.value.isEffectivelyActive)
+        assertEquals(AutoEqEngineStatus.Disabled, controller.state.value.engineStatus)
+        assertTrue(created.first().released)
+
+        controller.setEnabled(true)
+        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
 
         controller.setIntensityPercent(200) // clamped to 150
         assertEquals(150, controller.state.value.intensityPercent)
         controller.setIntensityPercent(-50) // clamped to 0
         assertEquals(0, controller.state.value.intensityPercent)
+
+        // Disabling EQ detaches and releases the active backend
+        controller.setEnabled(false)
+        assertTrue(created.last().released)
+    }
+
+    @Test
+    fun releaseAllBackendsDisablesAndReleasesEveryActiveBackend() {
+        val created = mutableMapOf<Int, FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also { b -> created[it] = b } },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        controller.setEngineMode(EqEngineMode.SESSION)
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+        controller.onSessionOpened(10)
+        controller.onSessionOpened(20)
+        assertEquals(2, created.size)
+        assertTrue(created[10]?.lastEnabled == true)
+        assertTrue(created[20]?.lastEnabled == true)
+
+        controller.releaseAllBackends()
+        assertTrue(created[10]?.released == true)
+        assertTrue(created[20]?.released == true)
+        assertFalse(created[10]?.lastEnabled == true)
+        assertFalse(created[20]?.lastEnabled == true)
+    }
+
+    @Test
+    fun atomicHydrateTriggersAtMostOneStateUpdateAndZeroAppliesWhenDisconnected() = runTest {
+        val created = mutableListOf<FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also(created::add) },
+            workerDispatcher = UnconfinedTestDispatcher(testScheduler),
+        )
+        val emissions = mutableListOf<AutoEqUiState>()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            controller.state.collect { emissions.add(it) }
+        }
+        assertEquals(1, emissions.size) // initial StateFlow value
+
+        controller.hydrate(
+            rawJson = "[]",
+            enabled = true,
+            autoMatch = false,
+            intensityPercent = 85,
+            engineMode = EqEngineMode.SESSION,
+            selectedProfileId = "pro3_jm1_tilt",
+        )
+        advanceUntilIdle()
+
+        val updatesAfterInitial = emissions.size - 1
+        assertTrue("Expected at most 1 state update on hydrate, got $updatesAfterInitial", updatesAfterInitial <= 1)
+        assertEquals(0, created.size)
+        assertEquals(false, controller.state.value.autoMatch)
+        assertEquals(85, controller.state.value.intensityPercent)
+        assertEquals(EqEngineMode.SESSION, controller.state.value.engineMode)
+        assertEquals("pro3_jm1_tilt", controller.state.value.activeProfile.id)
+        collector.cancel()
+    }
+
+    @Test
+    fun unchangedSettersTriggerZeroAppliesAndZeroDiagnosticsLogs() {
+        val created = mutableListOf<FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also(created::add) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+        controller.onAudioRouteChanged(routedToAirPods = true)
+        controller.onSessionOpened(7)
+        val backend = created.single()
+        val currentProfile = controller.state.value.activeProfile
+
+        DiagnosticsLog.clear()
+        val baselineApplies = backend.applyCount
+
+        controller.setEnabled(true)
+        controller.setBypassed(false)
+        controller.setAutoMatch(true)
+        controller.setIntensityPercent(100)
+        controller.setEngineMode(EqEngineMode.GLOBAL)
+        controller.selectProfile(currentProfile)
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+        controller.onAudioRouteChanged(routedToAirPods = true)
+        controller.onPlaybackStateChanged(mediaPlaying = false, inCall = false)
+        controller.onSessionOpened(7)
+
+        assertEquals(baselineApplies, backend.applyCount)
+        assertEquals(0, DiagnosticsLog.lines.value.size)
+    }
+
+    @Test
+    fun rapidIntensityBurstCoalescesToLatestOnBackgroundDispatcher() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val created = mutableListOf<FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also(created::add) },
+            workerDispatcher = dispatcher,
+        )
+
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+        advanceUntilIdle()
+        val backend = created.single()
+        backend.applyCount = 0
+
+        for (pct in listOf(40, 55, 70, 90, 125, 135)) {
+            controller.setIntensityPercent(pct)
+        }
+        // Nothing executed synchronously on the caller thread before the worker dispatcher runs
+        assertEquals(0, backend.applyCount)
+
+        advanceUntilIdle()
+        assertEquals(1, backend.applyCount)
+        val expected = GraphicEqProjector.project(controller.state.value.activeProfile, 135)
+        assertEquals(expected, backend.lastProjected)
+    }
+
+    @Test
+    fun backendApplyAndReleaseExecuteOffCallerThread() {
+        val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "test-autoeq-worker") }
+        val dispatcher = executor.asCoroutineDispatcher()
+        try {
+            val callerThread = Thread.currentThread()
+            val applyLatch = CountDownLatch(1)
+            val releaseLatch = CountDownLatch(1)
+            var applyThread: Thread? = null
+            var releaseThread: Thread? = null
+
+            val controller = AutoEqController(
+                backendFactory = { id ->
+                    FakeBackend(
+                        sessionId = id,
+                        onApply = { t ->
+                            applyThread = t
+                            applyLatch.countDown()
+                        },
+                        onRelease = { t ->
+                            releaseThread = t
+                            releaseLatch.countDown()
+                        },
+                    )
+                },
+                workerDispatcher = dispatcher,
+            )
+
+            controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+            assertTrue("Expected backend.apply to run on worker thread", applyLatch.await(3, TimeUnit.SECONDS))
+            assertNotEquals(callerThread, applyThread)
+
+            controller.onAirPodsConnectionChanged(connected = false, eqModelKey = null)
+            assertTrue("Expected backend.release to run on worker thread", releaseLatch.await(3, TimeUnit.SECONDS))
+            assertNotEquals(callerThread, releaseThread)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun appSettingsSetSkipsSharedPreferencesEditWhenUnchanged() {
+        val editCalls = AtomicInteger(0)
+        val applyCalls = AtomicInteger(0)
+
+        val editorProxy = Proxy.newProxyInstance(
+            SharedPreferences.Editor::class.java.classLoader,
+            arrayOf(SharedPreferences.Editor::class.java),
+        ) { proxy, method, _ ->
+            when (method.name) {
+                "apply" -> {
+                    applyCalls.incrementAndGet()
+                    null
+                }
+                "commit" -> true
+                else -> proxy
+            }
+        } as SharedPreferences.Editor
+
+        val prefsProxy = Proxy.newProxyInstance(
+            SharedPreferences::class.java.classLoader,
+            arrayOf(SharedPreferences::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "edit" -> {
+                    editCalls.incrementAndGet()
+                    editorProxy
+                }
+                "contains" -> false
+                else -> null
+            }
+        } as SharedPreferences
+
+        val key = AppSettings.register("test_equality_guard_intensity", 100)
+        AppSettings.setPreferencesForTest(prefsProxy)
+        try {
+            AppSettings.set(key, 100)
+            assertEquals(0, editCalls.get())
+            assertEquals(0, applyCalls.get())
+
+            AppSettings.set(key, 80)
+            assertEquals(1, editCalls.get())
+            assertEquals(1, applyCalls.get())
+
+            AppSettings.set(key, 80)
+            assertEquals(1, editCalls.get())
+            assertEquals(1, applyCalls.get())
+        } finally {
+            AppSettings.setPreferencesForTest(null)
+            AppSettings.set(key, 100)
+        }
+    }
+
+    @Test
+    fun disconnectedTiltAndBandEditsComputeExactProjectedPreamp() {
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val basePreamp = controller.state.value.projectedPreampDb
+        controller.updateTilt { PersonalTiltConfig(bassShelfDb = 5.0f, spectralTiltDbPerOct = 0.0f) }
+        val expected = GraphicEqProjector.project(
+            controller.state.value.activeProfile,
+            controller.state.value.intensityPercent,
+            controller.state.value.tilt,
+        ).preampDb
+        assertEquals(expected, controller.state.value.projectedPreampDb, 1e-6)
+        assertNotEquals(basePreamp, controller.state.value.projectedPreampDb, 1e-6)
+    }
+
+    @Test
+    fun forkingMultipleBuiltInPresetsCreatesUniqueCustomIdsAndNames() {
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val jm1 = BuiltInEqCatalog.byId("pro2_jm1_tilt")!!
+        val harman = BuiltInEqCatalog.byId("pro2_harman_2019")!!
+
+        val fork1 = controller.createEditableCopy(jm1, jm1.bands + PeqBand(FilterType.PEAKING, 1000.0, 1.5, 1.4))
+        controller.updateActiveProfileBands(fork1)
+
+        val fork2 = controller.createEditableCopy(harman, harman.bands + PeqBand(FilterType.PEAKING, 2000.0, -1.0, 1.2))
+        controller.updateActiveProfileBands(fork2)
+
+        val fork3 = controller.createEditableCopy(jm1, jm1.bands)
+        controller.updateActiveProfileBands(fork3)
+
+        assertNotEquals(fork1.id, fork2.id)
+        assertNotEquals(fork1.id, fork3.id)
+        assertEquals(TargetCurve.CUSTOM, fork1.targetCurve)
+        assertEquals(TargetCurve.CUSTOM, fork2.targetCurve)
+        assertFalse(fork1.isBuiltIn)
+        assertEquals("JM-1 Custom", fork1.name)
+        assertEquals("Harman Custom", fork2.name)
+        assertEquals("JM-1 Custom 2", fork3.name)
+        assertEquals(3, controller.state.value.customProfiles.size)
+
+        // Editing an existing custom profile updates it in place without creating duplicates
+        val editedFork1 = controller.createEditableCopy(fork1, fork1.bands.dropLast(1))
+        controller.updateActiveProfileBands(editedFork1)
+        assertEquals(fork1.id, editedFork1.id)
+        assertEquals(fork1.name, editedFork1.name)
+        assertEquals(3, controller.state.value.customProfiles.size)
+        assertEquals(fork1.id, controller.state.value.customProfiles.first().id)
+    }
+
+    @Test
+    fun renameAndDeleteRespectImmutabilityAndModelKeyFallback() {
+        var persistCount = 0
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = { persistCount++ },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val pro3BuiltIn = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+        val forkedPro3 = controller.createEditableCopy(pro3BuiltIn, pro3BuiltIn.bands)
+        controller.updateActiveProfileBands(forkedPro3)
+
+        // Built-in presets cannot be renamed or deleted
+        val persistBeforeBuiltIn = persistCount
+        assertFalse(controller.renameCustomProfile(pro3BuiltIn.id, "Hacked Name"))
+        controller.deleteCustomProfile(pro3BuiltIn.id)
+        assertEquals(persistBeforeBuiltIn, persistCount)
+
+        // Blank rename rejected
+        assertFalse(controller.renameCustomProfile(forkedPro3.id, "   "))
+
+        // Valid rename updates custom list, activeProfile, and persists
+        assertTrue(controller.renameCustomProfile(forkedPro3.id, "Late Night Pro 3"))
+        assertEquals("Late Night Pro 3", controller.state.value.activeProfile.name)
+        assertEquals("Late Night Pro 3", controller.state.value.customProfiles.single().name)
+
+        // Deleting active Pro 3 custom preset falls back to Pro 3 default (not hardcoded Pro 2)
+        controller.deleteCustomProfile(forkedPro3.id)
+        assertTrue(controller.state.value.customProfiles.isEmpty())
+        assertEquals("pro3_jm1_tilt", controller.state.value.activeProfile.id)
+        assertEquals("airpods_pro_3", controller.state.value.activeProfile.modelKey)
+    }
+
+    @Test
+    fun findProfileByIdSearchesCustomProfilesBeforeBuiltInCatalog() {
+        var savedJson: String? = null
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = { savedJson = it },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val custom = BuiltInEqCatalog.defaultForModel("airpods_pro_2").copy(
+            id = "custom_cold_start_1",
+            name = "Studio Neutral",
+            targetCurve = TargetCurve.CUSTOM,
+            isBuiltIn = false,
+        )
+        controller.addCustomProfile(custom)
+        controller.updateTilt { PersonalTiltConfig(bassShelfDb = 3.0f, spectralTiltDbPerOct = -0.6f) }
+
+        val coldStart = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        coldStart.hydrate(savedJson)
+        val restored = coldStart.findProfileById("custom_cold_start_1")
+        assertEquals("custom_cold_start_1", restored?.id)
+        assertEquals("Studio Neutral", restored?.name)
+        coldStart.selectProfile(restored!!)
+        assertEquals("custom_cold_start_1", coldStart.state.value.activeProfile.id)
+        assertEquals(3.0f, coldStart.state.value.tilt.bassShelfDb, 0.01f)
+        assertEquals(-0.6f, coldStart.state.value.tilt.spectralTiltDbPerOct, 0.01f)
+
+        // Falls back to built-in catalog when ID is not in customProfiles
+        assertEquals("pro2_harman_2019", coldStart.findProfileById("pro2_harman_2019")?.id)
+    }
+
+    @Test
+    fun deferredPersistCoalescesContinuousGesturesUntilFlush() {
+        var persistCount = 0
+        var lastJson: String? = null
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = {
+                persistCount++
+                lastJson = it
+            },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        repeat(10) { step ->
+            controller.updateTilt(persistNow = false) { it.copy(bassShelfDb = step * 0.5f) }
+        }
+        assertEquals(0, persistCount)
+        controller.flushPersist()
+        assertEquals(1, persistCount)
+
+        val restored = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        restored.hydrate(lastJson)
+        assertEquals(4.5f, restored.state.value.tilt.bassShelfDb, 0.01f)
     }
 
     @Test
@@ -155,6 +662,7 @@ class AutoEqControllerTest {
                 persistCount++
                 lastPersistedJson = it
             },
+            workerDispatcher = Dispatchers.Unconfined,
         )
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
         val original = controller.state.value.activeProfile
@@ -165,24 +673,23 @@ class AutoEqControllerTest {
 
         val state = controller.state.value
         val forked = state.activeProfile
-        val expectedId = "custom_${original.modelKey}"
-        assertEquals(expectedId, forked.id)
+        assertTrue(forked.id.startsWith("custom_${original.modelKey}_"))
         assertFalse(forked.isBuiltIn)
         assertEquals(editedBands, forked.bands)
-        assertEquals(original.name, forked.name)
+        assertEquals("${original.targetCurve.shortName} Custom", forked.name)
+        assertEquals(TargetCurve.CUSTOM, forked.targetCurve)
+        assertEquals(GraphicEqProjector.computeSafePreamp(editedBands), forked.preampDb, 1e-6)
         assertEquals(original.modelKey, forked.modelKey)
         assertEquals(original.modelDisplayName, forked.modelDisplayName)
-        assertEquals(original.targetCurve, forked.targetCurve)
-        assertEquals(original.preampDb, forked.preampDb, 0.0)
         assertEquals(original.sourceNote, forked.sourceNote)
         assertEquals(original.rawResponsePointsDb, forked.rawResponsePointsDb)
         assertEquals(original.targetResponsePointsDb, forked.targetResponsePointsDb)
 
         assertEquals(1, state.customProfiles.size)
         assertEquals(forked, state.customProfiles.single())
-        assertEquals(expectedId, state.modelProfileSelection[original.modelKey])
+        assertEquals(forked.id, state.modelProfileSelection[original.modelKey])
         assertEquals(1, persistCount)
-        assertTrue(lastPersistedJson != null && lastPersistedJson!!.contains(expectedId))
+        assertTrue(lastPersistedJson != null && lastPersistedJson!!.contains(forked.id))
     }
 
     @Test
@@ -191,6 +698,7 @@ class AutoEqControllerTest {
         val controller = AutoEqController(
             backendFactory = { FakeBackend(it) },
             onPersist = { persistCount++ },
+            workerDispatcher = Dispatchers.Unconfined,
         )
         val custom = BuiltInEqCatalog.defaultForModel("airpods_pro_2").copy(
             id = "custom_imported_pro2",
@@ -201,16 +709,17 @@ class AutoEqControllerTest {
         assertEquals(1, persistCount)
 
         val updatedBands = listOf(PeqBand(FilterType.LOW_SHELF, 80.0, 3.0, 0.7))
-        controller.updateActiveProfileBands(updatedBands)
+        controller.updateActiveProfileBands(updatedBands, persistNow = false)
 
         val afterFirstEdit = controller.state.value
         assertEquals("custom_imported_pro2", afterFirstEdit.activeProfile.id)
+        assertEquals("Imported Pro 2", afterFirstEdit.activeProfile.name)
         assertFalse(afterFirstEdit.activeProfile.isBuiltIn)
         assertEquals(updatedBands, afterFirstEdit.activeProfile.bands)
         assertEquals(1, afterFirstEdit.customProfiles.size)
         assertEquals(updatedBands, afterFirstEdit.customProfiles.single().bands)
         assertEquals("custom_imported_pro2", afterFirstEdit.modelProfileSelection["airpods_pro_2"])
-        assertEquals(2, persistCount)
+        assertEquals(1, persistCount)
 
         // Deleting the last band passes an empty list cleanly without crashing projection or persistence
         controller.updateActiveProfileBands(emptyList())
@@ -220,6 +729,6 @@ class AutoEqControllerTest {
         assertEquals(1, afterClear.customProfiles.size)
         assertTrue(afterClear.customProfiles.single().bands.isEmpty())
         assertEquals(0.0, afterClear.projectedPreampDb, 0.0)
-        assertEquals(3, persistCount)
+        assertEquals(2, persistCount)
     }
 }
