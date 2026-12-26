@@ -9,6 +9,7 @@ import android.service.quicksettings.TileService
 import com.podspaw.QuickSettingsSheetActivity
 import com.podspaw.R
 import com.podspaw.data.PodsRepository
+import com.podspaw.notification.localizedLabel
 import com.podspaw.protocol.ListeningMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,12 +82,7 @@ class PodsQuickSettingsService : TileService() {
             tile.subtitle = getString(R.string.status_disconnected)
         } else {
             tile.state = if (state.listeningMode == ListeningMode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-            tile.subtitle = when (state.listeningMode) {
-                ListeningMode.OFF -> getString(R.string.mode_off)
-                ListeningMode.TRANSPARENCY -> getString(R.string.mode_transparency)
-                ListeningMode.ADAPTIVE -> getString(R.string.mode_adaptive)
-                ListeningMode.ANC -> getString(R.string.mode_anc)
-            }
+            tile.subtitle = state.listeningMode.localizedLabel(this)
         }
         tile.updateTile()
     }

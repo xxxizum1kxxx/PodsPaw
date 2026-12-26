@@ -1,7 +1,6 @@
 package com.podspaw.ui.theme
 
 import android.content.Context
-import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -57,7 +56,7 @@ internal fun appColorScheme(
     wallpaper: SeedPair?,
 ): ColorScheme = when {
     wallpaper != null -> ExpressiveColorSchemeFactory.fromSeeds(wallpaper.primary, wallpaper.accent, dark)
-    dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+    dynamic ->
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     else -> ExpressiveColorSchemeFactory.fromSeeds(seed, accent, dark)
 }

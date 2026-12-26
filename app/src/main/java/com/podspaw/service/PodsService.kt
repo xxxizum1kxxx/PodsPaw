@@ -1,6 +1,5 @@
 package com.podspaw.service
 
-import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Service
 import android.bluetooth.BluetoothDevice
@@ -20,6 +19,7 @@ import com.podspaw.audio.engine.ActiveMediaSessionTracker
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
 import com.podspaw.protocol.BluetoothAacpClient
@@ -162,34 +162,30 @@ class PodsService : Service() {
         return START_STICKY
     }
 
-    @SuppressLint("InlinedApi")
     private fun promoteToForegroundIfNeeded(
-        title: String? = null,
-        body: String? = null,
+        state: PodsUiState = PodsRepository.state.value,
+        activeEqTag: String? = PodsRepository.activeEqTag(),
     ) {
         if (isForeground) return
-        val state = PodsRepository.state.value
-        val notifTitle = title ?: state.deviceName
-        val notifBody = body ?: if (state.isConnected) {
-            getString(R.string.status_connected)
+        val notification = if (state.isConnected) {
+            notificationManager.buildLiveNotification(
+                state = state,
+                activeEqTag = activeEqTag,
+                showActions = AppSettings.liveNotificationActions.value,
+            )
         } else {
-            getString(R.string.status_disconnected)
+            notificationManager.buildLiveNotification(
+                title = state.deviceName,
+                body = getString(R.string.status_disconnected),
+                showActions = false,
+            )
         }
-        val notification = notificationManager.buildLiveNotification(
-            title = notifTitle,
-            body = notifBody,
-            showActions = AppSettings.liveNotificationActions.value,
-        )
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
-                )
-            } else {
-                startForeground(PodsNotificationManager.NOTIF_ID_LIVE_STATUS, notification)
-            }
+            startForeground(
+                PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+            )
             isForeground = true
         } catch (e: ForegroundServiceStartNotAllowedException) {
             DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
@@ -198,24 +194,12 @@ class PodsService : Service() {
         }
     }
 
-    @SuppressLint("InlinedApi")
     private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqTag = PodsRepository.activeEqTag()
-        val localizedMode = when (state.listeningMode) {
-            ListeningMode.OFF -> getString(R.string.mode_off)
-            ListeningMode.TRANSPARENCY -> getString(R.string.mode_transparency)
-            ListeningMode.ADAPTIVE -> getString(R.string.mode_adaptive)
-            ListeningMode.ANC -> getString(R.string.mode_anc)
-        }
-        val title = "${state.deviceName}  $localizedMode"
-        val body = buildList {
-            if (state.batterySummary.isNotBlank()) add(state.batterySummary)
-            if (!eqTag.isNullOrBlank()) add(eqTag)
-        }.joinToString("   ").ifBlank { getString(R.string.status_connected) }
 
         if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
-            promoteToForegroundIfNeeded(title = title, body = body)
+            promoteToForegroundIfNeeded(state = state, activeEqTag = eqTag)
         } else if (isForeground && (!AppSettings.liveNotificationEnabled.value || !AppSettings.silentStandbyMonitor.value)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
