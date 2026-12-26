@@ -14,8 +14,11 @@ import com.podspaw.ui.components.MaxBackdropCachePixels
 import com.podspaw.ui.components.buildBloomSpecs
 import com.podspaw.ui.components.computeBackdropCacheSize
 import com.podspaw.ui.components.resolveBackdropPalette
+import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.PageBackdrop
 import com.podspaw.ui.theme.YoinMotion
+import com.podspaw.ui.theme.modeStageColors
+import com.podspaw.ui.theme.modeTintedBackdrop
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -358,5 +361,43 @@ class ExpressiveBackdropCacheTest {
         val bg = File(root, "app/src/main/java/com/podspaw/ui/components/ExpressivePageBackground.kt").readText()
         assertTrue("settledPalette must use mutableStateOf", bg.contains("val settledPalette = remember { mutableStateOf(targetPalette) }"))
         assertTrue("drawBehind must unconditionally read crossfadeProgress.value", bg.contains("val animProgress = crossfadeProgress.value"))
+    }
+
+    @Test
+    fun modeTintedBackdropShiftsWashPerModeAndPreservesBaseWhenDisabledOrDisconnected() {
+        val scheme = darkColorScheme(
+            primary = Color(0xFF5B6BC0),
+            tertiary = Color(0xFF39A0A8),
+            surfaceContainer = Color(0xFF1A1C29),
+            surfaceContainerLow = Color(0xFF151620),
+            surface = Color(0xFF12131C),
+            outline = Color(0xFF8E92AA),
+            outlineVariant = Color(0xFF30344A),
+        )
+        val base = PageBackdrop(
+            base = scheme.primary,
+            accent = scheme.tertiary,
+            surfaceContainer = scheme.surfaceContainer,
+            surface = scheme.surface,
+            dark = true,
+        )
+
+        // Disabled or disconnected returns exact baseBackdrop instance
+        assertSame(base, modeTintedBackdrop(base, ListeningMode.ANC, connected = true, ancAuraTint = false, scheme = scheme))
+        assertSame(base, modeTintedBackdrop(base, ListeningMode.TRANSPARENCY, connected = false, ancAuraTint = true, scheme = scheme))
+
+        val off = modeTintedBackdrop(base, ListeningMode.OFF, connected = true, ancAuraTint = true, scheme = scheme)
+        val trans = modeTintedBackdrop(base, ListeningMode.TRANSPARENCY, connected = true, ancAuraTint = true, scheme = scheme)
+        val adapt = modeTintedBackdrop(base, ListeningMode.ADAPTIVE, connected = true, ancAuraTint = true, scheme = scheme)
+        val anc = modeTintedBackdrop(base, ListeningMode.ANC, connected = true, ancAuraTint = true, scheme = scheme)
+
+        val unique = setOf(off, trans, adapt, anc)
+        assertEquals("Each listening mode should produce a distinct tinted backdrop", 4, unique.size)
+
+        // Stage colors also differentiate all 4 modes when connected & tinted
+        val stageColors = ListeningMode.entries.map {
+            modeStageColors(it, connected = true, ancAuraTint = true, scheme = scheme, dark = true).first
+        }.toSet()
+        assertEquals(4, stageColors.size)
     }
 }

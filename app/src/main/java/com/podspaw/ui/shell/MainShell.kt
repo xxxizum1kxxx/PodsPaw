@@ -93,9 +93,13 @@ import com.podspaw.ui.components.seam.SeamBarFieldShown
 import com.podspaw.ui.components.seam.seamBarSource
 import com.podspaw.ui.components.useSideRail
 import com.podspaw.ui.theme.BackMotionTokens
+import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.MorphShape
+import com.podspaw.ui.theme.PageBackdrop
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.modeTintedBackdrop
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -173,6 +177,34 @@ fun MainShell(
     val toastScope = rememberCoroutineScope()
     val richHaptics = rememberRichHaptics()
     val onboardingCompleted by AppSettings.onboardingCompleted.state.collectAsState()
+    val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
+    val modeAuraState = rememberPodsSlice { it.isConnected to it.listeningMode }
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val baseBackdrop = LocalPageBackdrop.current ?: PageBackdrop(
+        base = scheme.primary,
+        accent = scheme.tertiary,
+        surfaceContainer = scheme.surfaceContainer,
+        surface = scheme.surface,
+        dark = dark,
+    )
+    val tintedBackdrop = remember(
+        baseBackdrop,
+        modeAuraState.first,
+        modeAuraState.second,
+        ancAuraTint,
+        scheme.outline,
+        scheme.outlineVariant,
+        scheme.surfaceContainerLow,
+    ) {
+        modeTintedBackdrop(
+            baseBackdrop = baseBackdrop,
+            listeningMode = modeAuraState.second,
+            connected = modeAuraState.first,
+            ancAuraTint = ancAuraTint,
+            scheme = scheme,
+        )
+    }
 
     // Real AOSP-grade edge-swipe predictive back state for pushed sub-destinations
     var backProgress by remember { mutableFloatStateOf(0f) }
@@ -201,6 +233,7 @@ fun MainShell(
     CompositionLocalProvider(
         LocalSnackbarHost provides snackbarHostState,
         LocalToastScope provides toastScope,
+        LocalPageBackdrop provides tintedBackdrop,
     ) {
         ProvideSeamBarField {
             SeamBarFieldShown(shown = !showSideRail && subDestination == SubDestination.NONE)
