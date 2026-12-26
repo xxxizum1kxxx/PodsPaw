@@ -45,10 +45,13 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +78,7 @@ import com.podspaw.data.ConnectionState
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.feature.eq.FrCurveCanvas
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.ListeningMode
@@ -635,6 +639,19 @@ private fun ListeningModeSection(state: PodsUiState) {
             enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
             exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
+            val scope = rememberCoroutineScope()
+            var localAdaptiveStrength by remember { mutableIntStateOf(state.adaptiveStrength) }
+            var isDraggingAdaptive by remember { mutableStateOf(false) }
+            LaunchedEffect(state.adaptiveStrength) {
+                if (!isDraggingAdaptive) {
+                    localAdaptiveStrength = state.adaptiveStrength
+                }
+            }
+            val adaptiveCoalescer = remember(scope) {
+                SliderWriteCoalescer<Int>(scope = scope) { strength ->
+                    PodsRepository.setAdaptiveStrength(strength)
+                }
+            }
             Surface(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 shape = ContinuousRoundedCornerShape(22.dp),
@@ -644,17 +661,26 @@ private fun ListeningModeSection(state: PodsUiState) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(stringResource(R.string.adaptive_strength), style = MaterialTheme.typography.labelLarge)
                         Text(
-                            text = "${state.adaptiveStrength}%",
+                            text = "$localAdaptiveStrength%",
                             style = MaterialTheme.typography.labelLarge.withTabularFigures(),
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.primary,
                         )
                     }
                     Slider(
-                        value = state.adaptiveStrength.toFloat(),
+                        value = localAdaptiveStrength.toFloat(),
                         enabled = enabled,
-                        onValueChange = {
-                            if (enabled) PodsRepository.setAdaptiveStrength(it.toInt())
+                        onValueChange = { raw ->
+                            if (!enabled) return@Slider
+                            val next = raw.toInt()
+                            isDraggingAdaptive = true
+                            localAdaptiveStrength = next
+                            adaptiveCoalescer.onValueChanged(next)
+                        },
+                        onValueChangeFinished = {
+                            if (!enabled) return@Slider
+                            isDraggingAdaptive = false
+                            adaptiveCoalescer.onValueChangeFinished(localAdaptiveStrength)
                         },
                         valueRange = 0f..100f,
                     )

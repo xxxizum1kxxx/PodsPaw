@@ -23,10 +23,16 @@ import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.StemPressActionWire
 import com.podspaw.protocol.TransparencyConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * Single source of truth for PodsPaw UI state.
@@ -46,6 +52,15 @@ object PodsRepository {
     var onPersistEqState: (() -> Unit)? = null
 
     private var lastHearingAidRaw: ByteArray? = null
+    private val accommodationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val accommodationLock = Any()
+    private var pendingAccommodationJob: Job? = null
+    private var pendingAccommodationPacket: ByteArray? = null
+    private var lastAccommodationEmitMs: Long = Long.MIN_VALUE
+
+    internal const val HEADPHONE_ACCOMMODATION_DEBOUNCE_MS: Long = 100L
+    internal var headphoneAccommodationDebounceMs: Long = HEADPHONE_ACCOMMODATION_DEBOUNCE_MS
+    internal var headphoneAccommodationClockMs: () -> Long = { System.currentTimeMillis() }
 
     fun setListeningMode(mode: ListeningMode, fromRemote: Boolean = false) {
         if (!fromRemote && !_state.value.isConnected) return
@@ -112,19 +127,69 @@ object PodsRepository {
         if (rawTemplate != null) lastHearingAidRaw = rawTemplate
         val prevEnabled = _state.value.hearingAidConfig.enabled
         _state.update { it.copy(hearingAidConfig = config) }
-        if (!fromRemote) {
-            if (config.enabled != prevEnabled) {
-                emitAacp(AacpPacketCodec.encodeHearingAidToggle(config.enabled))
-                emitAacp(AacpPacketCodec.encodeHearingAssistConfig(config.enabled))
+        if (fromRemote) {
+            resetHeadphoneAccommodationDebounce()
+            return
+        }
+        if (config.enabled != prevEnabled) {
+            emitAacp(AacpPacketCodec.encodeHearingAidToggle(config.enabled))
+            emitAacp(AacpPacketCodec.encodeHearingAssistConfig(config.enabled))
+        }
+        onSendAttWrite?.invoke(AttHandle.HEARING_AID, AttStructs.encodeHearingAid(config, lastHearingAidRaw))
+        val accommodationPacket = AacpPacketCodec.encodeHeadphoneAccommodation(
+            eq = FloatArray(8) { idx ->
+                ((config.leftAudiogram.getOrElse(idx) { 0f } + config.rightAudiogram.getOrElse(idx) { 0f }) / 2f)
+            },
+            phoneEnabled = config.phoneAssist,
+            mediaEnabled = config.mediaAssist,
+        )
+        emitHeadphoneAccommodationDebounced(accommodationPacket)
+    }
+
+    internal fun flushPendingHeadphoneAccommodation() {
+        val packet = synchronized(accommodationLock) {
+            pendingAccommodationJob?.cancel()
+            pendingAccommodationJob = null
+            val pending = pendingAccommodationPacket
+            pendingAccommodationPacket = null
+            if (pending != null) {
+                lastAccommodationEmitMs = headphoneAccommodationClockMs()
             }
-            onSendAttWrite?.invoke(AttHandle.HEARING_AID, AttStructs.encodeHearingAid(config, lastHearingAidRaw))
-            emitAacp(AacpPacketCodec.encodeHeadphoneAccommodation(
-                eq = FloatArray(8) { idx ->
-                    ((config.leftAudiogram.getOrElse(idx) { 0f } + config.rightAudiogram.getOrElse(idx) { 0f }) / 2f)
-                },
-                phoneEnabled = config.phoneAssist,
-                mediaEnabled = config.mediaAssist,
-            ))
+            pending
+        }
+        if (packet != null) emitAacp(packet)
+    }
+
+    private fun emitHeadphoneAccommodationDebounced(packet: ByteArray) {
+        val debounceMs = headphoneAccommodationDebounceMs
+        val emitNow = synchronized(accommodationLock) {
+            val now = headphoneAccommodationClockMs()
+            val elapsed = if (lastAccommodationEmitMs == Long.MIN_VALUE) Long.MAX_VALUE else now - lastAccommodationEmitMs
+            if (debounceMs <= 0L || (pendingAccommodationJob == null && elapsed >= debounceMs)) {
+                pendingAccommodationJob?.cancel()
+                pendingAccommodationJob = null
+                pendingAccommodationPacket = null
+                lastAccommodationEmitMs = now
+                true
+            } else {
+                pendingAccommodationPacket = packet
+                pendingAccommodationJob?.cancel()
+                pendingAccommodationJob = accommodationScope.launch {
+                    delay(debounceMs)
+                    flushPendingHeadphoneAccommodation()
+                }
+                false
+            }
+        }
+        if (emitNow) emitAacp(packet)
+    }
+
+    private fun resetHeadphoneAccommodationDebounce() {
+        synchronized(accommodationLock) {
+            pendingAccommodationJob?.cancel()
+            pendingAccommodationJob = null
+            pendingAccommodationPacket = null
+            lastAccommodationEmitMs = Long.MIN_VALUE
         }
     }
 
@@ -406,6 +471,7 @@ object PodsRepository {
 
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {
         lastHearingAidRaw = null
+        resetHeadphoneAccommodationDebounce()
         val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
         _state.update {
             it.copy(
