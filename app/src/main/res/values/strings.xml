@@ -64,7 +64,7 @@
     <string name="entry_hardware_sub">Model, firmware, Bluetooth name</string>
 
     <!-- Auto-EQ -->
-    <string name="eq_title">Auto-EQ Studio</string>
+    <string name="eq_title">Auto-EQ</string>
     <string name="eq_active">Active</string>
     <string name="eq_bypassed">Bypassed</string>
     <string name="eq_standby">Standby</string>
@@ -96,6 +96,7 @@
     <string name="eq_import_apo">Import .txt</string>
     <string name="eq_export_apo">Copy .txt</string>
     <string name="eq_hardware_title">Hardware 3-band EQ</string>
+    <string name="eq_hardware_enable">Enable hardware EQ</string>
     <string name="eq_hardware_low">Low</string>
     <string name="eq_hardware_mid">Mid</string>
     <string name="eq_hardware_high">High</string>

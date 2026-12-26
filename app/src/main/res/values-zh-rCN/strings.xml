@@ -64,7 +64,7 @@
     <string name="entry_hardware_sub">型号、固件、蓝牙名称</string>
 
     <!-- Auto-EQ -->
-    <string name="eq_title">自动 EQ 工坊</string>
+    <string name="eq_title">自动 EQ</string>
     <string name="eq_active">已生效</string>
     <string name="eq_bypassed">已旁通</string>
     <string name="eq_standby">待机</string>
@@ -96,6 +96,7 @@
     <string name="eq_import_apo">导入 .txt</string>
     <string name="eq_export_apo">复制 .txt</string>
     <string name="eq_hardware_title">耳机内置三段 EQ</string>
+    <string name="eq_hardware_enable">启用内置 EQ</string>
     <string name="eq_hardware_low">低频</string>
     <string name="eq_hardware_mid">中频</string>
     <string name="eq_hardware_high">高频</string>
