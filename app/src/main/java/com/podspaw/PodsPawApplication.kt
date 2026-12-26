@@ -36,6 +36,8 @@ class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener 
         PodsRepository.autoEq.hydrate(
             rawJson = AppSettings.autoEqCustomProfilesJson.value,
             enabled = AppSettings.autoEqEnabled.value,
+            bypassed = AppSettings.autoEqBypassed.value,
+            yieldForHearingAssist = AppSettings.autoEqYieldForHearingAssist.value,
             autoMatch = AppSettings.autoEqAutoMatch.value,
             intensityPercent = AppSettings.autoEqIntensityPercent.value,
             engineMode = mode,
@@ -47,9 +49,6 @@ class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener 
             headGestures = AppSettings.headGesturesEnabled.value,
             cameraControl = AppSettings.cameraControlEnabled.value,
         )
-        if (AppSettings.autoEqBypassed.value) {
-            PodsRepository.autoEq.setBypassed(true)
-        }
         XposedState.vendorIdHookEnabled = AppSettings.vendorIdHookEnabled.value
         XposedState.onVendorIdHookChanged = { enabled ->
             AppSettings.set(AppSettings.vendorIdHookEnabled, enabled)

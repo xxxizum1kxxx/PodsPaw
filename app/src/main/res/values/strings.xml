@@ -68,11 +68,12 @@
     <string name="eq_active">Active</string>
     <string name="eq_bypassed">Bypassed</string>
     <string name="eq_standby">Standby</string>
-    <string name="eq_status_active_127">127-band DynamicsProcessing</string>
+    <string name="eq_status_active_127">%1$d-band DynamicsProcessing</string>
     <string name="eq_status_degraded_legacy">Degraded (5-band)</string>
     <string name="eq_status_standby_other_output">Standby (other output)</string>
     <string name="eq_status_waiting_player">Waiting for player</string>
     <string name="eq_status_yielded_call">Paused for call</string>
+    <string name="eq_status_yielded_hearing">Paused for Hearing Assist</string>
     <string name="eq_status_disabled">Disabled</string>
     <string name="eq_status_failed">Engine error</string>
     <string name="eq_badge_degraded">Degraded</string>

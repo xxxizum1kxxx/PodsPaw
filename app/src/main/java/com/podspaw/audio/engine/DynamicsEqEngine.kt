@@ -47,6 +47,9 @@ interface EqBackend {
     val failureReason: String?
         get() = null
 
+    val activeBandCount: Int
+        get() = GraphicEqProjector.BAND_COUNT
+
     fun setOnHealthChanged(listener: (() -> Unit)?) {}
 }
 
@@ -73,14 +76,18 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
     private var useFallback = false
     private var rampJob: Job? = null
     private val sampleRateHz: Int = resolveNativeSampleRate()
-    private var activeBandCount: Int = GraphicEqProjector.BAND_COUNT
-    private var lastGains = DoubleArray(activeBandCount)
+    private var activeBandCountField: Int = GraphicEqProjector.BAND_COUNT
+    override val activeBandCount: Int
+        get() = synchronized(effectLock) {
+            if (dp != null) activeBandCountField else if (fallbackEq != null) fallbackEq!!.numberOfBands.toInt() else 0
+        }
+    private var lastGains = DoubleArray(activeBandCountField)
     private var lastPreamp = 0.0
     private var currentEnabled = false
     private var lastFailureReason: String? = null
     @Volatile
     private var onHealthChangedListener: (() -> Unit)? = null
-    private var halCutoffs: FloatArray = GraphicEqProjector.upperCutoffFrequencies(activeBandCount, sampleRateHz)
+    private var halCutoffs: FloatArray = GraphicEqProjector.upperCutoffFrequencies(activeBandCountField, sampleRateHz)
 
     override val health: EqBackendHealth
         get() = synchronized(effectLock) { computeHealthLocked() }
@@ -103,7 +110,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
         get() = synchronized(effectLock) {
             when (computeHealthLocked()) {
                 EqBackendHealth.RELEASED -> "Released"
-                EqBackendHealth.ACTIVE_127_BAND -> "DynamicsProcessing ($activeBandCount-band)"
+                EqBackendHealth.ACTIVE_127_BAND -> "DynamicsProcessing ($activeBandCountField-band)"
                 EqBackendHealth.DEGRADED_LEGACY_FALLBACK -> "Equalizer (fallback)"
                 EqBackendHealth.FAILED -> "Failed"
             }
@@ -120,7 +127,12 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
     private fun initBackend() {
         synchronized(effectLock) {
             if (released) return
-            val candidates = listOf(127, 32, 16)
+            val cached = cachedMaxBandCount
+            val candidates = if (cached != null) {
+                listOf(cached, 32, 16).distinct()
+            } else {
+                listOf(127, 32, 16)
+            }
             var lastError: String? = null
             for (count in candidates) {
                 if (released) return
@@ -186,8 +198,27 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                     processor.setPostEqAllChannelsTo(flatEq)
                     processor.enabled = false
 
+                    processor.setControlStatusListener { _, controlGranted ->
+                        if (!controlGranted) {
+                            Log.w("PodsPawEQ", "Lost AudioEffect control on session=$sessionId")
+                            DiagnosticsLog.log("EqEngine", "Lost AudioEffect control (session=$sessionId)")
+                            synchronized(effectLock) {
+                                lastFailureReason = "Control preempted by another audio effect"
+                            }
+                            onHealthChangedListener?.invoke()
+                        } else {
+                            synchronized(effectLock) {
+                                if (lastFailureReason == "Control preempted by another audio effect") {
+                                    lastFailureReason = null
+                                }
+                            }
+                            onHealthChangedListener?.invoke()
+                        }
+                    }
+
                     dp = processor
-                    activeBandCount = count
+                    activeBandCountField = count
+                    cachedMaxBandCount = count
                     halCutoffs = cutoffs
                     lastGains = DoubleArray(count)
                     lastPreamp = 0.0
@@ -233,7 +264,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
     override fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) {
         if (released) return
         val resampled = synchronized(effectLock) {
-            GraphicEqProjector.resampleToBandCount(projected, activeBandCount, sampleRateHz)
+            GraphicEqProjector.resampleToBandCount(projected, activeBandCountField, sampleRateHz)
         }
         val targetGains = if (enabled) sanitizeGains(resampled.bandGainsDb, resampled.bandGainsDb.size) else DoubleArray(resampled.bandGainsDb.size)
         val targetPreamp = if (enabled && resampled.preampDb.isFinite()) resampled.preampDb.coerceIn(-24.0, 0.0) else 0.0
@@ -251,15 +282,21 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                 if (enabled == currentEnabled && maxDelta < 0.02 && abs(lastPreamp - targetPreamp) < 0.02) {
                     return
                 }
+                val cutoffs = if (halCutoffs.size == targetGains.size) halCutoffs else resampled.upperCutoffFrequenciesHz
+                if (enabled == currentEnabled && maxDelta <= 2.5 && abs(lastPreamp - targetPreamp) <= 2.5) {
+                    if (!writeDpLocked(cutoffs, targetGains, targetPreamp, enabled, logApply = true)) {
+                        applyFallbackLocked(projected, enabled)
+                        scope.launch { onHealthChangedListener?.invoke() }
+                    }
+                    return
+                }
                 startGains = lastGains.copyOf()
                 startPreamp = lastPreamp
-                val cutoffs = if (halCutoffs.size == targetGains.size) halCutoffs else resampled.upperCutoffFrequenciesHz
                 rampJob = scope.launch {
-                    val steps = 6
+                    val steps = 3
                     for (step in 1..steps) {
                         if (released) return@launch
                         val t = step.toDouble() / steps
-                        // Smoothstep curve eliminates sharp slope discontinuities (clicks/zipper)
                         val alpha = t * t * (3.0 - 2.0 * t)
                         val blendedGains = DoubleArray(targetGains.size) { i ->
                             val s = startGains.getOrElse(i) { 0.0 }
@@ -278,13 +315,6 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                             return@launch
                         }
                         if (step < steps) delay(10L)
-                    }
-                    synchronized(effectLock) {
-                        if (!released) {
-                            lastGains = targetGains
-                            lastPreamp = targetPreamp
-                            currentEnabled = enabled
-                        }
                     }
                 }
                 return
@@ -305,8 +335,8 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             val beforeHealth = computeHealthLocked()
             rampJob?.cancel()
             rampJob = null
-            val resampled = GraphicEqProjector.resampleToBandCount(projected, activeBandCount, sampleRateHz)
-            val targetGains = if (enabled) sanitizeGains(resampled.bandGainsDb, activeBandCount) else DoubleArray(activeBandCount)
+            val resampled = GraphicEqProjector.resampleToBandCount(projected, activeBandCountField, sampleRateHz)
+            val targetGains = if (enabled) sanitizeGains(resampled.bandGainsDb, activeBandCountField) else DoubleArray(activeBandCountField)
             val targetPreamp = if (enabled && resampled.preampDb.isFinite()) resampled.preampDb.coerceIn(-24.0, 0.0) else 0.0
             if (!useFallback && dp != null) {
                 val cutoffs = if (halCutoffs.size == targetGains.size) halCutoffs else resampled.upperCutoffFrequenciesHz
@@ -344,6 +374,9 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             processor.setInputGainAllChannelsTo(safePreamp)
             processor.setPostEqAllChannelsTo(postEq)
             processor.enabled = enabled
+            lastGains = gains.copyOf()
+            lastPreamp = safePreamp.toDouble()
+            currentEnabled = enabled
             if (logApply) {
                 val peak = gains.maxOrNull() ?: 0.0
                 val min = gains.minOrNull() ?: 0.0
@@ -394,7 +427,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             currentEnabled = enabled
             lastFailureReason = null
             if (!enabled) {
-                lastGains = DoubleArray(activeBandCount)
+                lastGains = DoubleArray(activeBandCountField)
                 lastPreamp = 0.0
             }
         }.onFailure { t ->
@@ -444,5 +477,14 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             currentEnabled = false
         }
         scope.cancel()
+    }
+
+    companion object {
+        @Volatile
+        private var cachedMaxBandCount: Int? = null
+
+        fun clearCachedBandCount() {
+            cachedMaxBandCount = null
+        }
     }
 }

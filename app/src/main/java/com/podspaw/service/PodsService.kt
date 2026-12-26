@@ -17,9 +17,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.audiofx.AudioEffect
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
@@ -76,7 +78,9 @@ class PodsService : Service() {
                 }
                 PodsNotificationManager.ACTION_TOGGLE_EQ -> {
                     PodsRepository.autoEq.toggleQuick()
-                    if (PodsRepository.autoEq.state.value.enabled) {
+                    val eqState = PodsRepository.autoEq.state.value
+                    AppSettings.set(AppSettings.autoEqBypassed, eqState.bypassed)
+                    if (eqState.enabled && !eqState.bypassed) {
                         AppSettings.set(AppSettings.autoEqEnabled, true)
                     }
                     syncSurface()
@@ -145,12 +149,19 @@ class PodsService : Service() {
                     bluetoothCoordinator.onAdapterStateChanged(state)
                 }
                 "android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION" -> {
-                    val sessionId = intent.getIntExtra("android.media.extra.AUDIO_SESSION", -1)
-                    if (sessionId > 0) PodsRepository.autoEq.onSessionOpened(sessionId)
+                    val sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, -1)
+                    val pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)
+                    if (sessionId > 0) {
+                        DiagnosticsLog.log("AutoEq", "Session opened id=$sessionId pkg=${pkg ?: "?"}")
+                        PodsRepository.autoEq.onSessionOpened(sessionId, pkg)
+                    }
                 }
                 "android.media.action.CLOSE_AUDIO_EFFECT_CONTROL_SESSION" -> {
-                    val sessionId = intent.getIntExtra("android.media.extra.AUDIO_SESSION", -1)
-                    if (sessionId > 0) PodsRepository.autoEq.onSessionClosed(sessionId)
+                    val sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, -1)
+                    if (sessionId > 0) {
+                        DiagnosticsLog.log("AutoEq", "Session closed id=$sessionId")
+                        PodsRepository.autoEq.onSessionClosed(sessionId)
+                    }
                 }
             }
         }
@@ -318,8 +329,21 @@ class PodsService : Service() {
         PodsRepository.onHeadGestureDetected = { gesture -> headGestureCallController.onGestureDetected(gesture) }
         PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
+        PodsRepository.onHearingAssistMediaChanged = { active ->
+            PodsRepository.autoEq.setHearingAssistMediaActive(active)
+        }
         PodsRepository.onStateUpdatedForNotification = { syncSurface() }
         aacpClient.evaluateInitialConnectionState()
+
+        serviceScope.launch {
+            var prevConnected = false
+            PodsRepository.state.collect { st ->
+                if (st.isConnected && !prevConnected) {
+                    evaluateAudioRoute()
+                }
+                prevConnected = st.isConnected
+            }
+        }
 
         serviceScope.launch {
             combine(
@@ -440,12 +464,29 @@ class PodsService : Service() {
     }
 
     private fun evaluateAudioRoute() {
-        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val routedToBt = outputs.any { info ->
-            info.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+        val connectedMac = PodsRepository.state.value.deviceAddress
+        val mediaDevices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build()
+            runCatching { audioManager.getAudioDevicesForAttributes(attrs) }
+                .getOrElse { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }
+        } else {
+            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        }
+        val routedToBt = mediaDevices.any { info ->
+            val isBtType = info.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 info.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
                 info.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
                 info.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            if (!isBtType) return@any false
+            val devAddr = runCatching { info.address }.getOrNull()
+            if (!connectedMac.isNullOrBlank() && !devAddr.isNullOrBlank()) {
+                devAddr.equals(connectedMac, ignoreCase = true)
+            } else {
+                true
+            }
         }
         PodsRepository.autoEq.onAudioRouteChanged(routedToBt)
     }
@@ -521,6 +562,7 @@ class PodsService : Service() {
         PodsRepository.onHeadGestureDetected = null
         PodsRepository.onDisconnectRequested = null
         PodsRepository.onRenameAlias = null
+        PodsRepository.onHearingAssistMediaChanged = null
         PodsRepository.onStateUpdatedForNotification = null
         PodsRepository.autoEq.releaseAllBackends()
         super.onDestroy()

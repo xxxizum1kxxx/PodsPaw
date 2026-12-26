@@ -87,6 +87,10 @@ class ActiveMediaSessionTracker(
             mode == AudioManager.MODE_CALL_SCREENING ||
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mode == AudioManager.MODE_COMMUNICATION_REDIRECT)
 
+        val mediaPlaying = configs.any { cfg ->
+            val usage = cfg.audioAttributes?.usage
+            usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
+        }
         val voiceStreamActive = configs.any { cfg ->
             when (cfg.audioAttributes?.usage) {
                 AudioAttributes.USAGE_VOICE_COMMUNICATION,
@@ -96,12 +100,8 @@ class ActiveMediaSessionTracker(
                 else -> false
             }
         }
-        val inCall = callMode || voiceStreamActive
-
-        val mediaPlaying = configs.any { cfg ->
-            val usage = cfg.audioAttributes?.usage
-            usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
-        }
+        // Avoid sticky inCallBypass from idle/unreleased VoIP tracks while normal media is playing.
+        val inCall = callMode || (voiceStreamActive && !mediaPlaying)
 
         val shouldEmit = synchronized(this) {
             val changed = !hasEmitted || lastMediaPlaying != mediaPlaying || lastInCall != inCall

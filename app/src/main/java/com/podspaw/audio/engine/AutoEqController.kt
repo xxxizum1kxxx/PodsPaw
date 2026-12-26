@@ -33,11 +33,12 @@ enum class EqUndoAction {
 
 @Immutable
 sealed interface AutoEqEngineStatus {
-    data object Active127Band : AutoEqEngineStatus
+    data class Active(val bandCount: Int = GraphicEqProjector.BAND_COUNT) : AutoEqEngineStatus
     data object DegradedLegacyFallback : AutoEqEngineStatus
     data class Standby(val otherOutput: Boolean = false) : AutoEqEngineStatus
     data object WaitingForPlayer : AutoEqEngineStatus
     data object YieldedForCall : AutoEqEngineStatus
+    data object YieldedForHearingAssist : AutoEqEngineStatus
     data object Bypassed : AutoEqEngineStatus
     data object Disabled : AutoEqEngineStatus
     data class EngineFailed(val reason: String? = null) : AutoEqEngineStatus
@@ -49,6 +50,10 @@ data class AutoEqUiState(
     val autoMatch: Boolean = true,
     val bypassed: Boolean = false,
     val inCallBypass: Boolean = false,
+    val hearingAssistMediaActive: Boolean = false,
+    val yieldForHearingAssist: Boolean = true,
+    val systemBypassReasons: Set<String> = emptySet(),
+    val activeBandCount: Int = GraphicEqProjector.BAND_COUNT,
     val mediaPlaying: Boolean = false,
     val intensityPercent: Int = 100,
     val engineMode: EqEngineMode = EqEngineMode.GLOBAL,
@@ -86,7 +91,11 @@ data class AutoEqUiState(
 
     /** Whether EQ processing is actively shaping audio output right now. */
     val isEffectivelyActive: Boolean
-        get() = shouldAttachBackend && !bypassed && !inCallBypass
+        get() = shouldAttachBackend &&
+            !bypassed &&
+            !inCallBypass &&
+            !(yieldForHearingAssist && hearingAssistMediaActive) &&
+            systemBypassReasons.isEmpty()
 }
 
 /**
@@ -115,6 +124,7 @@ class AutoEqController(
     private val workerScope = CoroutineScope(SupervisorJob() + workerDispatcher)
     private val backends = LinkedHashMap<Int, EqBackend>()
     private val openSessions = LinkedHashSet<Int>()
+    private val openSessionPackages = HashMap<Int, String>()
     private val undoStack = ArrayDeque<UndoSnapshot>()
     private var pendingDragSnapshot: UndoSnapshot? = null
 
@@ -150,6 +160,8 @@ class AutoEqController(
     fun hydrate(
         rawJson: String? = null,
         enabled: Boolean? = null,
+        bypassed: Boolean? = null,
+        yieldForHearingAssist: Boolean? = null,
         autoMatch: Boolean? = null,
         intensityPercent: Int? = null,
         engineMode: EqEngineMode? = null,
@@ -177,6 +189,8 @@ class AutoEqController(
                 }
             val nextBase = current.copy(
                 enabled = enabled ?: current.enabled,
+                bypassed = bypassed ?: current.bypassed,
+                yieldForHearingAssist = yieldForHearingAssist ?: current.yieldForHearingAssist,
                 autoMatch = autoMatch ?: current.autoMatch,
                 intensityPercent = intensityPercent?.coerceIn(0, 150) ?: current.intensityPercent,
                 engineMode = engineMode ?: current.engineMode,
@@ -645,9 +659,16 @@ class AutoEqController(
         if (changed) scheduleReconcile(immediateDisable = inCall)
     }
 
-    fun onSessionOpened(sessionId: Int) {
+    fun onSessionOpened(sessionId: Int, packageName: String? = null) {
         if (sessionId <= 0) return
         val added = synchronized(lock) {
+            if (!packageName.isNullOrBlank()) {
+                val pkg = packageName.trim()
+                if (pkg == "com.podspaw" || pkg in _state.value.bypassedPackages) {
+                    return
+                }
+                openSessionPackages[sessionId] = pkg
+            }
             openSessions.add(sessionId)
         }
         if (added) {
@@ -658,11 +679,41 @@ class AutoEqController(
     fun onSessionClosed(sessionId: Int) {
         if (sessionId <= 0) return
         val removed = synchronized(lock) {
+            openSessionPackages.remove(sessionId)
             openSessions.remove(sessionId)
         }
         if (removed) {
             scheduleReconcile(immediateDisable = true)
         }
+    }
+
+    fun setHearingAssistMediaActive(active: Boolean) {
+        val changed = synchronized(lock) {
+            if (_state.value.hearingAssistMediaActive == active) return
+            _state.update { it.copy(hearingAssistMediaActive = active) }
+            true
+        }
+        if (changed) scheduleReconcile(immediateDisable = active)
+    }
+
+    fun setYieldForHearingAssist(enabled: Boolean) {
+        val changed = synchronized(lock) {
+            if (_state.value.yieldForHearingAssist == enabled) return
+            _state.update { it.copy(yieldForHearingAssist = enabled) }
+            true
+        }
+        if (changed) scheduleReconcile(immediateDisable = enabled && _state.value.hearingAssistMediaActive)
+    }
+
+    fun setSystemBypass(reason: String, active: Boolean) {
+        val changed = synchronized(lock) {
+            val prev = _state.value.systemBypassReasons
+            val next = if (active) prev + reason else prev - reason
+            if (prev == next) return
+            _state.update { it.copy(systemBypassReasons = next) }
+            true
+        }
+        if (changed) scheduleReconcile(immediateDisable = active)
     }
 
     fun releaseAllBackends() {
@@ -673,6 +724,7 @@ class AutoEqController(
      * Releases existing (including failed) backends and re-attaches/re-applies the active profile.
      */
     fun retryEngine() {
+        DynamicsEqEngine.clearCachedBandCount()
         val shouldLaunch = synchronized(lock) {
             pendingReleaseAll = false
             pendingRetryRelease = true
@@ -816,6 +868,8 @@ class AutoEqController(
     private fun computeEngineStatus(s: AutoEqUiState, targetSessions: Set<Int>): AutoEqEngineStatus = when {
         !s.enabled -> AutoEqEngineStatus.Disabled
         s.inCallBypass -> AutoEqEngineStatus.YieldedForCall
+        s.yieldForHearingAssist && s.hearingAssistMediaActive -> AutoEqEngineStatus.YieldedForHearingAssist
+        s.systemBypassReasons.isNotEmpty() -> AutoEqEngineStatus.Bypassed
         s.bypassed -> AutoEqEngineStatus.Bypassed
         s.connectionStateKnown && !s.airPodsConnected -> AutoEqEngineStatus.Standby(otherOutput = false)
         s.audioRouteKnown && !s.routedToAirPods -> AutoEqEngineStatus.Standby(otherOutput = true)
@@ -823,18 +877,24 @@ class AutoEqController(
         s.engineMode == EqEngineMode.SESSION && targetSessions.isEmpty() -> AutoEqEngineStatus.WaitingForPlayer
         else -> {
             val activeBackends = targetSessions.mapNotNull { backends[it] }
+            val healthyBackends = activeBackends.filter {
+                it.health != EqBackendHealth.FAILED && it.health != EqBackendHealth.RELEASED
+            }
             when {
                 activeBackends.isEmpty() ->
                     AutoEqEngineStatus.EngineFailed("No audio effect backend attached")
-                activeBackends.any { it.health == EqBackendHealth.FAILED || it.health == EqBackendHealth.RELEASED } -> {
-                    val reason = activeBackends.firstOrNull {
-                        it.health == EqBackendHealth.FAILED || it.health == EqBackendHealth.RELEASED
-                    }?.failureReason
+                // In SESSION mode, keep active if at least one session is healthy (stale dead session resilience).
+                healthyBackends.isEmpty() -> {
+                    val reason = activeBackends.firstOrNull()?.failureReason
                     AutoEqEngineStatus.EngineFailed(reason)
                 }
-                activeBackends.any { it.health == EqBackendHealth.DEGRADED_LEGACY_FALLBACK } ->
+                healthyBackends.any { it.health == EqBackendHealth.DEGRADED_LEGACY_FALLBACK } ->
                     AutoEqEngineStatus.DegradedLegacyFallback
-                else -> AutoEqEngineStatus.Active127Band
+                else -> {
+                    val bands = healthyBackends.minOfOrNull { it.activeBandCount }?.takeIf { it > 0 }
+                        ?: GraphicEqProjector.BAND_COUNT
+                    AutoEqEngineStatus.Active(bands)
+                }
             }
         }
     }
@@ -907,12 +967,14 @@ class AutoEqController(
 
         val status = computeEngineStatus(s, targetSessions)
         val nextPreampDb = (projected ?: GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)).preampDb
+        val nextBandCount = (status as? AutoEqEngineStatus.Active)?.bandCount ?: s.activeBandCount
 
         synchronized(lock) {
             _state.update {
                 if (it.activeSessionsCount == openSessionsSnapshot.size &&
                     it.engineStatus == status &&
-                    it.projectedPreampDb == nextPreampDb
+                    it.projectedPreampDb == nextPreampDb &&
+                    it.activeBandCount == nextBandCount
                 ) {
                     it
                 } else {
@@ -920,6 +982,7 @@ class AutoEqController(
                         activeSessionsCount = openSessionsSnapshot.size,
                         engineStatus = status,
                         projectedPreampDb = nextPreampDb,
+                        activeBandCount = nextBandCount,
                     )
                 }
             }

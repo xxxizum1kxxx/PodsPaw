@@ -98,7 +98,7 @@ class AutoEqControllerTest {
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_3")
         assertEquals("pro3_jm1_tilt", controller.state.value.activeProfile.id)
         assertTrue(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
         assertEquals(1, created.size)
         assertTrue(created.first().lastEnabled)
 
@@ -119,7 +119,7 @@ class AutoEqControllerTest {
 
         controller.onAudioRouteChanged(routedToAirPods = true)
         assertTrue(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
         assertEquals(1, created.size)
 
         // Switching to phone speaker bypasses & releases session 0 backend
@@ -141,7 +141,7 @@ class AutoEqControllerTest {
         // Call ends -> resumes cleanly on the same backend
         controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
         assertTrue(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
         assertTrue(duringCallBackend.lastEnabled)
     }
 
@@ -155,7 +155,7 @@ class AutoEqControllerTest {
 
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
         assertTrue(created.containsKey(0))
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.setEngineMode(EqEngineMode.SESSION)
         assertTrue("Global session 0 backend must be released", created[0]?.released == true)
@@ -164,17 +164,17 @@ class AutoEqControllerTest {
         controller.onSessionOpened(42)
         assertTrue(created[42]?.lastEnabled == true)
         assertEquals(1, controller.state.value.activeSessionsCount)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.onSessionOpened(43)
         assertEquals(2, controller.state.value.activeSessionsCount)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         // Closing one of two sessions stays active
         controller.onSessionClosed(42)
         assertTrue(created[42]?.released == true)
         assertEquals(1, controller.state.value.activeSessionsCount)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         // Closing the last session returns to WaitingForPlayer
         controller.onSessionClosed(43)
@@ -210,7 +210,7 @@ class AutoEqControllerTest {
         controller.retryEngine()
         assertTrue("Broken backend must be released on retryEngine()", failedBackend.released)
         assertEquals(2, created.size)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
         assertTrue(created.last().lastEnabled)
     }
 
@@ -273,7 +273,7 @@ class AutoEqControllerTest {
         )
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
         assertTrue(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.toggleBypass()
         assertFalse(controller.state.value.isEffectivelyActive)
@@ -283,7 +283,7 @@ class AutoEqControllerTest {
         controller.toggleBypass()
         assertTrue(controller.state.value.isEffectivelyActive)
         assertTrue(created.first().lastEnabled)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.setEnabled(false)
         assertFalse(controller.state.value.isEffectivelyActive)
@@ -291,7 +291,7 @@ class AutoEqControllerTest {
         assertTrue(created.first().released)
 
         controller.setEnabled(true)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.setIntensityPercent(200) // clamped to 150
         assertEquals(150, controller.state.value.intensityPercent)
@@ -301,6 +301,56 @@ class AutoEqControllerTest {
         // Disabling EQ detaches and releases the active backend
         controller.setEnabled(false)
         assertTrue(created.last().released)
+    }
+
+    @Test
+    fun reportsNegotiatedBandCountYieldsForHearingAssistAndResistsStaleFailedSession() {
+        var sessionCounter = 0
+        val created = mutableMapOf<Int, FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { id ->
+                val health = if (id == 99) EqBackendHealth.FAILED else EqBackendHealth.ACTIVE_127_BAND
+                object : EqBackend {
+                    override val backendName = "Fake32($id)"
+                    override val health = health
+                    override val activeBandCount = 32
+                    override val failureReason = if (id == 99) "stale" else null
+                    override fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) = Unit
+                    override fun release() { sessionCounter++ }
+                }
+            },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_3")
+        assertEquals(AutoEqEngineStatus.Active(32), controller.state.value.engineStatus)
+        assertEquals(32, controller.state.value.activeBandCount)
+
+        // Hearing Assist media override yields Auto-EQ automatically when enabled
+        controller.setHearingAssistMediaActive(true)
+        assertFalse(controller.state.value.isEffectivelyActive)
+        assertEquals(AutoEqEngineStatus.YieldedForHearingAssist, controller.state.value.engineStatus)
+
+        controller.setYieldForHearingAssist(false)
+        assertTrue(controller.state.value.isEffectivelyActive)
+        assertEquals(AutoEqEngineStatus.Active(32), controller.state.value.engineStatus)
+
+        // Reference-counted system bypass (e.g. Find My chime)
+        controller.setSystemBypass("find_my", true)
+        assertFalse(controller.state.value.isEffectivelyActive)
+        controller.setSystemBypass("find_my", false)
+        assertTrue(controller.state.value.isEffectivelyActive)
+
+        // SESSION mode: one failed stale session (99) does NOT fail healthy session (42)
+        controller.setEngineMode(EqEngineMode.SESSION)
+        controller.onSessionOpened(42, "com.spotify.music")
+        controller.onSessionOpened(99, "com.dead.player")
+        assertEquals(AutoEqEngineStatus.Active(32), controller.state.value.engineStatus)
+
+        // Own package is always ignored in SESSION mode
+        controller.onSessionOpened(77, "com.podspaw")
+        assertEquals(2, controller.state.value.activeSessionsCount)
+        assertTrue(created.isEmpty() && sessionCounter >= 1)
     }
 
     @Test

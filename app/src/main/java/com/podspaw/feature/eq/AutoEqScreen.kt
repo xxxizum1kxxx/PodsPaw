@@ -271,8 +271,11 @@ fun AutoEqScreen() {
         if (!liveEq.enabled) {
             PodsRepository.autoEq.setEnabled(true)
             PodsRepository.autoEq.setBypassed(false)
+            AppSettings.set(AppSettings.autoEqEnabled, true)
+            AppSettings.set(AppSettings.autoEqBypassed, false)
         } else {
             PodsRepository.autoEq.toggleBypass()
+            AppSettings.set(AppSettings.autoEqBypassed, PodsRepository.autoEq.state.value.bypassed)
         }
     }
 
@@ -810,7 +813,7 @@ private fun EqHeroCard(
     val scheme = MaterialTheme.colorScheme
     val status = eqSlice.engineStatus
     val isProcessing = eqSlice.isEffectivelyActive &&
-        (status is AutoEqEngineStatus.Active127Band || status is AutoEqEngineStatus.DegradedLegacyFallback)
+        (status is AutoEqEngineStatus.Active || status is AutoEqEngineStatus.DegradedLegacyFallback)
     val curveColors = rememberFrCurveColors(isProcessing)
     val hasRaw = eqSlice.activeProfile.rawResponsePointsDb.isNotEmpty()
     val effectiveShowRaw = if (isProMode) showRaw else false
@@ -824,7 +827,7 @@ private fun EqHeroCard(
     }
 
     val statusLabel = when (status) {
-        AutoEqEngineStatus.Active127Band -> stringResource(R.string.eq_status_active_127)
+        is AutoEqEngineStatus.Active -> stringResource(R.string.eq_status_active_127, status.bandCount)
         AutoEqEngineStatus.DegradedLegacyFallback -> stringResource(R.string.eq_status_degraded_legacy)
         is AutoEqEngineStatus.Standby -> if (status.otherOutput) {
             stringResource(R.string.eq_status_standby_other_output)
@@ -833,18 +836,20 @@ private fun EqHeroCard(
         }
         AutoEqEngineStatus.WaitingForPlayer -> stringResource(R.string.eq_status_waiting_player)
         AutoEqEngineStatus.YieldedForCall -> stringResource(R.string.eq_status_yielded_call)
+        AutoEqEngineStatus.YieldedForHearingAssist -> stringResource(R.string.eq_status_yielded_hearing)
         AutoEqEngineStatus.Bypassed -> stringResource(R.string.eq_bypassed)
         AutoEqEngineStatus.Disabled -> stringResource(R.string.eq_status_disabled)
         is AutoEqEngineStatus.EngineFailed -> stringResource(R.string.eq_status_failed)
     }
 
     val statusColor = when (status) {
-        AutoEqEngineStatus.Active127Band -> if (eqSlice.isEffectivelyActive) scheme.primary else scheme.onSurfaceVariant
+        is AutoEqEngineStatus.Active -> if (eqSlice.isEffectivelyActive) scheme.primary else scheme.onSurfaceVariant
         AutoEqEngineStatus.DegradedLegacyFallback -> scheme.tertiary
         is AutoEqEngineStatus.EngineFailed -> scheme.error
         AutoEqEngineStatus.WaitingForPlayer -> scheme.secondary
         is AutoEqEngineStatus.Standby,
         AutoEqEngineStatus.YieldedForCall,
+        AutoEqEngineStatus.YieldedForHearingAssist,
         AutoEqEngineStatus.Bypassed,
         AutoEqEngineStatus.Disabled,
         -> scheme.onSurfaceVariant
@@ -854,11 +859,12 @@ private fun EqHeroCard(
         status is AutoEqEngineStatus.EngineFailed -> stringResource(R.string.eq_badge_error)
         status is AutoEqEngineStatus.DegradedLegacyFallback && eqSlice.isEffectivelyActive ->
             stringResource(R.string.eq_badge_degraded)
-        status is AutoEqEngineStatus.Active127Band && eqSlice.isEffectivelyActive ->
+        status is AutoEqEngineStatus.Active && eqSlice.isEffectivelyActive ->
             stringResource(R.string.eq_active)
         status is AutoEqEngineStatus.WaitingForPlayer -> stringResource(R.string.eq_badge_waiting)
         status is AutoEqEngineStatus.Standby -> stringResource(R.string.eq_standby)
         status is AutoEqEngineStatus.YieldedForCall -> stringResource(R.string.eq_status_yielded_call)
+        status is AutoEqEngineStatus.YieldedForHearingAssist -> stringResource(R.string.eq_status_yielded_hearing)
         status is AutoEqEngineStatus.Disabled -> stringResource(R.string.eq_status_disabled)
         else -> stringResource(R.string.eq_bypassed)
     }
@@ -866,7 +872,7 @@ private fun EqHeroCard(
     val badgeContainerColor = when {
         status is AutoEqEngineStatus.EngineFailed -> scheme.errorContainer
         status is AutoEqEngineStatus.DegradedLegacyFallback && eqSlice.isEffectivelyActive -> scheme.tertiaryContainer
-        status is AutoEqEngineStatus.Active127Band && eqSlice.isEffectivelyActive -> scheme.primaryContainer
+        status is AutoEqEngineStatus.Active && eqSlice.isEffectivelyActive -> scheme.primaryContainer
         status is AutoEqEngineStatus.WaitingForPlayer -> scheme.secondaryContainer
         else -> scheme.surfaceContainerHighest
     }
@@ -874,7 +880,7 @@ private fun EqHeroCard(
     val badgeContentColor = when {
         status is AutoEqEngineStatus.EngineFailed -> scheme.onErrorContainer
         status is AutoEqEngineStatus.DegradedLegacyFallback && eqSlice.isEffectivelyActive -> scheme.onTertiaryContainer
-        status is AutoEqEngineStatus.Active127Band && eqSlice.isEffectivelyActive -> scheme.onPrimaryContainer
+        status is AutoEqEngineStatus.Active && eqSlice.isEffectivelyActive -> scheme.onPrimaryContainer
         status is AutoEqEngineStatus.WaitingForPlayer -> scheme.onSecondaryContainer
         else -> scheme.onSurfaceVariant
     }
@@ -1378,7 +1384,7 @@ private fun IntensityAndEngineCard(
                 value = slice.intensityPercent.toFloat(),
                 valueRange = 0f..150f,
                 onValueChange = {
-                    val v = it.toInt()
+                    val v = it.roundToInt()
                     if (v != slice.intensityPercent) {
                         PodsRepository.autoEq.setIntensityPercent(v)
                     }

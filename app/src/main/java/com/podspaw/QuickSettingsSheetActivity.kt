@@ -248,6 +248,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                         enabled = !eqState.inCallBypass,
                                         onCheckedChange = { enabled ->
                                             PodsRepository.autoEq.setQuickEnabled(enabled)
+                                            AppSettings.set(AppSettings.autoEqBypassed, !enabled)
                                             if (enabled && PodsRepository.autoEq.state.value.enabled) {
                                                 AppSettings.set(AppSettings.autoEqEnabled, true)
                                             }

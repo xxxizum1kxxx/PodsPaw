@@ -237,6 +237,7 @@ fun DashboardScreen(
 
     val setQuickEqEnabled: (Boolean) -> Unit = { enabled ->
         PodsRepository.autoEq.setQuickEnabled(enabled)
+        AppSettings.set(AppSettings.autoEqBypassed, !enabled)
         if (enabled && PodsRepository.autoEq.state.value.enabled) {
             AppSettings.set(AppSettings.autoEqEnabled, true)
         }
