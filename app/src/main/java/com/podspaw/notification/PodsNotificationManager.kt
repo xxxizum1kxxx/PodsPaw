@@ -134,24 +134,42 @@ class PodsNotificationManager(private val context: Context) {
         )
     }
 
-    fun formatConnectedLiveContent(
+    private fun formatLiveStatus(
         deviceName: String,
         listeningMode: ListeningMode,
         batterySummary: String,
         eqTag: String?,
-    ): Pair<String, String> {
-        val modeLabel = when (listeningMode) {
-            ListeningMode.OFF -> context.getString(R.string.mode_off)
-            ListeningMode.TRANSPARENCY -> context.getString(R.string.mode_transparency)
-            ListeningMode.ADAPTIVE -> context.getString(R.string.mode_adaptive)
-            ListeningMode.ANC -> context.getString(R.string.mode_anc)
-        }
-        val title = "$deviceName  $modeLabel"
-        val body = buildList {
-            if (batterySummary.isNotBlank()) add(batterySummary)
-            if (!eqTag.isNullOrBlank()) add(eqTag)
-        }.joinToString("   ").ifBlank { context.getString(R.string.status_connected) }
-        return title to body
+        showActions: Boolean,
+    ): LiveRenderKey {
+        val (title, body) = formatLiveNotificationContent(
+            deviceName = deviceName,
+            modeLabel = listeningMode.localizedLabel(context),
+            batterySummary = batterySummary,
+            eqTag = eqTag,
+            connectedFallback = context.getString(R.string.status_connected),
+        )
+        return LiveRenderKey(title = title, body = body, showActions = showActions)
+    }
+
+    private fun formatStandbyStatus(): LiveRenderKey = LiveRenderKey(
+        title = context.getString(R.string.app_name),
+        body = context.getString(R.string.status_disconnected),
+        showActions = false,
+    )
+
+    fun buildLiveNotification(
+        state: PodsUiState,
+        activeEqTag: String?,
+        showActions: Boolean = AppSettings.liveNotificationActions.value,
+    ): Notification {
+        val key = formatLiveStatus(
+            deviceName = state.deviceName,
+            listeningMode = state.listeningMode,
+            batterySummary = state.batterySummary,
+            eqTag = activeEqTag,
+            showActions = showActions,
+        )
+        return buildLiveNotification(key.title, key.body, key.showActions)
     }
 
     fun buildLiveNotification(
@@ -182,8 +200,18 @@ class PodsNotificationManager(private val context: Context) {
      * Records a live status notification that was already posted via `Service.startForeground()`
      * so the immediate [update] call does not build and post a duplicate copy via `nm.notify()`.
      */
-    fun markLiveNotificationPosted(title: String, body: String, showActions: Boolean) {
-        lastLiveKey = LiveRenderKey(title, body, showActions)
+    fun markLiveNotificationPosted(
+        state: PodsUiState,
+        activeEqTag: String?,
+        showActions: Boolean = AppSettings.liveNotificationActions.value,
+    ) {
+        lastLiveKey = formatLiveStatus(
+            deviceName = state.deviceName,
+            listeningMode = state.listeningMode,
+            batterySummary = state.batterySummary,
+            eqTag = activeEqTag,
+            showActions = showActions,
+        )
         liveNotificationDismissed = false
     }
 
@@ -195,6 +223,26 @@ class PodsNotificationManager(private val context: Context) {
         lastLiveKey = null
         liveNotificationDismissed = false
         stateMachine.invalidateLiveStatus()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun postLiveNotificationIfChanged(
+        manager: NotificationManager,
+        key: LiveRenderKey,
+        fallbackNotification: Notification? = null,
+    ) {
+        if (key != lastLiveKey) {
+            val notification = fallbackNotification
+                ?: buildLiveNotification(key.title, key.body, key.showActions)
+            try {
+                manager.notify(NOTIF_ID_LIVE_STATUS, notification)
+                lastLiveKey = key
+                liveNotificationDismissed = false
+            } catch (_: SecurityException) {
+                lastLiveKey = null
+                stateMachine.invalidateLiveStatus()
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -224,33 +272,22 @@ class PodsNotificationManager(private val context: Context) {
                         stateMachine.invalidateLiveStatus()
                         continue
                     }
-                    val (localizedTitle, localizedBody) = if (effect.isStandby) {
-                        context.getString(R.string.app_name) to context.getString(R.string.status_disconnected)
-                    } else {
-                        formatConnectedLiveContent(
-                            deviceName = effect.deviceName,
-                            listeningMode = effect.listeningMode,
-                            batterySummary = effect.batterySummary,
-                            eqTag = effect.eqTag,
-                        )
-                    }
+                    val key = formatLiveStatus(
+                        deviceName = effect.deviceName,
+                        listeningMode = effect.listeningMode,
+                        batterySummary = effect.batterySummary,
+                        eqTag = effect.eqTag,
+                        showActions = effect.showActions,
+                    )
+                    postLiveNotificationIfChanged(manager, key, fallbackLiveNotification)
+                }
 
-                    val key = LiveRenderKey(localizedTitle, localizedBody, effect.showActions)
-                    if (key != lastLiveKey) {
-                        val notification = if (!effect.isStandby && fallbackLiveNotification != null) {
-                            fallbackLiveNotification
-                        } else {
-                            buildLiveNotification(localizedTitle, localizedBody, effect.showActions)
-                        }
-                        try {
-                            manager.notify(NOTIF_ID_LIVE_STATUS, notification)
-                            lastLiveKey = key
-                            liveNotificationDismissed = false
-                        } catch (_: SecurityException) {
-                            lastLiveKey = null
-                            stateMachine.invalidateLiveStatus()
-                        }
+                NotificationActionEffect.ShowStandbyStatus -> {
+                    if (!allowedToPost) {
+                        stateMachine.invalidateLiveStatus()
+                        continue
                     }
+                    postLiveNotificationIfChanged(manager, formatStandbyStatus())
                 }
 
                 NotificationActionEffect.DismissLiveStatus -> {
@@ -304,4 +341,20 @@ class PodsNotificationManager(private val context: Context) {
         liveNotificationDismissed = false
         stateMachine.resetCycle()
     }
+}
+
+internal fun formatLiveNotificationContent(
+    deviceName: String,
+    modeLabel: String,
+    batterySummary: String,
+    eqTag: String?,
+    connectedFallback: String,
+): Pair<String, String> {
+    val title = "$deviceName  $modeLabel"
+    val bodyParts = buildList {
+        if (batterySummary.isNotBlank()) add(batterySummary)
+        if (!eqTag.isNullOrBlank()) add(eqTag)
+    }
+    val body = bodyParts.joinToString("   ").ifBlank { connectedFallback }
+    return title to body
 }

@@ -1,6 +1,5 @@
 package com.podspaw.service
 
-import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.Service
@@ -152,7 +151,6 @@ class PodsService : Service() {
         return START_STICKY
     }
 
-    @SuppressLint("InlinedApi")
     private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqTag = PodsRepository.activeEqTag()
@@ -161,29 +159,23 @@ class PodsService : Service() {
         if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
             if (!isForeground) {
                 val showActions = AppSettings.liveNotificationActions.value
-                val (title, body) = notificationManager.formatConnectedLiveContent(
-                    deviceName = state.deviceName,
-                    listeningMode = state.listeningMode,
-                    batterySummary = state.batterySummary,
-                    eqTag = eqTag,
-                )
                 val notification = notificationManager.buildLiveNotification(
-                    title = title,
-                    body = body,
+                    state = state,
+                    activeEqTag = eqTag,
                     showActions = showActions,
                 )
                 try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        startForeground(
-                            PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
-                        )
-                    } else {
-                        startForeground(PodsNotificationManager.NOTIF_ID_LIVE_STATUS, notification)
-                    }
+                    startForeground(
+                        PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
+                    )
                     isForeground = true
-                    notificationManager.markLiveNotificationPosted(title, body, showActions)
+                    notificationManager.markLiveNotificationPosted(
+                        state = state,
+                        activeEqTag = eqTag,
+                        showActions = showActions,
+                    )
                 } catch (e: ForegroundServiceStartNotAllowedException) {
                     fallbackLiveNotification = notification
                     DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")

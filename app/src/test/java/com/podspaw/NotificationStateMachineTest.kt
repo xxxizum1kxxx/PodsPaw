@@ -4,6 +4,7 @@ import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
 import com.podspaw.notification.NotificationActionEffect
 import com.podspaw.notification.NotificationStateMachine
+import com.podspaw.notification.formatLiveNotificationContent
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
@@ -44,10 +45,26 @@ class NotificationStateMachineTest {
         assertEquals(listOf(NotificationActionEffect.DismissLiveStatus), defaultEffects)
 
         val standbyEffects = sm.evaluate(connecting, true, true, true, true, 15, "JM-1")
-        val live = standbyEffects.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
-        assertTrue(live.isStandby)
-        assertFalse(live.showActions)
-        assertTrue(standbyEffects.filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().isEmpty())
+        assertEquals(listOf(NotificationActionEffect.ShowStandbyStatus), standbyEffects)
+    }
+
+    @Test
+    fun disconnectedWithSilentStandbyEmitsStandbyStatusWithoutLowBatteryAlerts() {
+        val sm = NotificationStateMachine()
+        val disconnected = PodsUiState(
+            connectionState = ConnectionState.DISCONNECTED,
+            leftBattery = bud(BatteryComponent.LEFT, 10),
+        )
+        val effects = sm.evaluate(
+            state = disconnected,
+            liveStatusEnabled = true,
+            liveActionsEnabled = true,
+            silentStandbyEnabled = true,
+            lowBatteryAlertEnabled = true,
+            lowBatteryThreshold = 15,
+            activeEqTag = "JM-1",
+        )
+        assertEquals(listOf(NotificationActionEffect.ShowStandbyStatus), effects)
     }
 
     @Test
@@ -85,11 +102,60 @@ class NotificationStateMachineTest {
         val live = effects.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
         assertEquals("AirPods Pro 2", live.deviceName)
         assertEquals(ListeningMode.ANC, live.listeningMode)
-        assertFalse(live.isStandby)
-        assertTrue(live.title.contains("AirPods Pro 2"))
-        assertTrue(live.body.contains("L 90%"))
-        assertTrue(live.body.contains("JM-1"))
+        assertEquals(state.batterySummary, live.batterySummary)
+        assertTrue(live.batterySummary.contains("L 90%"))
+        assertEquals("JM-1", live.eqTag)
         assertTrue(live.showActions)
+    }
+
+    @Test
+    fun connectedPreservesListeningModeAndActionFlagSemantically() {
+        val sm = NotificationStateMachine()
+        for (mode in ListeningMode.entries) {
+            val state = PodsUiState(
+                connectionState = ConnectionState.CONNECTED,
+                deviceName = "AirPods Pro 2",
+                listeningMode = mode,
+            )
+            val effects = sm.evaluate(
+                state = state,
+                liveStatusEnabled = true,
+                liveActionsEnabled = false,
+                silentStandbyEnabled = false,
+                lowBatteryAlertEnabled = false,
+                lowBatteryThreshold = 15,
+                activeEqTag = null,
+            )
+            val live = effects.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+            assertEquals("AirPods Pro 2", live.deviceName)
+            assertEquals(mode, live.listeningMode)
+            assertEquals("", live.batterySummary)
+            assertEquals(null, live.eqTag)
+            assertFalse(live.showActions)
+        }
+    }
+
+    @Test
+    fun liveNotificationFormatterUsesLocalizedLabelsAndFallback() {
+        val (enTitle, enBody) = formatLiveNotificationContent(
+            deviceName = "AirPods Pro 2",
+            modeLabel = "Noise Cancellation",
+            batterySummary = "L 90%  R 88%",
+            eqTag = "JM-1",
+            connectedFallback = "Connected",
+        )
+        assertEquals("AirPods Pro 2  Noise Cancellation", enTitle)
+        assertEquals("L 90%  R 88%   JM-1", enBody)
+
+        val (zhTitle, zhFallbackBody) = formatLiveNotificationContent(
+            deviceName = "AirPods Pro 2",
+            modeLabel = "降噪",
+            batterySummary = "",
+            eqTag = null,
+            connectedFallback = "已连接",
+        )
+        assertEquals("AirPods Pro 2  降噪", zhTitle)
+        assertEquals("已连接", zhFallbackBody)
     }
 
     @Test
@@ -277,7 +343,7 @@ class NotificationStateMachineTest {
 
         // Repeated silent standby payloads deduplicate
         val standbyFirst = sm.evaluate(disconnected, true, true, true, true, 15, null)
-        assertEquals(1, standbyFirst.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
+        assertEquals(listOf(NotificationActionEffect.ShowStandbyStatus), standbyFirst)
         assertTrue(sm.evaluate(disconnected, true, true, true, true, 15, null).isEmpty())
 
         // Transition to dismiss emits once, then repeated dismisses deduplicate
