@@ -4,6 +4,7 @@ import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AppleProximityDecoder
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadGestureEngine
+import com.podspaw.protocol.RomCompatibilityReason
 import com.podspaw.protocol.RootlessCompatibility
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,9 +105,20 @@ class BleProximityAndHeadTest {
 
     @Test
     fun rootlessCompatibilityRecognizesSupportedRoms() {
-        assertTrue(RootlessCompatibility.evaluate(manufacturer = "Google", sdkInt = 36, buildId = "CP1A.260305.001").rootlessSupported)
-        assertTrue(RootlessCompatibility.evaluate(manufacturer = "OnePlus", sdkInt = 36, buildId = "UKQ1").rootlessSupported)
-        assertTrue(RootlessCompatibility.evaluate(manufacturer = "Samsung", sdkInt = 37, buildId = "XYZ").rootlessSupported)
-        assertFalse(RootlessCompatibility.evaluate(manufacturer = "Samsung", sdkInt = 34, buildId = "UP1A").rootlessSupported)
+        val pixel = RootlessCompatibility.evaluate(manufacturer = "Google", sdkInt = 36, buildId = "CP1A.260305.001")
+        assertTrue(pixel.rootlessSupported)
+        assertEquals(RomCompatibilityReason.PIXEL_ANDROID_16_QPR3, pixel.reason)
+
+        val onePlus = RootlessCompatibility.evaluate(manufacturer = "OnePlus", sdkInt = 36, buildId = "UKQ1")
+        assertTrue(onePlus.rootlessSupported)
+        assertEquals(RomCompatibilityReason.COLOROS_OXYGENOS_16, onePlus.reason)
+
+        val android17 = RootlessCompatibility.evaluate(manufacturer = "Samsung", sdkInt = 37, buildId = "XYZ")
+        assertTrue(android17.rootlessSupported)
+        assertEquals(RomCompatibilityReason.ANDROID_17_NATIVE, android17.reason)
+
+        val legacy = RootlessCompatibility.evaluate(manufacturer = "Samsung", sdkInt = 34, buildId = "UP1A")
+        assertFalse(legacy.rootlessSupported)
+        assertEquals(RomCompatibilityReason.REQUIRES_XPOSED_HOOK, legacy.reason)
     }
 }

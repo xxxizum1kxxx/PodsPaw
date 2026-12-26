@@ -2,6 +2,7 @@ package com.podspaw.data
 
 import com.podspaw.audio.engine.AutoEqController
 import com.podspaw.audio.eq.AutoEqProfile
+import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.AirPodsDeviceInfo
@@ -619,11 +620,13 @@ object PodsRepository {
         onPersistEqState?.invoke()
     }
 
-    fun activeEqTag(): String? {
+    fun activeEqCurve(): TargetCurve? {
         val eq = autoEq.state.value
         if (!eq.enabled || eq.bypassed) return null
-        return eq.activeProfile.targetCurve.shortName
+        return eq.activeProfile.targetCurve
     }
+
+    fun activeEqTag(): String? = activeEqCurve()?.shortName
 
     private fun emitAacp(packet: ByteArray) {
         onSendAacpPacket?.invoke(packet)

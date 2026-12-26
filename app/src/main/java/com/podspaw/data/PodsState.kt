@@ -97,10 +97,13 @@ data class PodsUiState(
 ) {
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
 
-    val batterySummary: String
-        get() = buildList {
-            if (leftBattery.isAvailable) add("L ${leftBattery.level}%")
-            if (rightBattery.isAvailable) add("R ${rightBattery.level}%")
-            if (caseBattery.isAvailable) add("Case ${caseBattery.level}%")
-        }.joinToString("  ")
+    fun formatBatterySummary(
+        leftLabel: String,
+        rightLabel: String,
+        caseLabel: String,
+    ): String = buildList {
+        if (leftBattery.isAvailable) add("$leftLabel ${leftBattery.level}%")
+        if (rightBattery.isAvailable) add("$rightLabel ${rightBattery.level}%")
+        if (caseBattery.isAvailable) add("$caseLabel ${caseBattery.level}%")
+    }.joinToString("  ")
 }

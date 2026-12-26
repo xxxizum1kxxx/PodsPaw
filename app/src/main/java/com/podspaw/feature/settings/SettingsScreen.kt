@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -86,6 +87,7 @@ import com.podspaw.ui.theme.MorphShape
 import com.podspaw.ui.theme.ThemeSettings
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.localizedString
 import com.podspaw.ui.theme.rememberRichHaptics
 
 @Composable
@@ -217,17 +219,37 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = stringResource(R.string.settings_seed_palette),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_seed_palette),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (dynamicColor) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_seed_overridden),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             items(ThemeSettings.presetSeeds) { colorInt ->
                                 val selected = seedColor == colorInt && !dynamicColor
                                 MorphSeedSwatch(
                                     color = Color(colorInt),
                                     selected = selected,
+                                    muted = dynamicColor,
                                     onClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                         AppSettings.set(AppSettings.dynamicColor, false)
@@ -398,11 +420,7 @@ fun SettingsScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "PodsPaw is licensed under GPL-3.0.\n\n" +
-                        "LibrePods (GPL-3.0) — Bluetooth AACP/ATT/BLE protocol & native hook\n" +
-                        "Yoin / PiliPaw (p2o51) — Material 3 Expressive design kit\n" +
-                        "Yoin Symbols (MIT) — Unified Compose icon set\n" +
-                        "AutoEq (MIT) — B&K 5128 measurements & JM-1 / Harman targets",
+                    text = stringResource(R.string.settings_licenses_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -430,6 +448,7 @@ fun SettingsScreen(
 private fun MorphSeedSwatch(
     color: Color,
     selected: Boolean,
+    muted: Boolean,
     onClick: () -> Unit,
 ) {
     val progress by animateFloatAsState(
@@ -437,12 +456,20 @@ private fun MorphSeedSwatch(
         animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
         label = "seedMorph",
     )
+    val swatchAlpha by animateFloatAsState(
+        targetValue = if (muted) 0.42f else 1f,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "seedMutedAlpha",
+    )
     val morph = remember { Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided) }
     val shape = remember(morph, progress) { MorphShape(morph, progress.coerceIn(0f, 1f)) }
     Box(
         modifier = Modifier
             .size(40.dp)
-            .graphicsLayer { rotationZ = progress * 40f }
+            .graphicsLayer {
+                rotationZ = progress * 40f
+                alpha = swatchAlpha
+            }
             .clip(shape)
             .background(color)
             .clickable(onClick = onClick)

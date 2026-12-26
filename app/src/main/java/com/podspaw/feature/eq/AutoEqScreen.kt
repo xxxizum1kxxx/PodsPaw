@@ -95,6 +95,8 @@ import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.localizedDisplayName
+import com.podspaw.ui.theme.localizedLabel
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
 import kotlinx.coroutines.Job
@@ -159,6 +161,7 @@ fun AutoEqScreen() {
     val copiedLabel = stringResource(R.string.eq_copied)
     val importedLabel = stringResource(R.string.eq_imported)
     val appliedLabel = stringResource(R.string.done)
+    val customPeqName = stringResource(R.string.eq_custom_peq_name)
     val undoneLabel = stringResource(R.string.eq_undone)
     val renamedLabel = stringResource(R.string.eq_preset_renamed)
     val deletedLabel = stringResource(R.string.eq_preset_deleted)
@@ -521,7 +524,7 @@ fun AutoEqScreen() {
                             }
                             val modelKey = podsState.model.eqModelKey
                             val resolvedName = importName.trim().ifEmpty {
-                                PodsRepository.autoEq.uniqueCustomName("Imported PEQ")
+                                PodsRepository.autoEq.uniqueCustomName(customPeqName)
                             }
                             val parsed = AutoEqParser.parse(
                                 text = importText,
@@ -918,7 +921,7 @@ private fun LogFrequencyAxisLabels(modifier: Modifier = Modifier) {
             ticks.forEach { (_, label) ->
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
                 )
@@ -1115,7 +1118,7 @@ private fun TargetCurveCarousel(
                 val selected = profile.id == activeId
                 val chipLabel = when {
                     !profile.isBuiltIn -> profile.name
-                    isProMode -> profile.targetCurve.displayName
+                    isProMode -> profile.targetCurve.localizedDisplayName()
                     else -> localizedSimpleTargetName(profile.targetCurve)
                 }
                 val contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
@@ -1268,7 +1271,7 @@ private fun PersonalTiltCard(
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(R.string.eq_bass_shelf), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    Text(String.format(Locale.US, "%+.1f dB", tilt.bassShelfDb), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = scheme.primary)
+                    Text(String.format(Locale.US, "%+.1f dB", tilt.bassShelfDb), style = MaterialTheme.typography.bodyMedium.withTabularFigures(), fontWeight = FontWeight.Medium, color = scheme.primary)
                 }
                 Slider(
                     value = tilt.bassShelfDb,
@@ -1284,7 +1287,7 @@ private fun PersonalTiltCard(
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(R.string.eq_spectral_tilt), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    Text(String.format(Locale.US, "%+.2f dB/oct", tilt.spectralTiltDbPerOct), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = scheme.primary)
+                    Text(String.format(Locale.US, "%+.2f dB/oct", tilt.spectralTiltDbPerOct), style = MaterialTheme.typography.bodyMedium.withTabularFigures(), fontWeight = FontWeight.Medium, color = scheme.primary)
                 }
                 Slider(
                     value = tilt.spectralTiltDbPerOct,
@@ -1569,19 +1572,19 @@ private fun ParametricBandsSection(
                                 )
                                 Text(
                                     text = "${band.freqHz.toInt()} Hz",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    style = MaterialTheme.typography.titleSmall.withTabularFigures(),
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
                                     text = String.format(Locale.US, "%+.1f dB", band.gainDb),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                                     color = scheme.onSurfaceVariant,
                                 )
                                 Text(
                                     text = String.format(Locale.US, "Q %.2f", band.q),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                                     color = scheme.onSurfaceVariant,
                                 )
                             }
@@ -1875,7 +1878,7 @@ private fun BandEditorSheet(
                         modifier = Modifier.clip(CircleShape).clickable { typeIdx = i },
                     ) {
                         Text(
-                            text = ft.label,
+                            text = ft.localizedLabel(),
                             style = MaterialTheme.typography.labelLarge,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         )

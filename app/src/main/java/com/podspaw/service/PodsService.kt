@@ -24,6 +24,7 @@ import android.os.IBinder
 import androidx.core.content.ContextCompat
 import com.podspaw.R
 import com.podspaw.audio.engine.ActiveMediaSessionTracker
+import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.DisconnectReason
@@ -344,14 +345,14 @@ class PodsService : Service() {
     @Synchronized
     private fun promoteToForegroundIfNeeded(
         state: PodsUiState = PodsRepository.state.value,
-        activeEqTag: String? = PodsRepository.activeEqTag(),
+        activeEqCurve: TargetCurve? = PodsRepository.activeEqCurve(),
     ): Notification? {
         if (isForeground) return null
         val showActions = AppSettings.liveNotificationActions.value
         val notification = if (state.isConnected) {
             notificationManager.buildLiveNotification(
                 state = state,
-                activeEqTag = activeEqTag,
+                activeEqCurve = activeEqCurve,
                 showActions = showActions,
             )
         } else {
@@ -371,7 +372,7 @@ class PodsService : Service() {
             if (state.isConnected) {
                 notificationManager.markLiveNotificationPosted(
                     state = state,
-                    activeEqTag = activeEqTag,
+                    activeEqCurve = activeEqCurve,
                     showActions = showActions,
                 )
             }
@@ -388,17 +389,17 @@ class PodsService : Service() {
     @Synchronized
     private fun syncSurface() {
         val state = PodsRepository.state.value
-        val eqTag = PodsRepository.activeEqTag()
+        val eqCurve = PodsRepository.activeEqCurve()
         var fallbackLiveNotification: Notification? = null
 
         if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
-            fallbackLiveNotification = promoteToForegroundIfNeeded(state = state, activeEqTag = eqTag)
+            fallbackLiveNotification = promoteToForegroundIfNeeded(state = state, activeEqCurve = eqCurve)
         } else if (isForeground && (!AppSettings.liveNotificationEnabled.value || !AppSettings.silentStandbyMonitor.value)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
             notificationManager.onForegroundRemoved()
         }
-        notificationManager.update(state, eqTag, fallbackLiveNotification = fallbackLiveNotification)
+        notificationManager.update(state, eqCurve, fallbackLiveNotification = fallbackLiveNotification)
         PodsWidgetUpdater.updateAll(this, state)
     }
 

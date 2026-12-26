@@ -51,6 +51,7 @@ import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.localizedString
 import com.podspaw.ui.theme.rememberRichHaptics
 
 @Composable
@@ -93,7 +94,7 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
                     Column(modifier = Modifier.padding(16.dp).seamText(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         HealthRow(
                             label = stringResource(R.string.health_rom),
-                            value = compat.reason,
+                            value = compat.reason.localizedString(),
                             ok = podsState.rootlessSupported || compat.rootlessSupported,
                         )
                         HealthRow(
