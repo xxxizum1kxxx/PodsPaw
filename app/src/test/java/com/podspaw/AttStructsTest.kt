@@ -318,4 +318,46 @@ class AttStructsTest {
         assertEquals(0x64.toByte(), shortFallback[2])
         assertEquals(0x00.toByte(), shortFallback[3])
     }
+
+    @Test
+    fun attReadWriteEncodes16BitLittleEndianHandlesAndCfm() {
+        val rd = AttStructs.encodeAttReadRequest(0x0151)
+        assertEquals(3, rd.size)
+        assertEquals(0x0A.toByte(), rd[0])
+        assertEquals(0x51.toByte(), rd[1])
+        assertEquals(0x01.toByte(), rd[2])
+
+        val wr = AttStructs.encodeAttWriteRequest(0x0219, byteArrayOf(0x01, 0x00))
+        assertEquals(5, wr.size)
+        assertEquals(0x12.toByte(), wr[0])
+        assertEquals(0x19.toByte(), wr[1])
+        assertEquals(0x02.toByte(), wr[2])
+        assertEquals(0x01.toByte(), wr[3])
+        assertEquals(0x00.toByte(), wr[4])
+
+        val cfm = AttStructs.encodeAttHandleValueCfm()
+        assertEquals(1, cfm.size)
+        assertEquals(0x1E.toByte(), cfm[0])
+    }
+
+    @Test
+    fun transparencyRoundTripPreserves100Vs104ByteOwnVoicePresence() {
+        val raw100 = AttStructs.encodeTransparency(
+            TransparencyConfig(enabled = true, amplification = 0.2f),
+            includeOwnVoice = false,
+        )
+        assertEquals(100, raw100.size)
+        val decoded100 = AttStructs.decodeTransparency(raw100)!!
+        assertFalse(decoded100.hasOwnVoice)
+        assertEquals(100, AttStructs.encodeTransparency(decoded100).size)
+
+        val raw104 = AttStructs.encodeTransparency(
+            TransparencyConfig(enabled = true, amplification = 0.2f, ownVoiceAmplification = 0.8f),
+            includeOwnVoice = true,
+        )
+        assertEquals(104, raw104.size)
+        val decoded104 = AttStructs.decodeTransparency(raw104)!!
+        assertTrue(decoded104.hasOwnVoice)
+        assertEquals(104, AttStructs.encodeTransparency(decoded104).size)
+    }
 }

@@ -1,5 +1,6 @@
 package com.podspaw.data
 
+import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +26,7 @@ object DiagnosticsLog {
         if (entries.size >= MAX_ENTRIES) entries.removeFirst()
         entries.addLast(line)
         _lines.value = entries.toList()
+        runCatching { Log.d("PodsPawDiag", "[$tag] $message") }
     }
 
     @Synchronized

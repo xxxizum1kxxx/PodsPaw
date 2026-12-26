@@ -64,26 +64,31 @@ class BluetoothAacpClient(
     )
     private val bleScanner = BleProximityScanner(context) { status -> PodsRepository.onBleProximityUpdate(status) }
 
-    val attEngine = AttEngine { handle, value ->
-        when (handle) {
-            AttHandle.TRANSPARENCY -> {
-                AttStructs.decodeTransparency(value)?.let {
-                    PodsRepository.updateTransparency(it, fromRemote = true)
+    val attEngine = AttEngine(
+        onNotification = { handle, value ->
+            when (handle) {
+                AttHandle.TRANSPARENCY -> {
+                    AttStructs.decodeTransparency(value)?.let {
+                        PodsRepository.updateTransparency(it, fromRemote = true)
+                    }
+                }
+                AttHandle.HEARING_AID -> {
+                    val currentEnabled = PodsRepository.state.value.hearingAidConfig.enabled
+                    AttStructs.decodeHearingAid(value, currentEnabled = currentEnabled)?.let {
+                        PodsRepository.updateHearingAid(it, rawTemplate = value, fromRemote = true)
+                    }
+                }
+                AttHandle.LOUD_SOUND_REDUCTION -> {
+                    if (value.isNotEmpty()) {
+                        PodsRepository.onLoudSoundReductionRead(value[0] == 0x01.toByte())
+                    }
                 }
             }
-            AttHandle.HEARING_AID -> {
-                val currentEnabled = PodsRepository.state.value.hearingAidConfig.enabled
-                AttStructs.decodeHearingAid(value, currentEnabled = currentEnabled)?.let {
-                    PodsRepository.updateHearingAid(it, rawTemplate = value, fromRemote = true)
-                }
-            }
-            AttHandle.LOUD_SOUND_REDUCTION -> {
-                if (value.isNotEmpty()) {
-                    PodsRepository.setLoudSoundReduction(value[0] == 0x01.toByte(), fromRemote = true)
-                }
-            }
-        }
-    }
+        },
+        onDisconnected = {
+            PodsRepository.onAttStateChanged(false)
+        },
+    )
 
     private val connectLock = Any()
     private val sessionCounter = AtomicLong(0L)
@@ -296,17 +301,24 @@ class BluetoothAacpClient(
     }
 
     fun send(packet: ByteArray): Boolean {
-        if (packet.size >= 7 && packet[0] == AacpOpcodes.HEADER_BYTE_0) {
-            when (packet[4]) {
+        if (packet.size >= 5 && packet[0] == AacpOpcodes.HEADER_BYTE_0) {
+            when (val opcode = packet[4]) {
                 AacpOpcodes.CONTROL_COMMAND -> {
-                    val cmdName = ControlCommandId.fromCode(packet[6])?.name ?: "UNKNOWN"
+                    val cmdByte = if (packet.size >= 7) packet[6] else 0
+                    val cmdName = if (packet.size >= 7) ControlCommandId.fromCode(cmdByte)?.name ?: "UNKNOWN" else "SHORT"
                     Log.d(
                         "PodsPawAACP",
-                        "TX CONTROL_COMMAND $cmdName (0x${(packet[6].toInt() and 0xFF).toString(16)}): ${packet.toHexShort()}",
+                        "TX CONTROL_COMMAND $cmdName (0x${(cmdByte.toInt() and 0xFF).toString(16)}): ${packet.toHexShort()}",
                     )
                 }
                 AacpOpcodes.HEAD_TRACKING -> {
                     Log.d("PodsPawAACP", "TX HEAD_TRACKING (${packet.size}B): ${packet.toHexShort()}")
+                }
+                else -> {
+                    Log.d(
+                        "PodsPawAACP",
+                        "TX opcode=0x%02X (${packet.size}B): ${packet.toHexShort(48)}".format(opcode),
+                    )
                 }
             }
         }
@@ -357,7 +369,10 @@ class BluetoothAacpClient(
     }
 
     fun writeAtt(handle: AttHandle, data: ByteArray) {
-        if (!attEngine.isConnected) return
+        if (!attEngine.isConnected) {
+            DiagnosticsLog.log("ATT", "Write skipped (ATT disconnected): ${handle.name}")
+            return
+        }
         attEngine.writeDebounced(handle, data)
     }
 
@@ -429,6 +444,13 @@ class BluetoothAacpClient(
                     Log.d("PodsPawAACP", "TX requestProximityKeys")
                     send(AacpPacketCodec.requestProximityKeysPacket())
 
+                    // Attach companion ATT channel AFTER AACP feature flags / notifications / EQ cap
+                    // are sent so initial reads do not race ahead of handshake initialization.
+                    if (activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
+                        attConnectJob?.cancel()
+                        attConnectJob = scope.launch { attachAttBestEffort(adapter, device) }
+                    }
+
                     // Follow-up pass so SET_FEATURE_FLAGS (0x4D) and notifications stick reliably
                     // after ATT attaches concurrently (needed for Adaptive mode & Conversation Awareness).
                     delay(2500L)
@@ -449,10 +471,6 @@ class BluetoothAacpClient(
                     throw ce
                 }
             }
-
-            // Attach companion ATT channel on PSM 0x001F (best-effort)
-            attConnectJob?.cancel()
-            attConnectJob = scope.launch { attachAttBestEffort(adapter, device) }
 
             readLoop(sock.inputStream)
             true
@@ -494,28 +512,65 @@ class BluetoothAacpClient(
     @SuppressLint("MissingPermission")
     private suspend fun attachAttBestEffort(adapter: BluetoothAdapter, device: BluetoothDevice) {
         try {
-            val attSock = ClassicL2capSocketFactory.createBrEdrL2capSocket(
-                adapter = adapter,
-                device = device,
-                psm = ClassicL2capSocketFactory.PSM_ATT,
-                uuid = ParcelUuid(APPLE_ATT_UUID),
-            )
+            val attSock = runCatching {
+                ClassicL2capSocketFactory.createBrEdrL2capSocket(
+                    adapter = adapter,
+                    device = device,
+                    psm = ClassicL2capSocketFactory.PSM_ATT,
+                    uuid = ParcelUuid(UUID(0L, 0L)),
+                )
+            }.getOrElse {
+                ClassicL2capSocketFactory.createBrEdrL2capSocket(
+                    adapter = adapter,
+                    device = device,
+                    psm = ClassicL2capSocketFactory.PSM_ATT,
+                    uuid = ParcelUuid(APPLE_ATT_UUID),
+                )
+            }
             attSock.connect()
+            Log.d("PodsPawATT", "Connected PSM 0x001F (${device.address})")
             attEngine.attach(attSock)
             PodsRepository.onAttStateChanged(true)
             attEngine.enableNotifications()
-            attEngine.read(AttHandle.TRANSPARENCY)?.let { data ->
-                AttStructs.decodeTransparency(data)?.let {
-                    PodsRepository.updateTransparency(it, fromRemote = true)
-                }
+
+            var blockedByVendorId = false
+            val lsrRaw = attEngine.read(AttHandle.LOUD_SOUND_REDUCTION)
+            if (lsrRaw != null && lsrRaw.isNotEmpty()) {
+                val enabled = lsrRaw[0] != 0x00.toByte()
+                Log.d("PodsPawATT", "Initial LOUD_SOUND_REDUCTION (${lsrRaw.size}B) enabled=$enabled raw=${lsrRaw.toHexShort(16)}")
+                PodsRepository.onLoudSoundReductionRead(enabled)
+            } else {
+                if (attEngine.lastReadErrorCode == 0x0E) blockedByVendorId = true
+                Log.d("PodsPawATT", "Initial LOUD_SOUND_REDUCTION read returned null (err=${attEngine.lastReadErrorCode})")
             }
-            attEngine.read(AttHandle.HEARING_AID)?.let { data ->
+
+            val transRaw = attEngine.read(AttHandle.TRANSPARENCY)
+            if (transRaw != null) {
+                val decoded = AttStructs.decodeTransparency(transRaw)
+                Log.d("PodsPawATT", "Initial TRANSPARENCY (${transRaw.size}B) decoded=$decoded raw=${transRaw.toHexShort(64)}")
+                decoded?.let { PodsRepository.updateTransparency(it, fromRemote = true) }
+            } else {
+                if (attEngine.lastReadErrorCode == 0x0E) blockedByVendorId = true
+                Log.d("PodsPawATT", "Initial TRANSPARENCY read returned null (err=${attEngine.lastReadErrorCode})")
+            }
+
+            val haRaw = attEngine.read(AttHandle.HEARING_AID)
+            if (haRaw != null) {
                 val currentEnabled = PodsRepository.state.value.hearingAidConfig.enabled
-                AttStructs.decodeHearingAid(data, currentEnabled = currentEnabled)?.let {
-                    PodsRepository.updateHearingAid(it, rawTemplate = data, fromRemote = true)
-                }
+                val decoded = AttStructs.decodeHearingAid(haRaw, currentEnabled = currentEnabled)
+                Log.d("PodsPawATT", "Initial HEARING_AID (${haRaw.size}B) decoded=$decoded raw=${haRaw.toHexShort(64)}")
+                decoded?.let { PodsRepository.updateHearingAid(it, rawTemplate = haRaw, fromRemote = true) }
+            } else {
+                if (attEngine.lastReadErrorCode == 0x0E) blockedByVendorId = true
+                Log.d("PodsPawATT", "Initial HEARING_AID read returned null (err=${attEngine.lastReadErrorCode})")
+            }
+
+            PodsRepository.onAttReadBlocked(blockedByVendorId)
+            if (blockedByVendorId) {
+                DiagnosticsLog.log("ATT", "ATT reads rejected (0x0E): Apple VendorID hook required")
             }
         } catch (t: Throwable) {
+            Log.w("PodsPawATT", "Optional PSM 0x001F unavailable: ${t.message}", t)
             DiagnosticsLog.log("ATT", "Optional PSM 0x001F unavailable: ${t.message}")
             PodsRepository.onAttStateChanged(false)
         }
@@ -568,6 +623,7 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.INFORMATION -> {
+                Log.d("PodsPawAACP", "RX INFORMATION (${frame.size}B): ${frame.toHexShort(64)}")
                 AacpPacketCodec.decodeInformationPacket(frame)?.let { info ->
                     PodsRepository.onDeviceInfoReceived(info)
                 }
@@ -587,6 +643,7 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.CONNECTED_DEVICES -> {
+                Log.d("PodsPawAACP", "RX CONNECTED_DEVICES (${frame.size}B): ${frame.toHexShort(64)}")
                 val peers = AacpPacketCodec.decodeConnectedDevices(frame)
                 PodsRepository.onConnectedPeersUpdated(peers)
             }
@@ -604,6 +661,7 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.CUSTOM_EQ -> {
+                Log.d("PodsPawAACP", "RX CUSTOM_EQ (${frame.size}B): ${frame.toHexShort(64)}")
                 HardwareCustomEq.fromPacket(frame)?.let {
                     PodsRepository.updateHardwareEq(it, fromRemote = true)
                 }
@@ -617,22 +675,26 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.STEM_PRESS -> {
+                Log.d("PodsPawAACP", "RX STEM_PRESS (${frame.size}B): ${frame.toHexShort(64)}")
                 val parsed = AacpPacketCodec.decodeStemPress(frame) ?: return
                 DiagnosticsLog.log("Stem", "Stem press ${parsed.first} on ${parsed.second}")
                 PodsRepository.onStemPress(parsed.first, parsed.second)
             }
 
             AacpOpcodes.AUDIO_SOURCE -> {
+                Log.d("PodsPawAACP", "RX AUDIO_SOURCE (${frame.size}B): ${frame.toHexShort(64)}")
                 val parsed = AacpPacketCodec.decodeAudioSource(frame) ?: return
                 DiagnosticsLog.log("AACP", "Audio source ${parsed.first} type=${parsed.second}")
             }
 
             AacpOpcodes.SMART_ROUTING_RESP -> {
+                Log.d("PodsPawAACP", "RX SMART_ROUTING_RESP (${frame.size}B): ${frame.toHexShort(64)}")
                 val parsed = AacpPacketCodec.decodeSmartRoutingPeerType(frame) ?: return
                 DiagnosticsLog.log("AACP", "Smart routing peer ${parsed.first} type=${parsed.second}")
             }
 
             AacpOpcodes.HEADPHONE_ACCOMMODATION -> {
+                Log.d("PodsPawAACP", "RX HEADPHONE_ACCOMMODATION (${frame.size}B): ${frame.toHexShort(64)}")
                 val parsed = AacpPacketCodec.decodeHeadphoneAccommodation(frame) ?: return
                 DiagnosticsLog.log("EQ", "Headphone accommodation phone=${parsed.phoneEnabled} media=${parsed.mediaEnabled}")
             }
@@ -640,7 +702,7 @@ class BluetoothAacpClient(
             else -> {
                 Log.d(
                     "PodsPawAACP",
-                    "RX UNHANDLED 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B): ${frame.toHexShort(16)}",
+                    "RX UNHANDLED 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B): ${frame.toHexShort(64)}",
                 )
                 DiagnosticsLog.log("AACP", "Unhandled opcode 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B)")
             }

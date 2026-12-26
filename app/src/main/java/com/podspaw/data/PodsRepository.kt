@@ -426,6 +426,7 @@ object PodsRepository {
                 connectionState = ConnectionState.CONNECTED,
                 disconnectReason = DisconnectReason.NONE,
                 aacpConnected = true,
+                attReadBlocked = false,
                 deviceName = name.ifBlank { model.shortName },
                 deviceAddress = address,
                 model = model,
@@ -441,7 +442,21 @@ object PodsRepository {
     }
 
     fun onAttStateChanged(connected: Boolean) {
-        _state.update { it.copy(attConnected = connected) }
+        _state.update {
+            it.copy(
+                attConnected = connected,
+                attReadBlocked = if (connected) it.attReadBlocked else false,
+            )
+        }
+    }
+
+    fun onAttReadBlocked(blocked: Boolean) {
+        _state.update { it.copy(attReadBlocked = blocked) }
+    }
+
+    fun onLoudSoundReductionRead(enabled: Boolean) {
+        _state.update { it.copy(loudSoundReduction = enabled) }
+        DiagnosticsLog.log("ATT", "Loud sound reduction read → $enabled")
     }
 
     fun onDeviceInfoReceived(info: AirPodsDeviceInfo) {
@@ -559,6 +574,7 @@ object PodsRepository {
                 disconnectReason = reason,
                 aacpConnected = false,
                 attConnected = false,
+                attReadBlocked = false,
                 deviceName = if (clearUnpairedIdentity) "" else it.deviceName,
                 deviceAddress = if (clearUnpairedIdentity) null else it.deviceAddress,
                 earDetection = EarDetectionState(),

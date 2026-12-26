@@ -97,10 +97,11 @@ object AttStructs {
             ownVoiceAmplification = body.ownVoiceAmplification,
             leftEq = body.leftBands,
             rightEq = body.rightBands,
+            hasOwnVoice = data.size >= 104,
         )
     }
 
-    fun encodeTransparency(config: TransparencyConfig, includeOwnVoice: Boolean = true): ByteArray {
+    fun encodeTransparency(config: TransparencyConfig, includeOwnVoice: Boolean = config.hasOwnVoice): ByteArray {
         val size = if (includeOwnVoice) 104 else 100
         val buf = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN)
         buf.putFloat(0, if (config.enabled) 1f else 0f)
@@ -171,8 +172,10 @@ object AttStructs {
     }
 
     fun encodeAttReadRequest(handle: Int): ByteArray =
-        byteArrayOf(0x0A, handle.toByte(), 0x00)
+        byteArrayOf(0x0A, (handle and 0xFF).toByte(), ((handle shr 8) and 0xFF).toByte())
 
     fun encodeAttWriteRequest(handle: Int, data: ByteArray): ByteArray =
-        byteArrayOf(0x12, handle.toByte(), 0x00) + data
+        byteArrayOf(0x12, (handle and 0xFF).toByte(), ((handle shr 8) and 0xFF).toByte()) + data
+
+    fun encodeAttHandleValueCfm(): ByteArray = byteArrayOf(0x1E)
 }

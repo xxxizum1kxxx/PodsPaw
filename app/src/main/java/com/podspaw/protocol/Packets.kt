@@ -275,6 +275,7 @@ data class TransparencyConfig(
     val ownVoiceAmplification: Float = 0.5f,
     val leftEq: List<Float> = List(8) { 0f },
     val rightEq: List<Float> = List(8) { 0f },
+    val hasOwnVoice: Boolean = true,
 )
 
 data class HearingAidConfig(

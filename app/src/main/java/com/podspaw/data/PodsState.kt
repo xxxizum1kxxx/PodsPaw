@@ -67,6 +67,7 @@ data class PodsUiState(
     val disconnectReason: DisconnectReason = DisconnectReason.NONE,
     val aacpConnected: Boolean = false,
     val attConnected: Boolean = false,
+    val attReadBlocked: Boolean = false,
     val bleLidOpen: Boolean = false,
     val bleExactPrecision: Boolean = false,
     val deviceName: String = "",
