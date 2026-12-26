@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <group
+                android:name="mark"
+                android:pivotX="54"
+                android:pivotY="54"
+                android:scaleX="0.80"
+                android:scaleY="0.80">
+                <group
+                    android:translateX="-3.574"
+                    android:translateY="3.574">
+                    <path
+                        android:fillColor="#5D74E6"
+                        android:pathData="M 30.719,60.433 A 16.848,16.848 0 1,0 64.415,60.433 A 16.848,16.848 0 1,0 30.719,60.433 Z" />
+                    <path
+                        android:fillColor="#5D74E6"
+                        android:pathData="M 45.170,30.736 A 6.571,6.571 0 1,0 58.311,30.736 A 6.571,6.571 0 1,0 45.170,30.736 Z" />
+                    <path
+                        android:fillColor="#5D74E6"
+                        android:pathData="M 63.841,37.083 A 7.076,7.076 0 1,0 77.993,37.083 A 7.076,7.076 0 1,0 63.841,37.083 Z" />
+                    <path
+                        android:fillColor="#5D74E6"
+                        android:pathData="M 70.693,56.259 A 6.571,6.571 0 1,0 83.835,56.259 A 6.571,6.571 0 1,0 70.693,56.259 Z" />
+                </group>
+                <path
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 30.719,60.433 A 16.848,16.848 0 1,0 64.415,60.433 A 16.848,16.848 0 1,0 30.719,60.433 Z" />
+                <path
+                    android:fillColor="#B9C6FF"
+                    android:pathData="M 45.950,43.663 A 16.848,16.848 0 0,1 64.337,62.050 A 16.005,16.005 0 0,1 45.950,43.663 Z" />
+                <path
+                    android:fillColor="#1D2445"
+                    android:pathData="M 50.675,52.600 A 1.685,1.685 0 0,1 53.057,50.217 L 57.783,54.943 A 1.685,1.685 0 0,1 55.400,57.325 Z" />
+                <path
+                    android:fillColor="#7C93FF"
+                    android:pathData="M 36.610,58.646 A 2.022,2.022 0 1,0 40.654,58.646 A 2.022,2.022 0 1,0 36.610,58.646 Z" />
+                <path
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 45.170,30.736 A 6.571,6.571 0 1,0 58.311,30.736 A 6.571,6.571 0 1,0 45.170,30.736 Z" />
+                <path
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 63.841,37.083 A 7.076,7.076 0 1,0 77.993,37.083 A 7.076,7.076 0 1,0 63.841,37.083 Z" />
+                <path
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 70.693,56.259 A 6.571,6.571 0 1,0 83.835,56.259 A 6.571,6.571 0 1,0 70.693,56.259 Z" />
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="mark">
+        <aapt:attr name="android:animation">
+            <set android:ordering="together">
+                <objectAnimator
+                    android:duration="420"
+                    android:interpolator="@android:interpolator/overshoot"
+                    android:propertyName="scaleX"
+                    android:valueFrom="0.80"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="420"
+                    android:interpolator="@android:interpolator/overshoot"
+                    android:propertyName="scaleY"
+                    android:valueFrom="0.80"
+                    android:valueTo="1.0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>
