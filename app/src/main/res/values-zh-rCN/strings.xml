@@ -218,6 +218,13 @@
     <string name="controls_cycle_modes">按住切换循环</string>
     <string name="controls_save">保存</string>
     <string name="hearing_transparency_custom">自定义通透</string>
+    <string name="hearing_assistance_section">聆听辅助</string>
+    <string name="hearing_transparency_entry_sub">声音放大、平衡、音色与环境降噪</string>
+    <string name="hearing_aid_entry_sub">8 段听力图、本人声音与媒体辅助</string>
+    <string name="hearing_audiogram_section">听力图</string>
+    <string name="hearing_sound_tuning">声音调校</string>
+    <string name="hearing_speech_reset">对话与重置</string>
+    <string name="hearing_assist_controls">辅助与控制</string>
     <string name="hearing_transparency_enable">启用自定义通透</string>
     <string name="hearing_amplification">声音放大</string>
     <string name="hearing_balance">左右平衡</string>

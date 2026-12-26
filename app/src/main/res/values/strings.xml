@@ -218,6 +218,13 @@
     <string name="controls_cycle_modes">Stem cycle modes</string>
     <string name="controls_save">Save</string>
     <string name="hearing_transparency_custom">Custom transparency</string>
+    <string name="hearing_assistance_section">Listening assistance</string>
+    <string name="hearing_transparency_entry_sub">Amplification, balance, tone, noise reduction</string>
+    <string name="hearing_aid_entry_sub">8-band audiogram, own voice, media assist</string>
+    <string name="hearing_audiogram_section">Audiogram</string>
+    <string name="hearing_sound_tuning">Sound tuning</string>
+    <string name="hearing_speech_reset">Speech &amp; reset</string>
+    <string name="hearing_assist_controls">Assistance &amp; controls</string>
     <string name="hearing_transparency_enable">Enable custom transparency</string>
     <string name="hearing_amplification">Amplification</string>
     <string name="hearing_balance">Balance</string>
