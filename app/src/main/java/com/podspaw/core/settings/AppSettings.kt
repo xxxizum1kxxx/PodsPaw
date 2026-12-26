@@ -39,6 +39,7 @@ object AppSettings {
     // Auto-EQ
     val autoEqEnabled: Key<Boolean> = register("auto_eq_enabled", true)
     val autoEqAutoMatch: Key<Boolean> = register("auto_eq_auto_match", true)
+    val autoEqProMode: Key<Boolean> = register("auto_eq_pro_mode", false)
     val autoEqSelectedProfileId: Key<String> = register("auto_eq_profile_id", "pro2_jm1_tilt")
     val autoEqIntensityPercent: Key<Int> = register("auto_eq_intensity", 100)
     val autoEqEngineMode: Key<String> = register("auto_eq_engine_mode", "GLOBAL") // GLOBAL | SESSION

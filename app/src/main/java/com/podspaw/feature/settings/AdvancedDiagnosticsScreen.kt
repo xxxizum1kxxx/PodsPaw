@@ -38,6 +38,7 @@ import com.podspaw.BuildConfig
 import com.podspaw.R
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
 import com.podspaw.feature.controls.SubPageHeader
 import com.podspaw.feature.controls.SwitchCardRow
 import com.podspaw.feature.dashboard.SectionLabel
@@ -50,141 +51,18 @@ import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
+import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.localizedString
 import com.podspaw.ui.theme.rememberRichHaptics
 
 @Composable
 fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val toast = rememberToast()
-    val richHaptics = rememberRichHaptics()
-    val haptics = LocalHapticFeedback.current
     val wc = widthClass()
     val shortWindow = isShortWindow()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
-
-    val logLines by DiagnosticsLog.lines.collectAsState()
-    val livePodsState by PodsRepository.state.collectAsState()
-    val podsState = LocalPreviewPodsState.current ?: livePodsState
-
-    val copiedLabel = stringResource(R.string.eq_copied)
-    val clearedLabel = stringResource(R.string.settings_logs_cleared)
-
-    val compatibilityAndPreview: @Composable () -> Unit = {
-        val compat = remember(podsState.rootlessSupported, podsState.hiddenApiExempted, podsState.xposedActive) {
-            RootlessCompatibility.evaluate()
-        }
-        val activeLabel = stringResource(R.string.health_active)
-        val blockedLabel = stringResource(R.string.health_blocked)
-        val standbyLabel = stringResource(R.string.health_standby)
-        val hiddenOk = podsState.hiddenApiExempted || compat.hiddenApiExempted
-        val xposedOk = podsState.xposedActive || compat.xposedActive
-
-        Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(stringResource(R.string.settings_connection))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = ContinuousRoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Column(modifier = Modifier.padding(16.dp).seamText(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HealthRow(
-                            label = stringResource(R.string.health_rom),
-                            value = compat.reason,
-                            ok = podsState.rootlessSupported || compat.rootlessSupported,
-                        )
-                        HealthRow(
-                            label = stringResource(R.string.health_hidden_api),
-                            value = if (hiddenOk) activeLabel else blockedLabel,
-                            ok = hiddenOk,
-                        )
-                        HealthRow(
-                            label = stringResource(R.string.health_xposed),
-                            value = if (xposedOk) activeLabel else standbyLabel,
-                            ok = xposedOk,
-                        )
-                    }
-                }
-            }
-
-            SwitchCardRow(
-                title = stringResource(R.string.action_preview_demo),
-                subtitle = stringResource(R.string.settings_preview_mode_sub),
-                checked = podsState.previewDemoMode,
-                onChange = { enabled ->
-                    if (enabled != podsState.previewDemoMode) {
-                        PodsRepository.toggleDemoPreview()
-                    }
-                },
-            )
-        }
-    }
-
-    val diagnosticsConsole: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionLabel(stringResource(R.string.settings_diagnostics))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = ContinuousRoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val preview = if (LocalPreviewPodsState.current != null) {
-                        listOf(
-                            "03:12:04 [Pods] Connected: AirPods Pro 2 (A3047)",
-                            "03:12:05 [AACP] Handshake + EQ capability ok",
-                            "03:12:05 [ATT] Transparency 104B read ok",
-                            "03:12:06 [AutoEq] mode=GLOBAL profile=pro2_jm1_tilt active",
-                        ).joinToString("\n")
-                    } else {
-                        logLines.takeLast(6).joinToString("\n")
-                            .ifBlank { stringResource(R.string.settings_logs_empty) }
-                    }
-                    Text(
-                        text = preview,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    val tonalColors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val dumpHeader = "PodsPaw ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH}) Connected=${podsState.isConnected}"
-                        FilledTonalButton(
-                            colors = tonalColors,
-                            onClick = {
-                                val cm = context.getSystemService(ClipboardManager::class.java)
-                                cm?.setPrimaryClip(ClipData.newPlainText("PodsPaw Diagnostics", DiagnosticsLog.dumpText(dumpHeader)))
-                                richHaptics.liftOff()
-                                toast(copiedLabel)
-                            },
-                        ) { Text(stringResource(R.string.settings_copy_diag)) }
-                        FilledTonalButton(
-                            colors = tonalColors,
-                            onClick = {
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, DiagnosticsLog.dumpText(dumpHeader))
-                                }
-                                context.startActivity(Intent.createChooser(share, null))
-                            },
-                        ) { Text(stringResource(R.string.settings_share_diag)) }
-                        TextButton(onClick = {
-                            DiagnosticsLog.clear()
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            toast(clearedLabel)
-                        }) {
-                            Text(stringResource(R.string.settings_clear_logs))
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     if (wc == WidthClass.Expanded || shortWindow) {
         Column(
@@ -208,7 +86,7 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
                     contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    item { compatibilityAndPreview() }
+                    item { CompatibilityAndPreviewSection(shortWindow = shortWindow) }
                 }
                 LazyColumn(
                     state = rightState,
@@ -216,7 +94,7 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
                     contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    item { diagnosticsConsole() }
+                    item { DiagnosticsConsoleSection() }
                 }
             }
         }
@@ -238,8 +116,134 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
                     onBack = onBack,
                 )
             }
-            item { compatibilityAndPreview() }
-            item { diagnosticsConsole() }
+            item { CompatibilityAndPreviewSection(shortWindow = shortWindow) }
+            item { DiagnosticsConsoleSection() }
+        }
+    }
+}
+
+@Composable
+private fun CompatibilityAndPreviewSection(shortWindow: Boolean) {
+    val health = rememberPodsSlice(PodsUiState::toConnectionHealthSlice)
+    val compat = remember(health.rootlessSupported, health.hiddenApiExempted, health.xposedActive) {
+        RootlessCompatibility.evaluate()
+    }
+    val activeLabel = stringResource(R.string.health_active)
+    val blockedLabel = stringResource(R.string.health_blocked)
+    val standbyLabel = stringResource(R.string.health_standby)
+    val hiddenOk = health.hiddenApiExempted || compat.hiddenApiExempted
+    val xposedOk = health.xposedActive || compat.xposedActive
+
+    Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionLabel(stringResource(R.string.settings_connection))
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = ContinuousRoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(modifier = Modifier.padding(16.dp).seamText(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HealthRow(
+                        label = stringResource(R.string.health_rom),
+                        value = compat.reason.localizedString(),
+                        ok = health.rootlessSupported || compat.rootlessSupported,
+                    )
+                    HealthRow(
+                        label = stringResource(R.string.health_hidden_api),
+                        value = if (hiddenOk) activeLabel else blockedLabel,
+                        ok = hiddenOk,
+                    )
+                    HealthRow(
+                        label = stringResource(R.string.health_xposed),
+                        value = if (xposedOk) activeLabel else standbyLabel,
+                        ok = xposedOk,
+                    )
+                }
+            }
+        }
+
+        SwitchCardRow(
+            title = stringResource(R.string.action_preview_demo),
+            subtitle = stringResource(R.string.settings_preview_mode_sub),
+            checked = health.previewDemoMode,
+            onChange = { enabled ->
+                if (enabled != health.previewDemoMode) {
+                    PodsRepository.toggleDemoPreview()
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticsConsoleSection() {
+    val context = LocalContext.current
+    val toast = rememberToast()
+    val richHaptics = rememberRichHaptics()
+    val haptics = LocalHapticFeedback.current
+    val logLines by DiagnosticsLog.lines.collectAsState()
+    val isConnected = rememberPodsSlice { it.isConnected }
+    val copiedLabel = stringResource(R.string.eq_copied)
+    val clearedLabel = stringResource(R.string.settings_logs_cleared)
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.settings_diagnostics))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = ContinuousRoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val preview = if (LocalPreviewPodsState.current != null) {
+                    listOf(
+                        "03:12:04 [Pods] Connected: AirPods Pro 2 (A3047)",
+                        "03:12:05 [AACP] Handshake + EQ capability ok",
+                        "03:12:05 [ATT] Transparency 104B read ok",
+                        "03:12:06 [AutoEq] mode=GLOBAL profile=pro2_jm1_tilt active",
+                    ).joinToString("\n")
+                } else {
+                    logLines.takeLast(6).joinToString("\n")
+                        .ifBlank { stringResource(R.string.settings_logs_empty) }
+                }
+                Text(
+                    text = preview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val tonalColors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val dumpHeader = "PodsPaw ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH}) Connected=$isConnected"
+                    FilledTonalButton(
+                        colors = tonalColors,
+                        onClick = {
+                            val cm = context.getSystemService(ClipboardManager::class.java)
+                            cm?.setPrimaryClip(ClipData.newPlainText("PodsPaw Diagnostics", DiagnosticsLog.dumpText(dumpHeader)))
+                            richHaptics.liftOff()
+                            toast(copiedLabel)
+                        },
+                    ) { Text(stringResource(R.string.settings_copy_diag)) }
+                    FilledTonalButton(
+                        colors = tonalColors,
+                        onClick = {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, DiagnosticsLog.dumpText(dumpHeader))
+                            }
+                            context.startActivity(Intent.createChooser(share, null))
+                        },
+                    ) { Text(stringResource(R.string.settings_share_diag)) }
+                    TextButton(onClick = {
+                        DiagnosticsLog.clear()
+                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        toast(clearedLabel)
+                    }) {
+                        Text(stringResource(R.string.settings_clear_logs))
+                    }
+                }
+            }
         }
     }
 }

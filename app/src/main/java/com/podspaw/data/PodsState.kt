@@ -1,5 +1,6 @@
 package com.podspaw.data
 
+import androidx.compose.runtime.Immutable
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
@@ -19,12 +20,21 @@ enum class ConnectionState {
     CONNECTED,
 }
 
+enum class DisconnectReason {
+    NONE,
+    MISSING_PERMISSION,
+    BLUETOOTH_OFF,
+    NO_PAIRED_DEVICE,
+    CONNECTION_FAILED,
+}
+
 enum class StemPressAction {
     NOISE_CONTROL,
     DIGITAL_ASSISTANT,
     OFF,
 }
 
+@Immutable
 data class ControlsConfig(
     val leftPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
     val rightPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
@@ -51,13 +61,15 @@ data class ControlsConfig(
     val lastHeadGesture: HeadGesture? = null,
 )
 
+@Immutable
 data class PodsUiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
+    val disconnectReason: DisconnectReason = DisconnectReason.NONE,
     val aacpConnected: Boolean = false,
     val attConnected: Boolean = false,
     val bleLidOpen: Boolean = false,
     val bleExactPrecision: Boolean = false,
-    val deviceName: String = "AirPods Pro",
+    val deviceName: String = "",
     val deviceAddress: String? = null,
     val model: AirPodsModelSpec = AirPodsModels.AirPodsPro2USBC,
     val modelNumber: String? = null,
@@ -88,10 +100,13 @@ data class PodsUiState(
 ) {
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
 
-    val batterySummary: String
-        get() = buildList {
-            if (leftBattery.isAvailable) add("L ${leftBattery.level}%")
-            if (rightBattery.isAvailable) add("R ${rightBattery.level}%")
-            if (caseBattery.isAvailable) add("Case ${caseBattery.level}%")
-        }.joinToString("  ")
+    fun formatBatterySummary(
+        leftLabel: String,
+        rightLabel: String,
+        caseLabel: String,
+    ): String = buildList {
+        if (leftBattery.isAvailable) add("$leftLabel ${leftBattery.level}%")
+        if (rightBattery.isAvailable) add("$rightLabel ${rightBattery.level}%")
+        if (caseBattery.isAvailable) add("$caseLabel ${caseBattery.level}%")
+    }.joinToString("  ")
 }

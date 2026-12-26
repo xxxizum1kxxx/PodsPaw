@@ -20,6 +20,7 @@ data class HeadOrientationSample(
  * Auto-calibrates neutral head posture from the first 10 packets (matching LibrePods).
  */
 class HeadGestureEngine(
+    private val isGestureDetectionEnabled: () -> Boolean = { true },
     private val onGesture: ((HeadGesture) -> Unit)? = null,
 ) {
     private val calibrationSamples = mutableListOf<Triple<Int, Int, Int>>()
@@ -64,8 +65,20 @@ class HeadGestureEngine(
         val yaw = ((o2Norm - o3Norm) / 2f / 32000f * 180f).coerceIn(-90f, 90f)
         val roll = (o1Norm / 32000f * 90f).coerceIn(-60f, 60f)
 
-        detectGesture(vAccel, hAccel, nowMs)
+        if (isGestureDetectionEnabled()) {
+            detectGesture(vAccel, hAccel, nowMs)
+        } else {
+            resetGestureWindow()
+        }
         return HeadOrientationSample(pitchDeg = pitch, yawDeg = yaw, rollDeg = roll, calibrated = true)
+    }
+
+    private fun resetGestureWindow() {
+        verticalReversals = 0
+        horizontalReversals = 0
+        windowStartMs = 0L
+        lastVertical = 0f
+        lastHorizontal = 0f
     }
 
     private fun detectGesture(vAccel: Float, hAccel: Float, nowMs: Long) {

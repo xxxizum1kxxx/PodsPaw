@@ -17,6 +17,17 @@
     <string name="status_demo">预览</string>
     <string name="action_preview_demo">预览模式</string>
     <string name="action_exit_demo">退出预览</string>
+    <string name="hero_not_connected_title">未连接 AirPods</string>
+    <string name="connecting_desc">正在连接已配对的 AirPods...</string>
+    <string name="disconnect_missing_permission_desc">需要蓝牙权限以发现并连接你的 AirPods。</string>
+    <string name="disconnect_bluetooth_off_desc">蓝牙已关闭，请开启蓝牙以连接 AirPods。</string>
+    <string name="disconnect_no_paired_desc">未找到已配对的 AirPods，请先在系统蓝牙中配对。</string>
+    <string name="disconnect_connection_failed_desc">未能连接到 AirPods，请打开充电盒或佩戴耳机后重试。</string>
+    <string name="disconnect_ready_desc">在附近打开 AirPods 充电盒，或点击重新连接。</string>
+    <string name="action_grant_permission">授予权限</string>
+    <string name="action_open_app_settings">打开应用设置</string>
+    <string name="action_open_bt_settings">蓝牙设置</string>
+    <string name="action_reconnect">重新连接</string>
 
     <!-- Listening modes -->
     <string name="mode_off">关闭</string>
@@ -31,6 +42,9 @@
     <string name="battery_left">左耳</string>
     <string name="battery_right">右耳</string>
     <string name="battery_case">充电盒</string>
+    <string name="battery_left_short">左</string>
+    <string name="battery_right_short">右</string>
+    <string name="battery_case_short">充电盒</string>
 
     <!-- Smart Audio -->
     <string name="section_listening">聆听模式</string>
@@ -112,6 +126,41 @@
     <string name="eq_bass_shelf">低频量感</string>
     <string name="eq_spectral_tilt">频谱倾斜</string>
     <string name="eq_treble_guard">8 kHz 以上保护</string>
+    <string name="eq_custom_peq_name">自定义 PEQ</string>
+    <string name="eq_filter_peaking">峰值滤波</string>
+    <string name="eq_filter_low_shelf">低频搁架</string>
+    <string name="eq_filter_high_shelf">高频搁架</string>
+    <string name="eq_curve_jm1_tilt">JM-1（5128 倾斜）</string>
+    <string name="eq_curve_jm1_tilt_short">JM-1</string>
+    <string name="eq_curve_jm1_neutral">JM-1 中性</string>
+    <string name="eq_curve_jm1_neutral_short">JM-1 平直</string>
+    <string name="eq_curve_harman_2019">哈曼 IE 2019v2</string>
+    <string name="eq_curve_harman_2019_short">哈曼</string>
+    <string name="eq_curve_reference_flat">参考平直</string>
+    <string name="eq_curve_reference_flat_short">平直</string>
+    <string name="eq_curve_warm_vocal">温暖人声</string>
+    <string name="eq_curve_warm_vocal_short">温暖</string>
+    <string name="eq_curve_smooth_treble">顺滑高频</string>
+    <string name="eq_curve_smooth_treble_short">顺滑</string>
+    <string name="eq_curve_custom">自定义</string>
+    <string name="eq_curve_custom_short">自定义</string>
+    <string name="eq_mode_simple">简洁</string>
+    <string name="eq_mode_pro">专业</string>
+    <string name="eq_tone_section">音色微调</string>
+    <string name="eq_tone_bass">低音</string>
+    <string name="eq_tone_warmth">暖度</string>
+    <string name="eq_preset_balanced">均衡</string>
+    <string name="eq_preset_neutral">中性</string>
+    <string name="eq_preset_harman">哈曼</string>
+    <string name="eq_preset_flat">平直</string>
+    <string name="eq_preset_warm">温暖</string>
+    <string name="eq_preset_smooth">柔和</string>
+    <string name="eq_preset_custom">自定义</string>
+    <string name="eq_undo">撤销</string>
+    <string name="eq_reset">重置</string>
+    <string name="eq_band_deleted">已删除频段</string>
+    <string name="eq_profile_reset">已恢复默认曲线</string>
+    <string name="eq_undone">已撤销</string>
 
     <!-- Controls & Hearing -->
     <string name="controls_press_hold">按住操作</string>
@@ -190,6 +239,7 @@
     <string name="settings_style_expressive">表现力</string>
     <string name="settings_style_system">系统</string>
     <string name="settings_seed_palette">种子色板</string>
+    <string name="settings_seed_overridden">动态取色生效中</string>
     <string name="settings_seam_style">顶栏接缝样式</string>
     <string name="seam_tide">潮线</string>
     <string name="seam_dots">网点</string>
@@ -203,6 +253,10 @@
     <string name="settings_notif_standby">静默待机</string>
     <string name="settings_connection">连接</string>
     <string name="health_rom">ROM 兼容性</string>
+    <string name="rom_compat_android_17">Android 17+ 原生 L2CAP</string>
+    <string name="rom_compat_pixel_16_qpr3">Pixel Android 16 QPR3</string>
+    <string name="rom_compat_coloros_16">ColorOS / OxygenOS 16+</string>
+    <string name="rom_compat_requires_xposed">需要 LSPosed / Vector 钩子</string>
     <string name="health_hidden_api">L2CAP 隐藏接口</string>
     <string name="health_xposed">Xposed 钩子</string>
     <string name="health_active">已生效</string>
@@ -222,6 +276,7 @@
     <string name="settings_about">关于</string>
     <string name="settings_version">版本</string>
     <string name="settings_licenses">开源许可</string>
+    <string name="settings_licenses_body">PodsPaw 基于 GPL-3.0 协议开源。\n\nLibrePods（GPL-3.0）：蓝牙 AACP/ATT/BLE 协议与原生钩子\nYoin / PiliPaw（p2o51）：Material 3 Expressive 设计套件\nYoin Symbols（MIT）：统一 Compose 图标集\nAutoEq（MIT）：B&amp;K 5128 测量数据与 JM-1 / 哈曼目标曲线</string>
     <string name="settings_onboarding">设置向导</string>
 
     <!-- Notifications & QS -->
@@ -231,7 +286,13 @@
     <string name="notif_channel_battery_desc">单次放电周期内低电量仅提醒一次</string>
     <string name="notif_action_anc">模式</string>
     <string name="notif_action_eq">EQ</string>
+    <string name="notif_standby_body">等待连接 AirPods</string>
+    <string name="notif_low_battery_title">%1$s  电量低</string>
+    <string name="notif_low_battery_body">%1$s %2$d%%</string>
     <string name="qs_tile_anc_label">AirPods 模式</string>
+    <string name="qs_disconnected_hint">连接 AirPods 或唤醒伴侣服务以控制聆听模式。</string>
+    <string name="qs_action_reconnect">重新连接</string>
+    <string name="qs_action_open_app">打开 PodsPaw</string>
 
     <!-- Common -->
     <string name="back">返回</string>
@@ -252,7 +313,9 @@
     <!-- Onboarding -->
     <string name="onboarding_title">PodsPaw</string>
     <string name="onboarding_bt">蓝牙权限</string>
+    <string name="onboarding_bt_rationale">用于连接已配对的 AirPods，并检测开盖与电量状态。</string>
     <string name="onboarding_notif">通知权限</string>
+    <string name="onboarding_notif_rationale">连接时显示实时电量与聆听模式快捷控制。</string>
     <string name="onboarding_grant">允许</string>
     <string name="onboarding_granted">已允许</string>
     <string name="onboarding_start">开始使用</string>

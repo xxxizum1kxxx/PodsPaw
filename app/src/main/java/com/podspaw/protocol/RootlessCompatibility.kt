@@ -2,9 +2,16 @@ package com.podspaw.protocol
 
 import android.os.Build
 
+enum class RomCompatibilityReason {
+    ANDROID_17_NATIVE,
+    PIXEL_ANDROID_16_QPR3,
+    COLOROS_OXYGENOS_16,
+    REQUIRES_XPOSED_HOOK,
+}
+
 data class DeviceCompatibilityReport(
     val rootlessSupported: Boolean,
-    val reason: String,
+    val reason: RomCompatibilityReason,
     val hiddenApiExempted: Boolean,
     val xposedActive: Boolean,
     val vendorIdHookActive: Boolean,
@@ -25,10 +32,10 @@ object RootlessCompatibility {
     ): DeviceCompatibilityReport {
         val m = manufacturer.lowercase()
         val (supported, reason) = when {
-            sdkInt >= 37 -> true to "Android 17+ native L2CAP"
-            m == "google" && sdkInt == 36 && buildId.startsWith("CP1A") -> true to "Pixel Android 16 QPR3"
-            m in setOf("oneplus", "oppo", "realme") && sdkInt >= 36 -> true to "ColorOS / OxygenOS 16+"
-            else -> false to "Requires LSPosed / Vector hook"
+            sdkInt >= 37 -> true to RomCompatibilityReason.ANDROID_17_NATIVE
+            m == "google" && sdkInt == 36 && buildId.startsWith("CP1A") -> true to RomCompatibilityReason.PIXEL_ANDROID_16_QPR3
+            m in setOf("oneplus", "oppo", "realme") && sdkInt >= 36 -> true to RomCompatibilityReason.COLOROS_OXYGENOS_16
+            else -> false to RomCompatibilityReason.REQUIRES_XPOSED_HOOK
         }
         return DeviceCompatibilityReport(
             rootlessSupported = supported,

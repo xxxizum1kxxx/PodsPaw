@@ -7,6 +7,7 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.engine.EqBackend
 import com.podspaw.audio.engine.EqBackendHealth
 import com.podspaw.audio.engine.EqEngineMode
+import com.podspaw.audio.engine.EqUndoAction
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.GraphicEqProjector
@@ -15,6 +16,9 @@ import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
+import com.podspaw.feature.eq.freqToLogFraction
+import com.podspaw.feature.eq.freqToLogSlider
+import com.podspaw.feature.eq.logSliderToFreq
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -730,5 +734,185 @@ class AutoEqControllerTest {
         assertTrue(afterClear.customProfiles.single().bands.isEmpty())
         assertEquals(0.0, afterClear.projectedPreampDb, 0.0)
         assertEquals(2, persistCount)
+    }
+
+    @Test
+    fun undoRestoresDeletedBandAndPreservesUnrelatedTilt() {
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val initialProfile = controller.state.value.activeProfile
+        val initialBands = initialProfile.bands
+        assertTrue(initialBands.size >= 4)
+
+        val deleteIdx = 2
+        val afterDelete = initialBands.filterIndexed { i, _ -> i != deleteIdx }
+        controller.updateActiveProfileBands(
+            profile = initialProfile.copy(
+                id = "custom_${initialProfile.modelKey}",
+                bands = afterDelete,
+                isBuiltIn = false,
+            ),
+            recordUndo = true,
+            action = EqUndoAction.BAND_DELETED,
+        )
+        controller.updateTilt { it.copy(bassShelfDb = 3.5f) }
+
+        assertEquals(initialBands.size - 1, controller.state.value.activeProfile.bands.size)
+        assertTrue(controller.state.value.canUndo)
+        assertEquals(EqUndoAction.BAND_DELETED, controller.state.value.lastUndoAction)
+
+        assertTrue(controller.undo())
+        assertEquals(initialBands, controller.state.value.activeProfile.bands)
+        assertEquals(initialProfile.id, controller.state.value.activeProfile.id)
+        assertEquals(3.5f, controller.state.value.tilt.bassShelfDb, 0.01f)
+        assertFalse(controller.state.value.canUndo)
+    }
+
+    @Test
+    fun dragGestureBatchesIntoSingleUndoEntry() {
+        var persistCount = 0
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = { persistCount++ },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val initialProfile = controller.state.value.activeProfile
+        val originalBand = initialProfile.bands[1]
+
+        controller.beginDragEdit()
+        for (step in 1..5) {
+            val current = controller.state.value.activeProfile
+            val updatedBands = current.bands.mapIndexed { i, b ->
+                if (i == 1) b.copy(freqHz = 200.0 + step * 50.0, gainDb = step * 0.5) else b
+            }
+            controller.updateActiveProfileBands(
+                profile = current.copy(
+                    id = "custom_${current.modelKey}",
+                    bands = updatedBands,
+                    isBuiltIn = false,
+                ),
+                recordUndo = false,
+                action = EqUndoAction.BAND_DRAGGED,
+            )
+        }
+
+        // Mid-drag: no per-frame undo entries or disk writes
+        assertFalse(controller.state.value.canUndo)
+        assertEquals(0, persistCount)
+
+        controller.endDragEdit()
+        assertTrue(controller.state.value.canUndo)
+        assertEquals(EqUndoAction.BAND_DRAGGED, controller.state.value.lastUndoAction)
+        assertEquals(1, persistCount)
+        assertEquals(450.0, controller.state.value.activeProfile.bands[1].freqHz, 0.01)
+
+        // Single undo reverses the entire drag gesture
+        assertTrue(controller.undo())
+        assertEquals(originalBand, controller.state.value.activeProfile.bands[1])
+        assertFalse(controller.state.value.canUndo)
+        assertFalse(controller.undo())
+    }
+
+    @Test
+    fun resetToDefaultRestoresBuiltInProfileAndIsUndoable() {
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val builtIn = BuiltInEqCatalog.defaultForModel("airpods_pro_2")
+        val modified = builtIn.copy(
+            id = "custom_${builtIn.modelKey}",
+            bands = builtIn.bands.drop(1),
+            isBuiltIn = false,
+        )
+        controller.updateActiveProfileBands(modified, recordUndo = true, action = EqUndoAction.BAND_DELETED)
+        assertTrue(controller.state.value.isModifiedCustomProfile)
+
+        controller.resetToDefault("airpods_pro_2")
+        assertEquals(builtIn, controller.state.value.activeProfile)
+        assertFalse(controller.state.value.isModifiedCustomProfile)
+        assertEquals(EqUndoAction.PROFILE_RESET, controller.state.value.lastUndoAction)
+
+        // Undo restores the modified profile
+        assertTrue(controller.undo())
+        assertEquals(modified, controller.state.value.activeProfile)
+        assertTrue(controller.state.value.isModifiedCustomProfile)
+    }
+
+    @Test
+    fun plainLanguageLabelsPreserveTechnicalLabels() {
+        assertEquals("JM-1 (5128 Tilt)", TargetCurve.JM1_TILT.displayName)
+        assertEquals("Balanced", TargetCurve.JM1_TILT.simpleName)
+        assertEquals("Neutral", TargetCurve.JM1_NEUTRAL.simpleName)
+        assertEquals("Harman", TargetCurve.HARMAN_2019.simpleName)
+        assertEquals("Warm", TargetCurve.WARM_VOCAL.simpleName)
+
+        assertEquals("PK", FilterType.PEAKING.apoCode)
+        assertEquals("LSC", FilterType.LOW_SHELF.apoCode)
+        assertEquals("HSC", FilterType.HIGH_SHELF.apoCode)
+        assertEquals("Bell", FilterType.PEAKING.simpleLabel)
+        assertEquals("Bass Shelf", FilterType.LOW_SHELF.simpleLabel)
+        assertEquals("Treble Shelf", FilterType.HIGH_SHELF.simpleLabel)
+    }
+
+    @Test
+    fun logFrequencySliderMapsMidpointToApprox565Hz() {
+        assertEquals(20.0, logSliderToFreq(0f), 0.01)
+        assertEquals(16000.0, logSliderToFreq(1f), 0.01)
+        // 20 * sqrt(16000 / 20) = 20 * sqrt(800) ≈ 565.69 Hz
+        assertEquals(565.69, logSliderToFreq(0.5f), 0.5)
+
+        listOf(20.0, 100.0, 565.69, 1000.0, 4000.0, 16000.0).forEach { hz ->
+            val roundTripped = logSliderToFreq(freqToLogSlider(hz))
+            assertEquals(hz, roundTripped, 0.5)
+        }
+
+        assertEquals(0f, freqToLogFraction(20.0), 0.001f)
+        assertEquals(1f, freqToLogFraction(20000.0), 0.001f)
+        assertEquals(0.5f, freqToLogFraction(632.4555), 0.01f)
+    }
+
+    @Test
+    fun quickToggleEnablesFromDisabledAndGuardsInCallBypass() {
+        val controller = AutoEqController(backendFactory = { FakeBackend(it) })
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+
+        // Start fully disabled and bypassed
+        controller.setEnabled(false)
+        controller.setBypassed(true)
+        assertFalse(controller.state.value.isEffectivelyActive)
+
+        // Turning on via quick toggle enables and un-bypasses cleanly
+        controller.setQuickEnabled(true)
+        assertTrue(controller.state.value.enabled)
+        assertFalse(controller.state.value.bypassed)
+        assertTrue(controller.state.value.isEffectivelyActive)
+
+        // Turning off via quick toggle sets bypassed = true while keeping enabled = true
+        controller.setQuickEnabled(false)
+        assertTrue(controller.state.value.enabled)
+        assertTrue(controller.state.value.bypassed)
+        assertFalse(controller.state.value.isEffectivelyActive)
+
+        // toggleQuick turns back on from disabled state as well
+        controller.setEnabled(false)
+        controller.toggleQuick()
+        assertTrue(controller.state.value.enabled)
+        assertFalse(controller.state.value.bypassed)
+        assertTrue(controller.state.value.isEffectivelyActive)
+
+        // During a call (inCallBypass = true), quick toggles are no-ops and do not silently flip bypass
+        controller.onPlaybackStateChanged(mediaPlaying = false, inCall = true)
+        assertFalse(controller.state.value.isEffectivelyActive)
+        controller.setQuickEnabled(true)
+        controller.toggleQuick()
+        assertTrue(controller.state.value.enabled)
+        assertFalse(controller.state.value.bypassed)
+
+        // Call ends -> resumes cleanly
+        controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
+        assertTrue(controller.state.value.isEffectivelyActive)
     }
 }

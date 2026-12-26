@@ -47,8 +47,8 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
 import com.podspaw.feature.controls.SubPageHeader
 import com.podspaw.feature.controls.SwitchCardRow
 import com.podspaw.feature.dashboard.SectionLabel
@@ -90,7 +91,7 @@ import com.podspaw.ui.components.rememberSheetProperties
 import com.podspaw.ui.components.seam.seamGraphic
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.widthClass
-import com.podspaw.ui.shell.LocalPreviewPodsState
+import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.withTabularFigures
@@ -195,28 +196,94 @@ internal fun classifySignedDirection(value: Float, deadzone: Float = 0.02f): Pai
     return (if (clamped < 0f) -1 else 1) to pct
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Immutable
+internal data class TransparencySlice(
+    val config: TransparencyConfig,
+)
+
+@Immutable
+internal data class HearingAidSlice(
+    val config: HearingAidConfig,
+)
+
+@Immutable
+internal data class LoudSoundProtectionSlice(
+    val loudSoundReduction: Boolean,
+)
+
+internal fun PodsUiState.toTransparencySlice(): TransparencySlice =
+    TransparencySlice(config = transparencyConfig)
+
+internal fun PodsUiState.toHearingAidSlice(): HearingAidSlice =
+    HearingAidSlice(config = hearingAidConfig)
+
+internal fun PodsUiState.toLoudSoundProtectionSlice(): LoudSoundProtectionSlice =
+    LoudSoundProtectionSlice(loudSoundReduction = loudSoundReduction)
+
 @Composable
 fun HearingScreen(onBack: () -> Unit) {
-    val liveState by PodsRepository.state.collectAsState()
-    val state = LocalPreviewPodsState.current ?: liveState
-    val t = state.transparencyConfig
-    val h = state.hearingAidConfig
     val wc = widthClass()
     val shortWindow = isShortWindow()
-    val haptics = LocalHapticFeedback.current
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
 
-    var earMode by remember { mutableStateOf(AudiogramEarMode.BOTH) }
-    var selectedBand by remember { mutableIntStateOf(3) } // 1 kHz default
-    var showResetHearingAidSheet by remember { mutableStateOf(false) }
-
-    LaunchedEffect(h.enabled) {
-        if (!h.enabled) showResetHearingAidSheet = false
+    if (wc == WidthClass.Expanded || shortWindow) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
+        ) {
+            SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack)
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
+            ) {
+                LazyColumn(
+                    state = leftState,
+                    modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    item { TransparencySection() }
+                }
+                LazyColumn(
+                    state = rightState,
+                    modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(rightState),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    item { HearingAidSection() }
+                    item { LoudSoundProtectionSection() }
+                }
+            }
+        }
+    } else {
+        LazyColumn(
+            state = singleState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .readingWidth(max = 760.dp)
+                .seamViewport(singleState, underStatusBar = true),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            item { SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack) }
+            item { TransparencySection() }
+            item { HearingAidSection() }
+            item { LoudSoundProtectionSection() }
+        }
     }
+}
 
+@Composable
+private fun TransparencySection() {
+    val t = rememberPodsSlice(PodsUiState::toTransparencySlice).config
+    val haptics = LocalHapticFeedback.current
     val balanceCenterLabel = stringResource(R.string.hearing_balance_center)
     val balanceLeftTemplate = stringResource(R.string.hearing_balance_left, 0)
     val balanceRightTemplate = stringResource(R.string.hearing_balance_right, 0)
@@ -242,296 +309,246 @@ fun HearingScreen(onBack: () -> Unit) {
         }
     }
 
-    val transparencySection: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionLabel(stringResource(R.string.hearing_transparency_custom))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = ContinuousRoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.hearing_transparency_enable),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = t.enabled,
-                            onCheckedChange = {
-                                haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                                PodsRepository.updateTransparency(t.copy(enabled = it))
-                            },
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = t.enabled,
-                        enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-                        exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            SignedPercentSlider(
-                                label = stringResource(R.string.hearing_amplification),
-                                value = t.amplification,
-                                enabled = t.enabled,
-                                onChange = { PodsRepository.updateTransparency(t.copy(amplification = it)) },
-                            )
-                            SignedPercentSlider(
-                                label = stringResource(R.string.hearing_balance),
-                                value = t.balance,
-                                enabled = t.enabled,
-                                valueFormatter = formatBalance,
-                                onChange = { PodsRepository.updateTransparency(t.copy(balance = it)) },
-                            )
-                            SignedPercentSlider(
-                                label = stringResource(R.string.hearing_tone),
-                                value = t.tone,
-                                enabled = t.enabled,
-                                valueFormatter = formatTone,
-                                onChange = { PodsRepository.updateTransparency(t.copy(tone = it)) },
-                            )
-                            PercentSlider(
-                                label = stringResource(R.string.hearing_ambient_nr),
-                                value = t.ambientNoiseReduction,
-                                enabled = t.enabled,
-                                onChange = { PodsRepository.updateTransparency(t.copy(ambientNoiseReduction = it)) },
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.hearing_conv_boost),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (t.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Switch(
-                                    checked = t.conversationBoost,
-                                    enabled = t.enabled,
-                                    onCheckedChange = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                                        PodsRepository.updateTransparency(t.copy(conversationBoost = it))
-                                    },
-                                )
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                TextButton(
-                                    enabled = t.enabled,
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        PodsRepository.updateTransparency(TransparencyConfig(enabled = t.enabled))
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = YoinSymbols.Refresh,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.hearing_reset))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    val hearingAidSection: @Composable () -> Unit = {
-        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(stringResource(R.string.hearing_aid))
-                Surface(
-                    modifier = Modifier.fillMaxWidth().seamGraphic(),
-                    shape = ContinuousRoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainer,
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.hearing_transparency_custom))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = ContinuousRoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = stringResource(R.string.hearing_transparency_enable),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = t.enabled,
+                        onCheckedChange = {
+                            haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                            PodsRepository.updateTransparency(t.copy(enabled = it))
+                        },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = t.enabled,
+                    enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+                    exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SignedPercentSlider(
+                            label = stringResource(R.string.hearing_amplification),
+                            value = t.amplification,
+                            enabled = t.enabled,
+                            onChange = { PodsRepository.updateTransparency(t.copy(amplification = it)) },
+                        )
+                        SignedPercentSlider(
+                            label = stringResource(R.string.hearing_balance),
+                            value = t.balance,
+                            enabled = t.enabled,
+                            valueFormatter = formatBalance,
+                            onChange = { PodsRepository.updateTransparency(t.copy(balance = it)) },
+                        )
+                        SignedPercentSlider(
+                            label = stringResource(R.string.hearing_tone),
+                            value = t.tone,
+                            enabled = t.enabled,
+                            valueFormatter = formatTone,
+                            onChange = { PodsRepository.updateTransparency(t.copy(tone = it)) },
+                        )
+                        PercentSlider(
+                            label = stringResource(R.string.hearing_ambient_nr),
+                            value = t.ambientNoiseReduction,
+                            enabled = t.enabled,
+                            onChange = { PodsRepository.updateTransparency(t.copy(ambientNoiseReduction = it)) },
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = stringResource(R.string.hearing_aid_enable),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
+                                text = stringResource(R.string.hearing_conv_boost),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (t.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Switch(
-                                checked = h.enabled,
+                                checked = t.conversationBoost,
+                                enabled = t.enabled,
                                 onCheckedChange = {
                                     haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                                    PodsRepository.updateHearingAid(h.copy(enabled = it))
+                                    PodsRepository.updateTransparency(t.copy(conversationBoost = it))
                                 },
                             )
                         }
-
-                        AnimatedVisibility(
-                            visible = h.enabled,
-                            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-                            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                AudiogramEditor(
-                                    left = h.leftAudiogram,
-                                    right = h.rightAudiogram,
-                                    enabled = h.enabled,
-                                    earMode = earMode,
-                                    selectedBand = selectedBand,
-                                    onEarModeChange = { earMode = it },
-                                    onSelectBand = { selectedBand = it },
-                                    onAudiogramChange = { nextLeft, nextRight ->
-                                        PodsRepository.updateHearingAid(
-                                            h.copy(leftAudiogram = nextLeft, rightAudiogram = nextRight),
-                                        )
-                                    },
+                            TextButton(
+                                enabled = t.enabled,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    PodsRepository.updateTransparency(TransparencyConfig(enabled = t.enabled))
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = YoinSymbols.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
                                 )
-
-                                PercentSlider(
-                                    label = stringResource(R.string.hearing_own_voice),
-                                    value = h.ownVoiceAmplification,
-                                    enabled = h.enabled,
-                                    onChange = { PodsRepository.updateHearingAid(h.copy(ownVoiceAmplification = it)) },
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.hearing_media_assist),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = if (h.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Switch(
-                                        checked = h.mediaAssist,
-                                        enabled = h.enabled,
-                                        onCheckedChange = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                                            PodsRepository.updateHearingAid(h.copy(mediaAssist = it))
-                                        },
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.hearing_phone_assist),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = if (h.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Switch(
-                                        checked = h.phoneAssist,
-                                        enabled = h.enabled,
-                                        onCheckedChange = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                                            PodsRepository.updateHearingAid(h.copy(phoneAssist = it))
-                                        },
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End,
-                                ) {
-                                    TextButton(
-                                        enabled = h.enabled,
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                            if (hasNonZeroAudiogram(h)) {
-                                                showResetHearingAidSheet = true
-                                            } else {
-                                                PodsRepository.updateHearingAid(HearingAidConfig(enabled = h.enabled))
-                                            }
-                                        },
-                                    ) {
-                                        Icon(
-                                            imageVector = YoinSymbols.Refresh,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(stringResource(R.string.hearing_reset))
-                                    }
-                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.hearing_reset))
                             }
                         }
-
-                        HearingSafetyNotice()
                     }
                 }
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionLabel(stringResource(R.string.hearing_protection))
-                SwitchCardRow(
-                    title = stringResource(R.string.toggle_loud_sound),
-                    checked = state.loudSoundReduction,
-                    onChange = { PodsRepository.setLoudSoundReduction(it) },
-                )
-            }
         }
     }
+}
 
-    if (wc == WidthClass.Expanded || shortWindow) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HearingAidSection() {
+    val h = rememberPodsSlice(PodsUiState::toHearingAidSlice).config
+    val haptics = LocalHapticFeedback.current
+    var earMode by remember { mutableStateOf(AudiogramEarMode.BOTH) }
+    var selectedBand by remember { mutableIntStateOf(3) } // 1 kHz default
+    var showResetHearingAidSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(h.enabled) {
+        if (!h.enabled) showResetHearingAidSheet = false
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.hearing_aid))
+        Surface(
+            modifier = Modifier.fillMaxWidth().seamGraphic(),
+            shape = ContinuousRoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
-            SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack)
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
-            ) {
-                LazyColumn(
-                    state = leftState,
-                    modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    item { transparencySection() }
+                    Text(
+                        text = stringResource(R.string.hearing_aid_enable),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = h.enabled,
+                        onCheckedChange = {
+                            haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                            PodsRepository.updateHearingAid(h.copy(enabled = it))
+                        },
+                    )
                 }
-                LazyColumn(
-                    state = rightState,
-                    modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+
+                AnimatedVisibility(
+                    visible = h.enabled,
+                    enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+                    exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
                 ) {
-                    item { hearingAidSection() }
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AudiogramEditor(
+                            left = h.leftAudiogram,
+                            right = h.rightAudiogram,
+                            enabled = h.enabled,
+                            earMode = earMode,
+                            selectedBand = selectedBand,
+                            onEarModeChange = { earMode = it },
+                            onSelectBand = { selectedBand = it },
+                            onAudiogramChange = { nextLeft, nextRight ->
+                                PodsRepository.updateHearingAid(
+                                    h.copy(leftAudiogram = nextLeft, rightAudiogram = nextRight),
+                                )
+                            },
+                        )
+
+                        PercentSlider(
+                            label = stringResource(R.string.hearing_own_voice),
+                            value = h.ownVoiceAmplification,
+                            enabled = h.enabled,
+                            onChange = { PodsRepository.updateHearingAid(h.copy(ownVoiceAmplification = it)) },
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.hearing_media_assist),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (h.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Switch(
+                                checked = h.mediaAssist,
+                                enabled = h.enabled,
+                                onCheckedChange = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                                    PodsRepository.updateHearingAid(h.copy(mediaAssist = it))
+                                },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.hearing_phone_assist),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (h.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Switch(
+                                checked = h.phoneAssist,
+                                enabled = h.enabled,
+                                onCheckedChange = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                                    PodsRepository.updateHearingAid(h.copy(phoneAssist = it))
+                                },
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                enabled = h.enabled,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    if (hasNonZeroAudiogram(h)) {
+                                        showResetHearingAidSheet = true
+                                    } else {
+                                        PodsRepository.updateHearingAid(HearingAidConfig(enabled = h.enabled))
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = YoinSymbols.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.hearing_reset))
+                            }
+                        }
+                    }
                 }
+
+                HearingSafetyNotice()
             }
-        }
-    } else {
-        LazyColumn(
-            state = singleState,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .readingWidth(max = 760.dp)
-                .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            item { SubPageHeader(title = stringResource(R.string.entry_hearing), onBack = onBack) }
-            item { transparencySection() }
-            item { hearingAidSection() }
         }
     }
 
@@ -581,6 +598,19 @@ fun HearingScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LoudSoundProtectionSection() {
+    val slice = rememberPodsSlice(PodsUiState::toLoudSoundProtectionSlice)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionLabel(stringResource(R.string.hearing_protection))
+        SwitchCardRow(
+            title = stringResource(R.string.toggle_loud_sound),
+            checked = slice.loudSoundReduction,
+            onChange = { PodsRepository.setLoudSoundReduction(it) },
+        )
     }
 }
 

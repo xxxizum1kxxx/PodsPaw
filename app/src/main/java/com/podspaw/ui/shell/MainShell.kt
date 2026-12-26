@@ -56,6 +56,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,6 +70,9 @@ import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
+import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.feature.controls.ControlsScreen
 import com.podspaw.feature.dashboard.DashboardScreen
@@ -93,9 +98,48 @@ import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
 import com.podspaw.ui.theme.rememberRichHaptics
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** Optional override for deterministic Connected/Disconnected @Preview rendering. */
 val LocalPreviewPodsState = staticCompositionLocalOf<PodsUiState?> { null }
+
+/**
+ * Projects a [StateFlow] into a deduplicated slice [Flow] that emits only when
+ * the selected slice value changes by structural equality.
+ */
+fun <S, T> StateFlow<S>.selectDistinct(selector: (S) -> T): Flow<T> =
+    map(selector).distinctUntilChanged()
+
+/**
+ * Collects a deduplicated slice of [PodsRepository.state] using a `remember`ed
+ * `map(selector).distinctUntilChanged()` pipeline seeded with the current snapshot
+ * so the first frame renders without blank state.
+ */
+@Composable
+fun <T> rememberPodsSlice(selector: (PodsUiState) -> T): T {
+    val preview = LocalPreviewPodsState.current
+    return if (preview != null) {
+        selector(preview)
+    } else {
+        val initial = remember(selector) { selector(PodsRepository.state.value) }
+        val flow = remember(selector) { PodsRepository.state.selectDistinct(selector) }
+        flow.collectAsState(initial = initial).value
+    }
+}
+
+/**
+ * Collects a deduplicated slice of [PodsRepository.autoEq] state using a `remember`ed
+ * `map(selector).distinctUntilChanged()` pipeline seeded with the current snapshot.
+ */
+@Composable
+fun <T> rememberAutoEqSlice(selector: (AutoEqUiState) -> T): T {
+    val initial = remember(selector) { selector(PodsRepository.autoEq.state.value) }
+    val flow = remember(selector) { PodsRepository.autoEq.state.selectDistinct(selector) }
+    return flow.collectAsState(initial = initial).value
+}
 
 enum class PodsTab(
     val labelRes: Int,
@@ -128,13 +172,16 @@ fun MainShell(
     val snackbarHostState = remember { SnackbarHostState() }
     val toastScope = rememberCoroutineScope()
     val richHaptics = rememberRichHaptics()
+    val onboardingCompleted by AppSettings.onboardingCompleted.state.collectAsState()
 
     // Real AOSP-grade edge-swipe predictive back state for pushed sub-destinations
     var backProgress by remember { mutableFloatStateOf(0f) }
     var backEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
     val backSettle = remember { Animatable(0f) }
+    val canDismissSub = subDestination != SubDestination.NONE &&
+        (subDestination != SubDestination.ONBOARDING || onboardingCompleted)
 
-    PredictiveBackHandler(enabled = subDestination != SubDestination.NONE) { progressFlow ->
+    PredictiveBackHandler(enabled = canDismissSub) { progressFlow ->
         try {
             progressFlow.collect { event ->
                 backEdge = event.swipeEdge
@@ -231,6 +278,22 @@ fun MainShell(
                     } else {
                         Box(modifier = Modifier.fillMaxSize().then(beneathMod)) {
                             contentBlock(Modifier.fillMaxSize())
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                                MaterialTheme.colorScheme.surface,
+                                            ),
+                                        ),
+                                    )
+                                    .navigationBarsPadding()
+                                    .height(if (shortWindow) 72.dp else 92.dp),
+                            )
                             PodsFloatingNavBar(
                                 currentTab = currentTab,
                                 compactBar = shortWindow,

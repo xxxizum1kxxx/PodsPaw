@@ -1,5 +1,6 @@
 package com.podspaw
 
+import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
 import com.podspaw.notification.NotificationActionEffect
@@ -11,6 +12,7 @@ import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.ListeningMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,7 +31,7 @@ class NotificationStateMachineTest {
             silentStandbyEnabled = false,
             lowBatteryAlertEnabled = true,
             lowBatteryThreshold = 15,
-            activeEqTag = "JM-1",
+            activeEqCurve = TargetCurve.JM1_TILT,
         )
         assertEquals(listOf(NotificationActionEffect.DismissLiveStatus), effects)
     }
@@ -41,10 +43,10 @@ class NotificationStateMachineTest {
             connectionState = ConnectionState.CONNECTING,
             leftBattery = bud(BatteryComponent.LEFT, 10),
         )
-        val defaultEffects = sm.evaluate(connecting, true, true, false, true, 15, "JM-1")
+        val defaultEffects = sm.evaluate(connecting, true, true, false, true, 15, TargetCurve.JM1_TILT)
         assertEquals(listOf(NotificationActionEffect.DismissLiveStatus), defaultEffects)
 
-        val standbyEffects = sm.evaluate(connecting, true, true, true, true, 15, "JM-1")
+        val standbyEffects = sm.evaluate(connecting, true, true, true, true, 15, TargetCurve.JM1_TILT)
         assertEquals(listOf(NotificationActionEffect.ShowStandbyStatus), standbyEffects)
     }
 
@@ -62,7 +64,7 @@ class NotificationStateMachineTest {
             silentStandbyEnabled = true,
             lowBatteryAlertEnabled = true,
             lowBatteryThreshold = 15,
-            activeEqTag = "JM-1",
+            activeEqCurve = TargetCurve.JM1_TILT,
         )
         assertEquals(listOf(NotificationActionEffect.ShowStandbyStatus), effects)
     }
@@ -97,14 +99,15 @@ class NotificationStateMachineTest {
             silentStandbyEnabled = false,
             lowBatteryAlertEnabled = true,
             lowBatteryThreshold = 15,
-            activeEqTag = "JM-1",
+            activeEqCurve = TargetCurve.JM1_TILT,
         )
         val live = effects.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
         assertEquals("AirPods Pro 2", live.deviceName)
         assertEquals(ListeningMode.ANC, live.listeningMode)
-        assertEquals(state.batterySummary, live.batterySummary)
-        assertTrue(live.batterySummary.contains("L 90%"))
-        assertEquals("JM-1", live.eqTag)
+        assertEquals(90, live.leftBattery.level)
+        assertEquals(88, live.rightBattery.level)
+        assertEquals(70, live.caseBattery.level)
+        assertEquals(TargetCurve.JM1_TILT, live.eqCurve)
         assertTrue(live.showActions)
     }
 
@@ -124,13 +127,15 @@ class NotificationStateMachineTest {
                 silentStandbyEnabled = false,
                 lowBatteryAlertEnabled = false,
                 lowBatteryThreshold = 15,
-                activeEqTag = null,
+                activeEqCurve = null,
             )
             val live = effects.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
             assertEquals("AirPods Pro 2", live.deviceName)
             assertEquals(mode, live.listeningMode)
-            assertEquals("", live.batterySummary)
-            assertEquals(null, live.eqTag)
+            assertFalse(live.leftBattery.isAvailable)
+            assertFalse(live.rightBattery.isAvailable)
+            assertFalse(live.caseBattery.isAvailable)
+            assertNull(live.eqCurve)
             assertFalse(live.showActions)
         }
     }
@@ -172,7 +177,7 @@ class NotificationStateMachineTest {
             silentStandbyEnabled = true,
             lowBatteryAlertEnabled = true,
             lowBatteryThreshold = 15,
-            activeEqTag = "JM-1",
+            activeEqCurve = TargetCurve.JM1_TILT,
         )
         assertEquals(1, effects.filterIsInstance<NotificationActionEffect.DismissLiveStatus>().size)
         assertEquals(0, effects.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
@@ -190,19 +195,20 @@ class NotificationStateMachineTest {
         )
 
         // 1. Connect healthy -> live card only
-        val step1 = sm.evaluate(base, true, true, false, true, 15, "JM-1")
+        val step1 = sm.evaluate(base, true, true, false, true, 15, TargetCurve.JM1_TILT)
         assertEquals(1, step1.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
         assertEquals(0, step1.filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().size)
 
         // 2. Drops to 16% (above threshold) -> still no alert
-        val step2 = sm.evaluate(base.copy(leftBattery = bud(BatteryComponent.LEFT, 16)), true, true, false, true, 15, "JM-1")
+        val step2 = sm.evaluate(base.copy(leftBattery = bud(BatteryComponent.LEFT, 16)), true, true, false, true, 15, TargetCurve.JM1_TILT)
         assertEquals(0, step2.filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().size)
 
         // 3. Crosses threshold (15%) -> fires ONCE for Left
-        val step3 = sm.evaluate(base.copy(leftBattery = bud(BatteryComponent.LEFT, 15)), true, true, false, true, 15, "JM-1")
+        val step3 = sm.evaluate(base.copy(leftBattery = bud(BatteryComponent.LEFT, 15)), true, true, false, true, 15, TargetCurve.JM1_TILT)
         val firstAlert = step3.filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().single()
         assertEquals(BatteryComponent.LEFT, firstAlert.component)
         assertEquals(15, firstAlert.level)
+        assertEquals("AirPods Pro 3", firstAlert.deviceName)
 
         // 4. Stays low (14%, 10%) -> ZERO duplicate alerts
         val step4a = sm.evaluate(base.copy(leftBattery = bud(BatteryComponent.LEFT, 14)), true, true, false, true, 15, null)
@@ -264,5 +270,156 @@ class NotificationStateMachineTest {
         sm.evaluate(low.copy(leftBattery = bud(BatteryComponent.LEFT, 12, BatteryStatus.OPTIMIZED_CHARGING)), true, true, false, true, 15, null)
         // Back off charger at 12% -> fires once again
         assertEquals(1, sm.evaluate(low, true, true, false, true, 15, null).filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().size)
+    }
+
+    @Test
+    fun togglingNotificationSettingsUpdatesOrDismissesLiveStatusImmediately() {
+        val sm = NotificationStateMachine()
+        val connected = PodsUiState(
+            connectionState = ConnectionState.CONNECTED,
+            deviceName = "AirPods Pro 2",
+            listeningMode = ListeningMode.ANC,
+            leftBattery = bud(BatteryComponent.LEFT, 80),
+            rightBattery = bud(BatteryComponent.RIGHT, 82),
+        )
+
+        val withActions = sm.evaluate(connected, true, true, false, true, 15, TargetCurve.JM1_TILT)
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertTrue(withActions.showActions)
+
+        // Disabling actions updates card immediately
+        val withoutActions = sm.evaluate(connected, true, false, false, true, 15, TargetCurve.JM1_TILT)
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertFalse(withoutActions.showActions)
+
+        // Disabling live notification dismisses live card immediately
+        val dismissed = sm.evaluate(connected, false, false, true, true, 15, TargetCurve.JM1_TILT)
+        assertEquals(listOf(NotificationActionEffect.DismissLiveStatus), dismissed)
+    }
+
+    @Test
+    fun identicalConnectedLiveStatusPayloadsDeduplicateWhileFieldChangesEmitUpdates() {
+        val sm = NotificationStateMachine()
+        val connected = PodsUiState(
+            connectionState = ConnectionState.CONNECTED,
+            deviceName = "AirPods Pro 2",
+            listeningMode = ListeningMode.ANC,
+            leftBattery = bud(BatteryComponent.LEFT, 90),
+            rightBattery = bud(BatteryComponent.RIGHT, 88),
+        )
+
+        // First evaluation emits ShowLiveStatus
+        val first = sm.evaluate(connected, true, true, false, true, 15, TargetCurve.JM1_TILT)
+        assertEquals(1, first.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
+
+        // Identical consecutive payload emits nothing
+        val duplicate = sm.evaluate(connected, true, true, false, true, 15, TargetCurve.JM1_TILT)
+        assertTrue(duplicate.isEmpty())
+
+        // Battery change emits a new ShowLiveStatus
+        val batteryChanged = sm.evaluate(
+            connected.copy(leftBattery = bud(BatteryComponent.LEFT, 89)),
+            true, true, false, true, 15, TargetCurve.JM1_TILT,
+        )
+        assertEquals(1, batteryChanged.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
+        assertTrue(
+            sm.evaluate(
+                connected.copy(leftBattery = bud(BatteryComponent.LEFT, 89)),
+                true, true, false, true, 15, TargetCurve.JM1_TILT,
+            ).isEmpty(),
+        )
+
+        // Listening mode change emits a new ShowLiveStatus
+        val modeChanged = sm.evaluate(
+            connected.copy(
+                leftBattery = bud(BatteryComponent.LEFT, 89),
+                listeningMode = ListeningMode.TRANSPARENCY,
+            ),
+            true, true, false, true, 15, TargetCurve.JM1_TILT,
+        )
+        assertEquals(1, modeChanged.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
+
+        // EQ tag change emits a new ShowLiveStatus
+        val eqChanged = sm.evaluate(
+            connected.copy(
+                leftBattery = bud(BatteryComponent.LEFT, 89),
+                listeningMode = ListeningMode.TRANSPARENCY,
+            ),
+            true, true, false, true, 15, null,
+        )
+        assertEquals(1, eqChanged.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
+
+        // Inline actions flag change emits a new ShowLiveStatus
+        val actionsChanged = sm.evaluate(
+            connected.copy(
+                leftBattery = bud(BatteryComponent.LEFT, 89),
+                listeningMode = ListeningMode.TRANSPARENCY,
+            ),
+            true, false, false, true, 15, null,
+        )
+        val updated = actionsChanged.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertFalse(updated.showActions)
+    }
+
+    @Test
+    fun silentStandbyAndRepeatedDismissEventsDeduplicateAndReconnectPostsNormally() {
+        val sm = NotificationStateMachine()
+        val disconnected = PodsUiState(connectionState = ConnectionState.DISCONNECTED)
+        val connected = PodsUiState(
+            connectionState = ConnectionState.CONNECTED,
+            deviceName = "AirPods Pro 2",
+            listeningMode = ListeningMode.ANC,
+            leftBattery = bud(BatteryComponent.LEFT, 80),
+        )
+
+        // Repeated silent standby payloads deduplicate
+        val standbyFirst = sm.evaluate(disconnected, true, true, true, true, 15, null)
+        assertEquals(listOf(NotificationActionEffect.ShowStandbyStatus), standbyFirst)
+        assertTrue(sm.evaluate(disconnected, true, true, true, true, 15, null).isEmpty())
+
+        // Transition to dismiss emits once, then repeated dismisses deduplicate
+        val dismissFirst = sm.evaluate(disconnected, true, true, false, true, 15, null)
+        assertEquals(listOf(NotificationActionEffect.DismissLiveStatus), dismissFirst)
+        assertTrue(sm.evaluate(disconnected, true, true, false, true, 15, null).isEmpty())
+
+        // Reconnect posts normally after dismiss
+        val reconnect = sm.evaluate(connected, true, true, false, true, 15, TargetCurve.JM1_TILT)
+        assertEquals(1, reconnect.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
+
+        // Disconnect again emits DismissLiveStatus once, then deduplicates
+        assertEquals(
+            listOf(NotificationActionEffect.DismissLiveStatus),
+            sm.evaluate(disconnected, true, true, false, true, 15, null),
+        )
+        assertTrue(sm.evaluate(disconnected, true, true, false, true, 15, null).isEmpty())
+    }
+
+    @Test
+    fun invalidateLiveStatusReemitsLiveCardWhilePreservingLowBatteryHysteresis() {
+        val sm = NotificationStateMachine()
+        val low = PodsUiState(
+            connectionState = ConnectionState.CONNECTED,
+            deviceName = "AirPods Pro 2",
+            leftBattery = bud(BatteryComponent.LEFT, 12),
+        )
+
+        val first = sm.evaluate(low, true, true, false, true, 15, TargetCurve.JM1_TILT)
+        assertEquals(1, first.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
+        assertEquals(1, first.filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().size)
+
+        // Unchanged call emits neither live status nor low-battery alert
+        assertTrue(sm.evaluate(low, true, true, false, true, 15, TargetCurve.JM1_TILT).isEmpty())
+
+        // Invalidating live status re-emits ShowLiveStatus without re-firing low-battery alert
+        sm.invalidateLiveStatus()
+        val afterInvalidate = sm.evaluate(low, true, true, false, true, 15, TargetCurve.JM1_TILT)
+        assertEquals(1, afterInvalidate.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
+        assertEquals(0, afterInvalidate.filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().size)
+
+        // Full resetCycle clears both latches
+        sm.resetCycle()
+        val afterReset = sm.evaluate(low, true, true, false, true, 15, TargetCurve.JM1_TILT)
+        assertEquals(1, afterReset.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
+        assertEquals(1, afterReset.filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().size)
     }
 }
