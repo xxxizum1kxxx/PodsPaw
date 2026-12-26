@@ -76,6 +76,18 @@ class EarDetectionMediaController(private val context: Context) {
         }
     }
 
+    /**
+     * Best-effort stem camera shutter dispatch.
+     * Note: stock Android 12+ `MediaSessionService` drops non-media keys (`KEYCODE_CAMERA`)
+     * unless handled by an OEM/privileged camera receiver.
+     */
+    @Synchronized
+    fun triggerCameraShutter() {
+        val am = audioManager ?: return
+        dispatchMediaKey(am, KeyEvent.KEYCODE_CAMERA)
+        DiagnosticsLog.log("Media", "Dispatched camera shutter key event (best-effort)")
+    }
+
     @Synchronized
     fun reset() {
         pausedByPods = false

@@ -12,7 +12,12 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         AppSettings.init(context)
-        if (!AppSettings.autoConnectEnabled.value) return
+        if (!AppSettings.autoConnectEnabled.value ||
+            !AppSettings.onboardingCompleted.value ||
+            !PodsService.hasBluetoothPermissions(context)
+        ) {
+            return
+        }
 
         when (action) {
             Intent.ACTION_BOOT_COMPLETED,
@@ -21,7 +26,6 @@ class BootReceiver : BroadcastReceiver() {
                 PodsService.startIfNeeded(context)
             }
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                if (!BluetoothAacpClient.hasBluetoothConnectPermission(context)) return
                 val device = extractBluetoothDevice(intent) ?: return
                 if (BluetoothAacpClient.isAirPodsDevice(device)) {
                     PodsService.startForDevice(context, device)

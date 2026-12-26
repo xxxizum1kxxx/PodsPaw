@@ -1,7 +1,9 @@
 package com.podspaw.service
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
 import android.app.Service
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
@@ -12,6 +14,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -22,6 +25,7 @@ import androidx.core.content.ContextCompat
 import com.podspaw.audio.engine.ActiveMediaSessionTracker
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
+import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
@@ -29,6 +33,14 @@ import com.podspaw.protocol.BluetoothAacpClient
 import com.podspaw.protocol.BluetoothDeviceCandidate
 import com.podspaw.protocol.BluetoothEventCoordinator
 import com.podspaw.protocol.ListeningMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * Companion service uniting:
@@ -46,6 +58,7 @@ class PodsService : Service() {
     private lateinit var sessionTracker: ActiveMediaSessionTracker
     private lateinit var bluetoothCoordinator: BluetoothEventCoordinator
     private val pendingDevicesByAddress = HashMap<String, BluetoothDevice>()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var isForeground = false
     @Volatile private var serviceDestroyed = false
 
@@ -54,18 +67,23 @@ class PodsService : Service() {
             when (intent?.action) {
                 PodsNotificationManager.ACTION_CYCLE_ANC -> {
                     PodsRepository.cycleListeningMode()
-                    syncSurface()
                 }
                 PodsNotificationManager.ACTION_TOGGLE_EQ -> {
-                    PodsRepository.autoEq.toggleBypass()
+                    PodsRepository.autoEq.toggleQuick()
+                    if (PodsRepository.autoEq.state.value.enabled) {
+                        AppSettings.set(AppSettings.autoEqEnabled, true)
+                    }
                     syncSurface()
                 }
                 ACTION_SET_MODE -> {
                     val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
                     if (code in 1..4) {
                         PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
-                        syncSurface()
                     }
+                }
+                ACTION_RECONNECT -> {
+                    aacpClient.reconnectNow()
+                    syncSurface()
                 }
             }
         }
@@ -138,13 +156,13 @@ class PodsService : Service() {
     private fun rememberDevice(device: BluetoothDevice) {
         val address = device.address ?: return
         synchronized(pendingDevicesByAddress) {
-            pendingDevicesByAddress[address.uppercase()] = device
+            pendingDevicesByAddress[address.uppercase(Locale.US)] = device
         }
     }
 
     private fun resolveDevice(address: String): BluetoothDevice? {
         synchronized(pendingDevicesByAddress) {
-            pendingDevicesByAddress[address.uppercase()]?.let { return it }
+            pendingDevicesByAddress[address.uppercase(Locale.US)]?.let { return it }
         }
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return null
         return runCatching { adapter.getRemoteDevice(address) }.getOrNull()
@@ -180,7 +198,7 @@ class PodsService : Service() {
 
                 override fun onServiceDisconnected(disconnectedProfile: Int) = Unit
             }
-            runCatching { adapter.getProfileProxy(this, listener, profile) }
+            runCatching { adapter.getProfileProxy(applicationContext, listener, profile) }
                 .onFailure { t ->
                     DiagnosticsLog.log("Service", "getProfileProxy($profile) failed: ${t.message}")
                 }
@@ -215,13 +233,19 @@ class PodsService : Service() {
             },
             onDisconnectDevice = { address ->
                 DiagnosticsLog.log("Service", "Bluetooth disconnected/off (${address ?: "adapter"})")
-                aacpClient.cancel(address)
-                PodsRepository.onDisconnected()
+                if (address == null) {
+                    aacpClient.onBluetoothOff()
+                } else {
+                    aacpClient.cancel(address)
+                    if (!PodsRepository.state.value.previewDemoMode) {
+                        PodsRepository.onDisconnected()
+                    }
+                }
                 mediaController.reset()
-                syncSurface()
             },
             onQueryActiveProfiles = {
                 DiagnosticsLog.log("Service", "Bluetooth adapter ON; querying active A2DP/Headset profiles")
+                aacpClient.evaluateInitialConnectionState()
                 queryConnectedProfiles()
             },
         )
@@ -230,6 +254,7 @@ class PodsService : Service() {
             addAction(PodsNotificationManager.ACTION_CYCLE_ANC)
             addAction(PodsNotificationManager.ACTION_TOGGLE_EQ)
             addAction(ACTION_SET_MODE)
+            addAction(ACTION_RECONNECT)
         }
         ContextCompat.registerReceiver(
             this, internalActionReceiver, internalFilter, ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -253,7 +278,21 @@ class PodsService : Service() {
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
         PodsRepository.onSendAttWrite = { handle, data -> aacpClient.writeAtt(handle, data) }
         PodsRepository.onEarDetectionEvent = { ear -> mediaController.onEarStateChanged(ear) }
+        PodsRepository.onCameraShutterTrigger = { _, _ -> mediaController.triggerCameraShutter() }
         PodsRepository.onStateUpdatedForNotification = { syncSurface() }
+        aacpClient.evaluateInitialConnectionState()
+
+        serviceScope.launch {
+            combine(
+                AppSettings.liveNotificationEnabled.state,
+                AppSettings.liveNotificationActions.state,
+                AppSettings.lowBatteryAlertEnabled.state,
+                AppSettings.lowBatteryThreshold.state,
+                AppSettings.silentStandbyMonitor.state,
+            ) { _, _, _, _, _ -> Unit }
+                .drop(1)
+                .collect { syncSurface() }
+        }
 
         evaluateAudioRoute()
         syncSurface()
@@ -271,9 +310,15 @@ class PodsService : Service() {
                     }
                 }
             }
+            ACTION_RECONNECT -> {
+                DiagnosticsLog.log("Service", "Reconnect requested")
+                aacpClient.reconnectNow()
+                queryConnectedProfiles()
+            }
             ACTION_CHECK_ACTIVE_PROFILES,
             null,
             -> {
+                aacpClient.evaluateInitialConnectionState()
                 if (AppSettings.autoConnectEnabled.value) {
                     queryConnectedProfiles()
                 }
@@ -283,16 +328,19 @@ class PodsService : Service() {
         return if (AppSettings.autoConnectEnabled.value) START_STICKY else START_NOT_STICKY
     }
 
+    @Synchronized
     private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqTag = PodsRepository.activeEqTag()
+        var fallbackLiveNotification: Notification? = null
 
         if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
             if (!isForeground) {
+                val showActions = AppSettings.liveNotificationActions.value
                 val notification = notificationManager.buildLiveNotification(
                     state = state,
                     activeEqTag = eqTag,
-                    showActions = AppSettings.liveNotificationActions.value,
+                    showActions = showActions,
                 )
                 try {
                     startForeground(
@@ -301,17 +349,25 @@ class PodsService : Service() {
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
                     )
                     isForeground = true
+                    notificationManager.markLiveNotificationPosted(
+                        state = state,
+                        activeEqTag = eqTag,
+                        showActions = showActions,
+                    )
                 } catch (e: ForegroundServiceStartNotAllowedException) {
+                    fallbackLiveNotification = notification
                     DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
                 } catch (t: Throwable) {
+                    fallbackLiveNotification = notification
                     DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
                 }
             }
         } else if (isForeground && (!AppSettings.liveNotificationEnabled.value || !AppSettings.silentStandbyMonitor.value)) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
+            notificationManager.onForegroundRemoved()
         }
-        notificationManager.update(state, eqTag)
+        notificationManager.update(state, eqTag, fallbackLiveNotification = fallbackLiveNotification)
         PodsWidgetUpdater.updateAll(this, state)
     }
 
@@ -328,6 +384,7 @@ class PodsService : Service() {
 
     override fun onDestroy() {
         serviceDestroyed = true
+        serviceScope.cancel()
         synchronized(pendingDevicesByAddress) { pendingDevicesByAddress.clear() }
         runCatching { unregisterReceiver(internalActionReceiver) }
         runCatching { unregisterReceiver(externalEventReceiver) }
@@ -339,6 +396,7 @@ class PodsService : Service() {
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSendAttWrite = null
         PodsRepository.onEarDetectionEvent = null
+        PodsRepository.onCameraShutterTrigger = null
         PodsRepository.onStateUpdatedForNotification = null
         PodsRepository.autoEq.releaseAllBackends()
         super.onDestroy()
@@ -348,9 +406,16 @@ class PodsService : Service() {
 
     companion object {
         const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
+        const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
         const val EXTRA_MODE_CODE = "mode_code"
         const val ACTION_CHECK_ACTIVE_PROFILES = "com.podspaw.action.CHECK_ACTIVE_PROFILES"
         const val ACTION_CONNECT_DEVICE = "com.podspaw.action.CONNECT_DEVICE"
+
+        fun hasBluetoothPermissions(context: Context): Boolean =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
+                PackageManager.PERMISSION_GRANTED
 
         fun startIfNeeded(context: Context) {
             if (!AppSettings.autoConnectEnabled.value) return
@@ -372,6 +437,20 @@ class PodsService : Service() {
                 context.startService(intent)
             }.onFailure { t ->
                 DiagnosticsLog.log("Service", "startForDevice skipped: ${t.message}")
+            }
+        }
+
+        fun requestReconnect(context: Context) {
+            if (!hasBluetoothPermissions(context)) {
+                PodsRepository.onDisconnected(DisconnectReason.MISSING_PERMISSION)
+                return
+            }
+            runCatching {
+                context.startService(
+                    Intent(context, PodsService::class.java).setAction(ACTION_RECONNECT),
+                )
+            }.onFailure { t ->
+                DiagnosticsLog.log("Service", "requestReconnect skipped: ${t.message}")
             }
         }
     }

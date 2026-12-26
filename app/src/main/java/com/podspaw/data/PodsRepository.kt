@@ -22,6 +22,8 @@ import com.podspaw.protocol.HeadOrientationSample
 import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.StemPressActionWire
+import com.podspaw.protocol.StemPressBudType
+import com.podspaw.protocol.StemPressType
 import com.podspaw.protocol.TransparencyConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +42,7 @@ import kotlinx.coroutines.launch
  * through [onSendAacpPacket] / [onSendAttWrite] (verified by `PodsRepositoryWiringTest`).
  */
 object PodsRepository {
-    val autoEq = AutoEqController(onPersist = { onPersistEqState?.invoke() })
+    val autoEq = AutoEqController(onPersist = { persistEqState() })
 
     private val _state = MutableStateFlow(PodsUiState())
     val state: StateFlow<PodsUiState> = _state.asStateFlow()
@@ -48,6 +50,7 @@ object PodsRepository {
     var onSendAacpPacket: ((ByteArray) -> Unit)? = null
     var onSendAttWrite: ((AttHandle, ByteArray) -> Unit)? = null
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
+    var onCameraShutterTrigger: ((StemPressType, StemPressBudType) -> Unit)? = null
     var onStateUpdatedForNotification: ((PodsUiState) -> Unit)? = null
     var onPersistEqState: (() -> Unit)? = null
 
@@ -63,6 +66,7 @@ object PodsRepository {
     internal var headphoneAccommodationClockMs: () -> Long = { System.currentTimeMillis() }
 
     fun setListeningMode(mode: ListeningMode, fromRemote: Boolean = false) {
+        if (!fromRemote && !_state.value.isConnected) return
         _state.update { it.copy(listeningMode = mode) }
         if (!fromRemote) emitAacp(AacpPacketCodec.encodeListeningMode(mode))
         DiagnosticsLog.log("Pods", "Listening mode → $mode")
@@ -71,29 +75,34 @@ object PodsRepository {
 
     fun cycleListeningMode() {
         val current = _state.value
+        if (!current.isConnected) return
         val next = current.listeningMode.next(allowOff = current.controls.allowOffListeningMode)
         setListeningMode(next)
     }
 
     fun setAdaptiveStrength(strength: Int, fromRemote: Boolean = false) {
+        if (!fromRemote && !_state.value.isConnected) return
         val clamped = strength.coerceIn(0, 100)
         _state.update { it.copy(adaptiveStrength = clamped) }
         if (!fromRemote) emitAacp(AacpPacketCodec.encodeAdaptiveStrength(clamped))
     }
 
     fun setConversationalAwareness(enabled: Boolean, fromRemote: Boolean = false) {
+        if (!fromRemote && !_state.value.isConnected) return
         _state.update { it.copy(conversationalAwareness = enabled) }
         if (!fromRemote) emitAacp(AacpPacketCodec.encodeConversationalAwareness(enabled))
         DiagnosticsLog.log("Pods", "Conversational awareness → $enabled")
     }
 
     fun setPersonalizedVolume(enabled: Boolean, fromRemote: Boolean = false) {
+        if (!fromRemote && !_state.value.isConnected) return
         _state.update { it.copy(personalizedVolume = enabled) }
         if (!fromRemote) emitAacp(AacpPacketCodec.encodePersonalizedVolume(enabled))
         DiagnosticsLog.log("Pods", "Personalized volume → $enabled")
     }
 
     fun setLoudSoundReduction(enabled: Boolean, fromRemote: Boolean = false) {
+        if (!fromRemote && !_state.value.isConnected) return
         _state.update { it.copy(loudSoundReduction = enabled) }
         if (!fromRemote) {
             emitAacp(AacpPacketCodec.encodeLoudSoundReduction(enabled))
@@ -103,11 +112,13 @@ object PodsRepository {
     }
 
     fun updateHardwareEq(eq: HardwareCustomEq, fromRemote: Boolean = false) {
+        if (!fromRemote && !_state.value.isConnected) return
         _state.update { it.copy(hardwareEq = eq) }
         if (!fromRemote) emitAacp(eq.toPacket())
     }
 
     fun updateTransparency(config: TransparencyConfig, fromRemote: Boolean = false) {
+        if (!fromRemote && !_state.value.isConnected) return
         _state.update { it.copy(transparencyConfig = config) }
         if (!fromRemote) {
             onSendAttWrite?.invoke(AttHandle.TRANSPARENCY, AttStructs.encodeTransparency(config))
@@ -115,6 +126,7 @@ object PodsRepository {
     }
 
     fun updateHearingAid(config: HearingAidConfig, rawTemplate: ByteArray? = null, fromRemote: Boolean = false) {
+        if (!fromRemote && !_state.value.isConnected) return
         if (rawTemplate != null) lastHearingAidRaw = rawTemplate
         val prevEnabled = _state.value.hearingAidConfig.enabled
         _state.update { it.copy(hearingAidConfig = config) }
@@ -185,10 +197,12 @@ object PodsRepository {
     }
 
     fun setChimeVolume(level: Int) {
+        if (!_state.value.isConnected) return
         emitAacp(AacpPacketCodec.encodeChimeVolume(level.coerceIn(0, 100)))
     }
 
     fun updateControls(transform: (ControlsConfig) -> ControlsConfig) {
+        if (!_state.value.isConnected) return
         val before = _state.value.controls
         val after = transform(before)
         _state.update { it.copy(controls = after) }
@@ -305,6 +319,29 @@ object PodsRepository {
                 _state.update { it.copy(controls = it.controls.copy(pauseOnSleep = enabled)) }
             ControlCommandId.CROWN_ROTATION_DIRECTION ->
                 _state.update { it.copy(controls = it.controls.copy(crownRotationReversed = first == 0x01.toByte())) }
+            ControlCommandId.CLICK_HOLD_MODE -> {
+                val right = StemPressActionWire.fromCode(uFirst)
+                val left = value.getOrNull(1)?.let { StemPressActionWire.fromCode(it.toInt() and 0xFF) }
+                _state.update {
+                    it.copy(
+                        controls = it.controls.copy(
+                            rightPressAndHold = right ?: it.controls.rightPressAndHold,
+                            leftPressAndHold = left ?: it.controls.leftPressAndHold,
+                        ),
+                    )
+                }
+            }
+            ControlCommandId.CALL_MANAGEMENT_CONFIG -> {
+                val muteByte = value.getOrNull(1)
+                if (muteByte == 0x02.toByte() || muteByte == 0x03.toByte()) {
+                    val flipped = muteByte == 0x02.toByte()
+                    _state.update { it.copy(controls = it.controls.copy(muteCallAction = if (flipped) 1 else 0)) }
+                }
+            }
+            ControlCommandId.STEM_CONFIG -> {
+                val singleCustomized = (uFirst and 0x01) != 0
+                _state.update { it.copy(controls = it.controls.copy(cameraControlEnabled = singleCustomized)) }
+            }
             ControlCommandId.HEARING_AID -> {
                 val haEnabled = value.getOrNull(1) == 0x01.toByte()
                 _state.update { it.copy(hearingAidConfig = it.hearingAidConfig.copy(enabled = haEnabled)) }
@@ -332,6 +369,7 @@ object PodsRepository {
     }
 
     fun renameDevice(newName: String) {
+        if (!_state.value.isConnected) return
         val trimmed = newName.trim().take(32)
         if (trimmed.isEmpty()) return
         _state.update { it.copy(deviceName = trimmed) }
@@ -340,10 +378,26 @@ object PodsRepository {
         DiagnosticsLog.log("Pods", "Rename requested → $trimmed")
     }
 
+    fun onConnecting(name: String, address: String?, model: AirPodsModelSpec) {
+        if (_state.value.previewDemoMode) return
+        _state.update {
+            it.copy(
+                connectionState = ConnectionState.CONNECTING,
+                disconnectReason = DisconnectReason.NONE,
+                deviceName = name.ifBlank { model.shortName },
+                deviceAddress = address,
+                model = model,
+            )
+        }
+        DiagnosticsLog.log("Pods", "Connecting: ${name.ifBlank { model.shortName }} (${model.name})")
+        notifyObserver()
+    }
+
     fun onConnected(name: String, address: String?, model: AirPodsModelSpec) {
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTED,
+                disconnectReason = DisconnectReason.NONE,
                 aacpConnected = true,
                 deviceName = name.ifBlank { model.shortName },
                 deviceAddress = address,
@@ -441,20 +495,32 @@ object PodsRepository {
         DiagnosticsLog.log("Head", "Gesture detected: $gesture")
     }
 
-    fun onDisconnected() {
+    fun onStemPress(type: StemPressType, bud: StemPressBudType): Boolean {
+        if (!_state.value.controls.cameraControlEnabled) return false
+        if (type != StemPressType.SINGLE_PRESS) return false
+        DiagnosticsLog.log("Stem", "Camera shutter triggered ($type on $bud)")
+        onCameraShutterTrigger?.invoke(type, bud)
+        return true
+    }
+
+    fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {
         lastHearingAidRaw = null
         resetHeadphoneAccommodationDebounce()
+        val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
         _state.update {
             it.copy(
                 connectionState = ConnectionState.DISCONNECTED,
+                disconnectReason = reason,
                 aacpConnected = false,
                 attConnected = false,
+                deviceName = if (clearUnpairedIdentity) "" else it.deviceName,
+                deviceAddress = if (clearUnpairedIdentity) null else it.deviceAddress,
                 earDetection = EarDetectionState(),
                 connectedPeers = emptyList(),
             )
         }
         autoEq.onAirPodsConnectionChanged(connected = false, eqModelKey = null)
-        DiagnosticsLog.log("Pods", "Disconnected")
+        DiagnosticsLog.log("Pods", "Disconnected ($reason)")
         notifyObserver()
     }
 
@@ -498,6 +564,7 @@ object PodsRepository {
             _state.update {
                 it.copy(
                     connectionState = ConnectionState.CONNECTED,
+                    disconnectReason = DisconnectReason.NONE,
                     aacpConnected = true,
                     attConnected = true,
                     bleLidOpen = false,
@@ -523,17 +590,33 @@ object PodsRepository {
             }
             autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = model.eqModelKey)
         } else {
-            onDisconnected()
-            _state.update { it.copy(previewDemoMode = false) }
+            onDisconnected(DisconnectReason.NONE)
+            _state.update {
+                it.copy(
+                    deviceName = "",
+                    deviceAddress = null,
+                    modelNumber = null,
+                    firmwareVersion = null,
+                    hardwareRevision = null,
+                    serialNumber = null,
+                    leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
+                    rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
+                    caseBattery = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
+                    previewDemoMode = false,
+                )
+            }
         }
         notifyObserver()
     }
 
     fun selectProfile(profile: AutoEqProfile) {
         autoEq.selectProfile(profile)
-        AppSettings.set(AppSettings.autoEqSelectedProfileId, profile.id)
-        onPersistEqState?.invoke()
         notifyObserver()
+    }
+
+    private fun persistEqState() {
+        AppSettings.set(AppSettings.autoEqSelectedProfileId, autoEq.state.value.activeProfile.id)
+        onPersistEqState?.invoke()
     }
 
     fun activeEqTag(): String? {
