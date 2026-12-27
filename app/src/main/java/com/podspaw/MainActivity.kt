@@ -17,12 +17,9 @@ import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
-import com.podspaw.protocol.ConnectedPeerDevice
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HeadGesture
-import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
-import com.podspaw.protocol.TransparencyConfig
 import com.podspaw.service.PodsService
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.MainShell
@@ -61,7 +58,6 @@ class MainActivity : ComponentActivity() {
 private fun sampleConnectedState(): PodsUiState = PodsUiState(
     connectionState = ConnectionState.CONNECTED,
     aacpConnected = true,
-    attConnected = true,
     bleLidOpen = false,
     bleExactPrecision = true,
     deviceName = "AirPods Pro 2",
@@ -78,23 +74,6 @@ private fun sampleConnectedState(): PodsUiState = PodsUiState(
     adaptiveStrength = 62,
     conversationalAwareness = true,
     personalizedVolume = true,
-    loudSoundReduction = true,
-    transparencyConfig = TransparencyConfig(
-        enabled = true,
-        amplification = 0.25f,
-        balance = -0.10f,
-        tone = 0.15f,
-        ambientNoiseReduction = 0.35f,
-        conversationBoost = true,
-    ),
-    hearingAidConfig = HearingAidConfig(
-        enabled = true,
-        leftAudiogram = listOf(10f, 12f, 15f, 18f, 22f, 28f, 32f, 35f),
-        rightAudiogram = listOf(8f, 10f, 14f, 16f, 20f, 24f, 28f, 30f),
-        ownVoiceAmplification = 0.35f,
-        mediaAssist = true,
-        phoneAssist = true,
-    ),
     controls = ControlsConfig(
         headTrackingEnabled = true,
         headPitchDeg = 8f,
@@ -103,7 +82,6 @@ private fun sampleConnectedState(): PodsUiState = PodsUiState(
         headCalibrated = true,
         lastHeadGesture = HeadGesture.NOD_YES,
     ),
-    connectedPeers = listOf(ConnectedPeerDevice("AA:BB:CC:11:22:33", 0x01, 0x00, "Mac")),
     rootlessSupported = true,
     hiddenApiExempted = true,
 )

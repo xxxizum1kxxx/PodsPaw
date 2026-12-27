@@ -3,7 +3,6 @@ package com.podspaw
 import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.AacpStreamFramer
-import com.podspaw.protocol.AudioSourceType
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.ControlCommandId
@@ -18,8 +17,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
  * Byte-for-byte AACP framing & codec parity tests anchored against `.ref/librepods` `AACPManager.kt`.
@@ -32,20 +29,15 @@ class AacpFramerAndPacketsTest {
         assertEquals(0x04.toByte(), AacpOpcodes.BATTERY_INFO)
         assertEquals(0x06.toByte(), AacpOpcodes.EAR_DETECTION)
         assertEquals(0x09.toByte(), AacpOpcodes.CONTROL_COMMAND)
-        assertEquals(0x0E.toByte(), AacpOpcodes.AUDIO_SOURCE)
         assertEquals(0x0F.toByte(), AacpOpcodes.REQUEST_NOTIFICATIONS)
-        assertEquals(0x10.toByte(), AacpOpcodes.SMART_ROUTING)
-        assertEquals(0x11.toByte(), AacpOpcodes.SMART_ROUTING_RESP)
         assertEquals(0x17.toByte(), AacpOpcodes.HEAD_TRACKING)
         assertEquals(0x19.toByte(), AacpOpcodes.STEM_PRESS)
         assertEquals(0x1A.toByte(), AacpOpcodes.RENAME)
         assertEquals(0x1D.toByte(), AacpOpcodes.INFORMATION)
-        assertEquals(0x2E.toByte(), AacpOpcodes.CONNECTED_DEVICES)
         assertEquals(0x30.toByte(), AacpOpcodes.PROXIMITY_KEYS_REQ)
         assertEquals(0x31.toByte(), AacpOpcodes.PROXIMITY_KEYS_RSP)
         assertEquals(0x4B.toByte(), AacpOpcodes.CONVERSATION_AWARENESS)
         assertEquals(0x4D.toByte(), AacpOpcodes.SET_FEATURE_FLAGS)
-        assertEquals(0x53.toByte(), AacpOpcodes.HEADPHONE_ACCOMMODATION)
         assertEquals(0x63.toByte(), AacpOpcodes.CUSTOM_EQ)
     }
 
@@ -147,7 +139,7 @@ class AacpFramerAndPacketsTest {
         assertCmd(ControlCommandId.AUTO_ANC_STRENGTH, byteArrayOf(25), AacpPacketCodec.encodeAdaptiveStrength(75))
         assertEquals(75, AacpPacketCodec.decodeAdaptiveStrength(25))
         assertCmd(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(0x01), AacpPacketCodec.encodeOneBudAnc(true))
-        assertCmd(ControlCommandId.PPE_TOGGLE_CONFIG, byteArrayOf(0x01), AacpPacketCodec.encodeLoudSoundReduction(true))
+        assertCmd(ControlCommandId.PPE_TOGGLE_CONFIG, byteArrayOf(0x01), AacpPacketCodec.encodePpeToggle(true))
         assertCmd(ControlCommandId.EAR_DETECTION_CONFIG, byteArrayOf(0x02), AacpPacketCodec.encodeEarDetectionConfig(false))
         assertCmd(ControlCommandId.SLEEP_DETECTION_CONFIG, byteArrayOf(0x01), AacpPacketCodec.encodeSleepDetection(true))
         assertCmd(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(0x02), AacpPacketCodec.encodeAllowOffOption(false))
@@ -169,10 +161,6 @@ class AacpFramerAndPacketsTest {
         assertCmd(ControlCommandId.CALL_MANAGEMENT_CONFIG, byteArrayOf(0x00, 0x02), AacpPacketCodec.encodeCallManagement(flipped = true))
         // CHIME_VOLUME: [level, 0x50]
         assertCmd(ControlCommandId.CHIME_VOLUME, byteArrayOf(65, 0x50), AacpPacketCodec.encodeChimeVolume(65))
-        // HEARING_AID (0x2C) & HEARING_ASSIST_CONFIG (0x33)
-        assertCmd(ControlCommandId.HEARING_AID, byteArrayOf(0x01, 0x01), AacpPacketCodec.encodeHearingAidToggle(true))
-        assertCmd(ControlCommandId.HEARING_AID, byteArrayOf(0x01, 0x02), AacpPacketCodec.encodeHearingAidToggle(false))
-        assertCmd(ControlCommandId.HEARING_ASSIST_CONFIG, byteArrayOf(0x01), AacpPacketCodec.encodeHearingAssistConfig(true))
         assertCmd(
             ControlCommandId.STEM_CONFIG,
             byteArrayOf(0x09),
@@ -181,25 +169,10 @@ class AacpFramerAndPacketsTest {
     }
 
     @Test
-    fun decodesConversationAwarenessAudioSourceAndHeadphoneAccommodation() {
+    fun decodesConversationAwareness() {
         val conv = AacpOpcodes.HEADER + byteArrayOf(AacpOpcodes.CONVERSATION_AWARENESS, 0x00, 0x02, 0x00, 0x01, 0x01)
         assertEquals(0x01.toByte(), AacpPacketCodec.decodeConversationAwareness(conv))
         assertNull(AacpPacketCodec.decodeConversationAwareness(byteArrayOf(0x04, 0x00)))
-
-        val audioSrc = AacpOpcodes.HEADER + byteArrayOf(
-            AacpOpcodes.AUDIO_SOURCE, 0x00,
-            0x33, 0x22, 0x11, 0xCC.toByte(), 0xBB.toByte(), 0xAA.toByte(),
-            AudioSourceType.MEDIA.code,
-        )
-        assertEquals("AA:BB:CC:11:22:33" to AudioSourceType.MEDIA, AacpPacketCodec.decodeAudioSource(audioSrc))
-
-        val eq = FloatArray(8) { it * 0.25f }
-        val encoded = AacpPacketCodec.encodeHeadphoneAccommodation(eq, phoneEnabled = true, mediaEnabled = false)
-        val decoded = AacpPacketCodec.decodeHeadphoneAccommodation(encoded)
-        assertNotNull(decoded)
-        assertTrue(decoded!!.phoneEnabled)
-        assertTrue(!decoded.mediaEnabled)
-        assertEquals(eq[3], decoded.eq[3], 1e-5f)
     }
 
     @Test
@@ -261,25 +234,6 @@ class AacpFramerAndPacketsTest {
     }
 
     @Test
-    fun headphoneAccommodationEncodes140ByteLittleEndianFrame() {
-        val eq = FloatArray(8) { it * 0.5f }
-        val pkt = AacpPacketCodec.encodeHeadphoneAccommodation(eq, phoneEnabled = true, mediaEnabled = false)
-        assertEquals(140, pkt.size)
-        assertEquals(0x53.toByte(), pkt[4])
-        assertEquals(0x84.toByte(), pkt[6])
-        assertEquals(0x02.toByte(), pkt[8])
-        assertEquals(0x02.toByte(), pkt[9])
-        assertEquals(0x01.toByte(), pkt[10])
-        assertEquals(0x02.toByte(), pkt[11])
-        val buf = ByteBuffer.wrap(pkt, 12, 128).order(ByteOrder.LITTLE_ENDIAN)
-        repeat(4) {
-            for (i in 0..7) {
-                assertEquals(eq[i], buf.float, 1e-5f)
-            }
-        }
-    }
-
-    @Test
     fun controlCommandDecodeHandlesRepeatedHeaders() {
         val cmd = AacpOpcodes.HEADER + AacpPacketCodec.encodeListeningMode(ListeningMode.ADAPTIVE)
         val decoded = AacpPacketCodec.decodeControlCommand(cmd)
@@ -320,23 +274,13 @@ class AacpFramerAndPacketsTest {
     }
 
     @Test
-    fun decodesStemPressAndConnectedPeers() {
+    fun decodesStemPress() {
         val stem = AacpOpcodes.HEADER + byteArrayOf(
             AacpOpcodes.STEM_PRESS, 0x00,
             StemPressType.LONG_PRESS.code, StemPressBudType.LEFT.code,
         )
         assertEquals(StemPressType.LONG_PRESS to StemPressBudType.LEFT, AacpPacketCodec.decodeStemPress(stem))
         assertNull(AacpPacketCodec.decodeStemPress(byteArrayOf(0x04, 0x00)))
-
-        val peersFrame = AacpOpcodes.HEADER + byteArrayOf(
-            AacpOpcodes.CONNECTED_DEVICES, 0x00, 0x00, 0x00, 0x01,
-            0xAA.toByte(), 0xBB.toByte(), 0xCC.toByte(), 0x11, 0x22, 0x33, 0x01, 0x02,
-        )
-        val peers = AacpPacketCodec.decodeConnectedDevices(peersFrame)
-        assertEquals(1, peers.size)
-        assertEquals("AA:BB:CC:11:22:33", peers[0].mac)
-        assertEquals(0x01.toByte(), peers[0].info1)
-        assertEquals(0x02.toByte(), peers[0].info2)
     }
 
     @Test
@@ -367,20 +311,9 @@ class AacpFramerAndPacketsTest {
     }
 
     @Test
-    fun encodesNewControlCommandsAndSmartRoutingPackets() {
+    fun encodesAutoConnectDynamicChargeAndPpeControlCommands() {
         assertEquals(ControlCommandId.AUTOMATIC_CONNECTION_CONFIG.code, AacpPacketCodec.encodeAutomaticConnectionConfig(true)[6])
         assertEquals(ControlCommandId.DYNAMIC_END_OF_CHARGE.code, AacpPacketCodec.encodeDynamicEndOfCharge(true)[6])
-        assertEquals(ControlCommandId.HPS_GAIN_SWIPE.code, AacpPacketCodec.encodeHpsGainSwipe(true)[6])
         assertEquals(ControlCommandId.PPE_TOGGLE_CONFIG.code, AacpPacketCodec.encodePpeToggle(false)[6])
-
-        val selfMac = "11:22:33:44:55:66"
-        val targetMac = "AA:BB:CC:DD:EE:FF"
-        assertEquals(96, AacpPacketCodec.encodeAddTiPiDevice(selfMac, targetMac)!!.size)
-        assertEquals(122, AacpPacketCodec.encodeMediaInformationNewDevice(selfMac, targetMac)!!.size)
-        assertEquals(144, AacpPacketCodec.encodeMediaInformation(selfMac, targetMac, true)!!.size)
-        assertEquals(112, AacpPacketCodec.encodeHijackRequest(targetMac)!!.size)
-        assertEquals(103, AacpPacketCodec.encodeHijackReversed(targetMac)!!.size)
-        assertEquals(140, AacpPacketCodec.encodeSmartRoutingShowUi(targetMac)!!.size)
-        assertNull(AacpPacketCodec.encodeAddTiPiDevice("bad", targetMac))
     }
 }

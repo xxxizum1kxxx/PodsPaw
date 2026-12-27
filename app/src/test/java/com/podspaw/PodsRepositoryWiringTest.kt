@@ -11,19 +11,15 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AirPodsModels
-import com.podspaw.protocol.AttHandle
-import com.podspaw.protocol.AttStructs
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HeadGesture
-import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.StemPressBudType
 import com.podspaw.protocol.StemPressType
-import com.podspaw.protocol.TransparencyConfig
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -35,45 +31,36 @@ import org.junit.Test
 
 /**
  * Guarantees NO UI control silently mutates only in-memory state without emitting
- * its real AACP or ATT wire packet, and verifies remote-sync + persistence wiring.
+ * its real AACP wire packet, and verifies remote-sync + persistence wiring.
  */
 class PodsRepositoryWiringTest {
     private val sentAacp = mutableListOf<ByteArray>()
-    private val sentAtt = mutableListOf<Pair<AttHandle, ByteArray>>()
     private var persistCalls = 0
     private var notifCalls = 0
 
     @Before
     fun setUp() {
         sentAacp.clear()
-        sentAtt.clear()
         persistCalls = 0
         notifCalls = 0
         PodsRepository.onSendAacpPacket = { sentAacp += it }
-        PodsRepository.onSendAttWrite = { h, d -> sentAtt += h to d }
         PodsRepository.onPersistEqState = { persistCalls++ }
         PodsRepository.onStateUpdatedForNotification = { notifCalls++ }
-        // Reset controls and hearing aid baseline deterministically without emitting wire packets.
+        // Reset controls deterministically without emitting wire packets.
         PodsRepository.onConnected("AirPods Pro 2", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro2USBC)
         PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
-        PodsRepository.updateHearingAid(HearingAidConfig(enabled = false), fromRemote = true)
         sentAacp.clear()
-        sentAtt.clear()
         persistCalls = 0
         notifCalls = 0
     }
 
     @After
     fun tearDown() {
-        PodsRepository.headphoneAccommodationDebounceMs = PodsRepository.HEADPHONE_ACCOMMODATION_DEBOUNCE_MS
-        PodsRepository.headphoneAccommodationClockMs = { System.currentTimeMillis() }
         PodsRepository.onSendAacpPacket = null
-        PodsRepository.onSendAttWrite = null
         PodsRepository.onCameraShutterTrigger = null
         PodsRepository.onPersistEqState = null
         PodsRepository.onStateUpdatedForNotification = null
         PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
-        PodsRepository.updateHearingAid(HearingAidConfig(enabled = false), fromRemote = true)
         PodsRepository.onDisconnected()
         PodsRepository.autoEq.updateTilt { PersonalTiltConfig() }
     }
@@ -91,7 +78,6 @@ class PodsRepositoryWiringTest {
         PodsRepository.setListeningMode(ListeningMode.TRANSPARENCY)
         PodsRepository.setPersonalizedVolume(true)
         PodsRepository.setConversationalAwareness(true)
-        PodsRepository.setLoudSoundReduction(true)
         PodsRepository.setPpeWorkspaceProtection(true)
         PodsRepository.setChimeVolume(65)
         val prevSwipeSpeed = PodsRepository.state.value.controls.volumeSwipeSpeed
@@ -137,7 +123,6 @@ class PodsRepositoryWiringTest {
         assertTrue(ControlCommandId.CHIME_VOLUME in controlIds)
         assertTrue(ControlCommandId.STEM_CONFIG in controlIds)
         assertTrue(sentAacp.any { it[4] == AacpOpcodes.HEAD_TRACKING })
-        assertTrue(sentAtt.any { it.first == AttHandle.LOUD_SOUND_REDUCTION })
 
         // Verify volumeSwipeSpeed + 1 wire alignment
         val swipePayload = cmds.last { it.first == ControlCommandId.VOLUME_SWIPE_INTERVAL }.second
@@ -163,26 +148,6 @@ class PodsRepositoryWiringTest {
         val clickHoldPayload = cmds.last { it.first == ControlCommandId.CLICK_HOLD_MODE }.second
         assertEquals(1.toByte(), clickHoldPayload[0]) // right = NOISE_CONTROL
         assertEquals(5.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT
-    }
-
-    @Test
-    fun transparencyAndHearingAidEmitExact104ByteAttStructsAndToggleCommands() {
-        PodsRepository.updateTransparency(TransparencyConfig(enabled = true, amplification = 0.8f))
-        PodsRepository.updateHearingAid(HearingAidConfig(enabled = true, ownVoiceAmplification = 0.6f))
-
-        val transp = sentAtt.firstOrNull { it.first == AttHandle.TRANSPARENCY }
-        val ha = sentAtt.firstOrNull { it.first == AttHandle.HEARING_AID }
-        assertEquals(104, transp?.second?.size)
-        assertEquals(104, ha?.second?.size)
-        // Must NOT overwrite Headphone Accommodation (0x53) with all-zero floats on bare toggle.
-        assertFalse(sentAacp.any { it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION })
-
-        val cmds = controlPackets()
-        val haToggle = cmds.firstOrNull { it.first == ControlCommandId.HEARING_AID }?.second
-        val haAssist = cmds.firstOrNull { it.first == ControlCommandId.HEARING_ASSIST_CONFIG }?.second
-        assertEquals(0x01.toByte(), haToggle?.get(0))
-        assertEquals(0x01.toByte(), haToggle?.get(1))
-        assertEquals(0x01.toByte(), haAssist?.get(0))
     }
 
     @Test
@@ -228,7 +193,6 @@ class PodsRepositoryWiringTest {
     @Test
     fun applyRemoteControlCommandSyncsStateWithoutEchoingPackets() {
         sentAacp.clear()
-        sentAtt.clear()
 
         PodsRepository.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE, byteArrayOf(ListeningMode.ADAPTIVE.code))
         PodsRepository.applyRemoteControlCommand(ControlCommandId.AUTO_ANC_STRENGTH, byteArrayOf(30)) // inverted -> 70
@@ -248,10 +212,8 @@ class PodsRepositoryWiringTest {
         PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_MODE, byteArrayOf(0x03, 0x02))
         PodsRepository.applyRemoteControlCommand(ControlCommandId.CALL_MANAGEMENT_CONFIG, byteArrayOf(0x00, 0x02))
         PodsRepository.applyRemoteControlCommand(ControlCommandId.STEM_CONFIG, byteArrayOf(0x01))
-        PodsRepository.applyRemoteControlCommand(ControlCommandId.HEARING_AID, byteArrayOf(0x01, 0x01))
 
         assertTrue("Remote sync must never echo AACP packets", sentAacp.isEmpty())
-        assertTrue("Remote sync must never echo ATT writes", sentAtt.isEmpty())
 
         val s = PodsRepository.state.value
         assertEquals(ListeningMode.ADAPTIVE, s.listeningMode)
@@ -274,10 +236,6 @@ class PodsRepositoryWiringTest {
         assertEquals(1, s.controls.muteCallAction)
         assertEquals(0, s.controls.endCallAction)
         assertTrue(s.controls.cameraControlEnabled)
-        assertTrue(s.hearingAidConfig.enabled)
-
-        PodsRepository.applyRemoteControlCommand(ControlCommandId.HEARING_ASSIST_CONFIG, byteArrayOf(0x02))
-        assertFalse(PodsRepository.state.value.hearingAidConfig.enabled)
     }
 
     @Test
@@ -370,63 +328,6 @@ class PodsRepositoryWiringTest {
         PodsRepository.updateControls { it.copy(endCallAction = 1) }
         assertEquals(0, PodsRepository.state.value.controls.muteCallAction)
         assertEquals(1, PodsRepository.state.value.controls.endCallAction)
-    }
-
-    @Test
-    fun hearingAidDisableEmitsToggleOffAndAttDecodePreservesDisabledState() {
-        PodsRepository.updateHearingAid(HearingAidConfig(enabled = true), fromRemote = true)
-        sentAacp.clear()
-        sentAtt.clear()
-
-        PodsRepository.updateHearingAid(HearingAidConfig(enabled = false))
-        val haToggle = controlPackets().last { it.first == ControlCommandId.HEARING_AID }.second
-        assertEquals(0x01.toByte(), haToggle[0])
-        assertEquals(0x02.toByte(), haToggle[1])
-
-        // Simulate inbound ATT Hearing Aid update while Hearing Aid power is OFF
-        sentAacp.clear()
-        sentAtt.clear()
-        val rawAtt = AttStructs.encodeHearingAid(HearingAidConfig(enabled = false, amplification = 0.4f))
-        val decoded = AttStructs.decodeHearingAid(rawAtt, currentEnabled = PodsRepository.state.value.hearingAidConfig.enabled)!!
-        PodsRepository.updateHearingAid(decoded, rawTemplate = rawAtt, fromRemote = true)
-
-        assertFalse("Inbound ATT update must not reset Hearing Aid enabled to true", PodsRepository.state.value.hearingAidConfig.enabled)
-        assertEquals(0.4f, PodsRepository.state.value.hearingAidConfig.amplification, 0.01f)
-        assertTrue(sentAacp.isEmpty())
-        assertTrue(sentAtt.isEmpty())
-    }
-
-    @Test
-    fun rapidHearingAidEditsDebounceHeadphoneAccommodationAacpPackets() {
-        var nowMs = 1_000L
-        PodsRepository.headphoneAccommodationClockMs = { nowMs }
-        PodsRepository.headphoneAccommodationDebounceMs = 100L
-        PodsRepository.updateHearingAid(HearingAidConfig(enabled = true), fromRemote = true)
-        sentAacp.clear()
-        sentAtt.clear()
-
-        // Simulate 6 rapid drag steps separated by 15ms each (< 100ms debounce window)
-        for (step in 1..6) {
-            val db = step * 5f
-            PodsRepository.updateHearingAid(
-                HearingAidConfig(
-                    enabled = true,
-                    leftAudiogram = listOf(db, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
-                    rightAudiogram = listOf(db, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
-                ),
-            )
-            nowMs += 15L
-        }
-
-        val immediateAccom = sentAacp.filter { it.size >= 5 && it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION }
-        assertEquals("Rapid drags must not flood HEADPHONE_ACCOMMODATION packets", 1, immediateAccom.size)
-        assertEquals(6, sentAtt.count { it.first == AttHandle.HEARING_AID })
-
-        // Deterministically flush the pending coalesced trailing packet
-        nowMs += 100L
-        PodsRepository.flushPendingHeadphoneAccommodation()
-        val afterFlushAccom = sentAacp.filter { it.size >= 5 && it[4] == AacpOpcodes.HEADPHONE_ACCOMMODATION }
-        assertEquals("Coalesced trailing HEADPHONE_ACCOMMODATION packet should flush once", 2, afterFlushAccom.size)
     }
 
     @Test

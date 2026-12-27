@@ -6,13 +6,10 @@ import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
-import com.podspaw.protocol.ConnectedPeerDevice
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
-import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
-import com.podspaw.protocol.TransparencyConfig
 
 enum class ConnectionState {
     DISCONNECTED,
@@ -57,7 +54,6 @@ data class ControlsConfig(
     val allowOffListeningMode: Boolean = true,
     val optimizedBatteryCharging: Boolean = true,
     val ppeWorkspaceProtection: Boolean = false,
-    val hpsGainSwipe: Boolean = false,
     val earDetectionHardwareEnabled: Boolean = true,
     val autoConnectHardwareEnabled: Boolean = true,
     val headPitchDeg: Float = 0f,
@@ -72,8 +68,6 @@ data class PodsUiState(
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
     val disconnectReason: DisconnectReason = DisconnectReason.NONE,
     val aacpConnected: Boolean = false,
-    val attConnected: Boolean = false,
-    val attReadBlocked: Boolean = false,
     val bleLidOpen: Boolean = false,
     val bleExactPrecision: Boolean = false,
     val deviceName: String = "",
@@ -87,7 +81,6 @@ data class PodsUiState(
     val serialNumber: String? = null,
     val leftSerialNumber: String? = null,
     val rightSerialNumber: String? = null,
-    val connectedPeers: List<ConnectedPeerDevice> = emptyList(),
     val leftBattery: BatteryReading = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
     val rightBattery: BatteryReading = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
     val caseBattery: BatteryReading = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
@@ -98,13 +91,7 @@ data class PodsUiState(
     val adaptiveStrength: Int = 50,
     val conversationalAwareness: Boolean = false,
     val personalizedVolume: Boolean = false,
-    val loudSoundReduction: Boolean = false,
     val hardwareEq: HardwareCustomEq = HardwareCustomEq(),
-    val transparencyConfig: TransparencyConfig = TransparencyConfig(),
-    val headphoneAccommodation: com.podspaw.protocol.HeadphoneAccommodationState? = null,
-    val hearingAidConfig: HearingAidConfig = HearingAidConfig(),
-    val hearingAidEnrolled: Boolean = false,
-    val hearingAssistEnabled: Boolean = false,
     val controls: ControlsConfig = ControlsConfig(),
     val rootlessSupported: Boolean = false,
     val hiddenApiExempted: Boolean = false,

@@ -38,7 +38,6 @@ import com.podspaw.BuildConfig
 import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsUiState
-import com.podspaw.protocol.ConnectedPeerDevice
 import com.podspaw.protocol.RootlessCompatibility
 import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.GroupedActionRow
@@ -87,11 +86,8 @@ internal data class HardwareInfoSlice(
     val leftSerialNumber: String?,
     val rightSerialNumber: String?,
     val aacpConnected: Boolean,
-    val attConnected: Boolean,
-    val attReadBlocked: Boolean = false,
     val bleLidOpen: Boolean,
     val bleExactPrecision: Boolean,
-    val connectedPeers: List<ConnectedPeerDevice>,
 )
 
 internal fun PodsUiState.toHardwareInfoSlice(): HardwareInfoSlice = HardwareInfoSlice(
@@ -106,11 +102,8 @@ internal fun PodsUiState.toHardwareInfoSlice(): HardwareInfoSlice = HardwareInfo
     leftSerialNumber = leftSerialNumber,
     rightSerialNumber = rightSerialNumber,
     aacpConnected = aacpConnected,
-    attConnected = attConnected,
-    attReadBlocked = attReadBlocked,
     bleLidOpen = bleLidOpen,
     bleExactPrecision = bleExactPrecision,
-    connectedPeers = connectedPeers,
 )
 
 @Composable
@@ -393,22 +386,12 @@ private fun HardwareInfoSheetHost(
     val none = stringResource(R.string.settings_hardware_none)
     val activeLabel = stringResource(R.string.health_active)
     val blockedLabel = stringResource(R.string.health_blocked)
-    val standbyLabel = stringResource(R.string.health_standby)
     val linkParts = buildList {
         if (info.aacpConnected) add("AACP")
-        if (info.attConnected) add("ATT")
         if (info.bleExactPrecision) add("BLE 1%")
         else if (info.bleLidOpen) add("BLE")
     }
     val linkText = linkParts.joinToString("  ").ifBlank { none }
-    val peersText = info.connectedPeers
-        .joinToString(", ") { it.type?.takeIf(String::isNotBlank) ?: it.mac }
-        .ifBlank { none }
-    val attStatusText = when {
-        info.attReadBlocked -> blockedLabel
-        info.attConnected -> activeLabel
-        else -> standbyLabel
-    }
     val rows = buildList {
         add(stringResource(R.string.settings_hardware_model) to info.modelName)
         add(stringResource(R.string.settings_hardware_model_number) to (info.modelNumber?.takeIf(String::isNotBlank) ?: none))
@@ -424,8 +407,6 @@ private fun HardwareInfoSheetHost(
         add(stringResource(R.string.settings_hardware_left_serial) to (info.leftSerialNumber?.takeIf(String::isNotBlank) ?: none))
         add(stringResource(R.string.settings_hardware_right_serial) to (info.rightSerialNumber?.takeIf(String::isNotBlank) ?: none))
         add(stringResource(R.string.settings_hardware_link) to linkText)
-        add(stringResource(R.string.settings_hardware_att_channel) to attStatusText)
-        add(stringResource(R.string.settings_hardware_peers) to peersText)
         add(stringResource(R.string.health_rom) to compat.reason.localizedString())
         add(stringResource(R.string.health_hidden_api) to (if (health.hiddenApiExempted || compat.hiddenApiExempted) activeLabel else blockedLabel))
     }

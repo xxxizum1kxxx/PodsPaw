@@ -188,7 +188,6 @@ private fun DiagnosticsConsoleSection() {
                     listOf(
                         "03:12:04 [Pods] Connected: AirPods Pro 2 (A3047)",
                         "03:12:05 [AACP] Handshake + EQ capability ok",
-                        "03:12:05 [ATT] Transparency 104B read ok",
                         "03:12:06 [AutoEq] mode=GLOBAL profile=pro2_jm1_tilt active",
                     ).joinToString("\n")
                 } else {

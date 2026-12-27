@@ -51,7 +51,7 @@ import java.util.Locale
 
 /**
  * Companion service uniting:
- * - Event-driven dual-transport [BluetoothAacpClient] (BR/EDR L2CAP AACP + ATT + BLE Proximity)
+ * - Event-driven Classic BR/EDR L2CAP [BluetoothAacpClient] (AACP + BLE Proximity)
  * - [ActiveMediaSessionTracker] (auto-yield EQ during calls/VoIP)
  * - [EarDetectionMediaController] (in-ear play/resume & out-of-ear pause)
  * - Localized 2-channel [PodsNotificationManager] (with API 31+ FGS safety guard)
@@ -321,7 +321,6 @@ class PodsService : Service() {
         sessionTracker.start()
 
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
-        PodsRepository.onSendAttWrite = { handle, data -> aacpClient.writeAtt(handle, data) }
         PodsRepository.onSetHeadTracking = { enabled -> aacpClient.setHeadTracking(enabled) }
         PodsRepository.onEarDetectionEvent = { ear -> mediaController.onEarStateChanged(ear) }
         PodsRepository.onCameraShutterTrigger = { _, _ -> mediaController.triggerCameraShutter() }
@@ -521,7 +520,6 @@ class PodsService : Service() {
         if (::aacpClient.isInitialized) aacpClient.stop()
         if (::notificationManager.isInitialized) notificationManager.dismissAll()
         PodsRepository.onSendAacpPacket = null
-        PodsRepository.onSendAttWrite = null
         PodsRepository.onSetHeadTracking = null
         PodsRepository.onEarDetectionEvent = null
         PodsRepository.onCameraShutterTrigger = null

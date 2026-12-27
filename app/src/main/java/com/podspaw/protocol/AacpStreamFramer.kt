@@ -94,7 +94,6 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
                 7 + count * 5
             }
             AacpOpcodes.EAR_DETECTION -> 8
-            AacpOpcodes.AUDIO_SOURCE -> 13
             AacpOpcodes.STEM_PRESS -> 8
             AacpOpcodes.CONTROL_COMMAND -> 11
             AacpOpcodes.CONVERSATION_AWARENESS -> 10
@@ -104,12 +103,6 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
                 val payloadLen = (data[10].toInt() and 0xFF) or ((data[11].toInt() and 0xFF) shl 8)
                 if (payloadLen <= 0 || payloadLen > 512) return null
                 12 + payloadLen
-            }
-            AacpOpcodes.HEADPHONE_ACCOMMODATION -> 140
-            AacpOpcodes.CONNECTED_DEVICES -> {
-                if (data.size < 9) return null
-                val count = (data[8].toInt() and 0xFF).coerceAtMost(8)
-                9 + count * 8
             }
             AacpOpcodes.PROXIMITY_KEYS_RSP -> {
                 if (data.size < 7) return null

@@ -8,39 +8,28 @@ import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.AirPodsDeviceInfo
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.AirPodsModels
-import com.podspaw.protocol.AttHandle
-import com.podspaw.protocol.AttStructs
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.BleProximityStatus
-import com.podspaw.protocol.ConnectedPeerDevice
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadOrientationSample
-import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.StemPressActionWire
 import com.podspaw.protocol.StemPressBudType
 import com.podspaw.protocol.StemPressType
-import com.podspaw.protocol.TransparencyConfig
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 /**
  * Single source of truth for PodsPaw UI state.
- * Every user-facing control mutation emits its corresponding real AACP or ATT packet
- * through [onSendAacpPacket] / [onSendAttWrite] (verified by `PodsRepositoryWiringTest`).
+ * Every user-facing control mutation emits its corresponding real AACP packet
+ * through [onSendAacpPacket] (verified by `PodsRepositoryWiringTest`).
  */
 object PodsRepository {
     val autoEq = AutoEqController(onPersist = { persistEqState() })
@@ -49,7 +38,6 @@ object PodsRepository {
     val state: StateFlow<PodsUiState> = _state.asStateFlow()
 
     var onSendAacpPacket: ((ByteArray) -> Unit)? = null
-    var onSendAttWrite: ((AttHandle, ByteArray) -> Unit)? = null
     var onSetHeadTracking: ((Boolean) -> Unit)? = null
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
     var onCameraShutterTrigger: ((StemPressType, StemPressBudType) -> Unit)? = null
@@ -61,19 +49,6 @@ object PodsRepository {
     var onPersistEqState: (() -> Unit)? = null
 
     private var aacpCaseLive: Boolean = false
-    private var lastHearingAidRaw: ByteArray? = null
-    private var lastTransparencyLoaded: Boolean = false
-    private var hearingAidHardwareEnabled: Boolean = false
-    private var hearingAssistSeen: Boolean = false
-    private val accommodationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val accommodationLock = Any()
-    private var pendingAccommodationJob: Job? = null
-    private var pendingAccommodationPacket: ByteArray? = null
-    private var lastAccommodationEmitMs: Long = Long.MIN_VALUE
-
-    internal const val HEADPHONE_ACCOMMODATION_DEBOUNCE_MS: Long = 100L
-    internal var headphoneAccommodationDebounceMs: Long = HEADPHONE_ACCOMMODATION_DEBOUNCE_MS
-    internal var headphoneAccommodationClockMs: () -> Long = { System.currentTimeMillis() }
 
     fun setListeningMode(mode: ListeningMode, fromRemote: Boolean = false) {
         if (!fromRemote && !_state.value.isConnected) return
@@ -124,16 +99,6 @@ object PodsRepository {
         DiagnosticsLog.log("Pods", "Personalized volume → $enabled")
     }
 
-    /** ATT `0x1B` Loud Sound Reduction (Pro 2 & Pro 3, requires Apple VendorID hook for ATT). */
-    fun setLoudSoundReduction(enabled: Boolean, fromRemote: Boolean = false) {
-        if (!fromRemote && !_state.value.isConnected) return
-        _state.update { it.copy(loudSoundReduction = enabled) }
-        if (!fromRemote) {
-            onSendAttWrite?.invoke(AttHandle.LOUD_SOUND_REDUCTION, byteArrayOf(if (enabled) 0x01 else 0x00))
-        }
-        DiagnosticsLog.log("Pods", "Loud sound reduction (ATT 0x1B) → $enabled")
-    }
-
     /** AACP `0x37` Hearing Protection / PPE Workspace Use (AirPods Pro 3 only). */
     fun setPpeWorkspaceProtection(enabled: Boolean, fromRemote: Boolean = false) {
         if (!fromRemote && !_state.value.isConnected) return
@@ -150,125 +115,12 @@ object PodsRepository {
         if (!fromRemote) emitAacp(eq.toPacket())
     }
 
-    fun updateTransparency(config: TransparencyConfig, fromRemote: Boolean = false) {
-        if (!fromRemote && !_state.value.isConnected) return
-        if (fromRemote) lastTransparencyLoaded = true
-        _state.update { it.copy(transparencyConfig = config) }
-        if (!fromRemote) {
-            onSendAttWrite?.invoke(AttHandle.TRANSPARENCY, AttStructs.encodeTransparency(config))
-            DiagnosticsLog.log("ATT", "Transparency write enabled=${config.enabled}")
-        }
-    }
-
-    fun updateHearingAid(config: HearingAidConfig, rawTemplate: ByteArray? = null, fromRemote: Boolean = false) {
-        if (!fromRemote && !_state.value.isConnected) return
-        if (rawTemplate != null) lastHearingAidRaw = rawTemplate
-        val prev = _state.value
-        val prevEnabled = prev.hearingAidConfig.enabled
-        val prevConfig = prev.hearingAidConfig
-        _state.update { it.copy(hearingAidConfig = config) }
-        if (fromRemote) {
-            resetHeadphoneAccommodationDebounce()
-            return
-        }
-        if (config.enabled != prevEnabled) {
-            hearingAidHardwareEnabled = config.enabled
-            emitAacp(AacpPacketCodec.encodeHearingAidToggle(config.enabled))
-            emitAacp(AacpPacketCodec.encodeHearingAssistConfig(config.enabled))
-            if (config.enabled && lastTransparencyLoaded && prev.transparencyConfig.enabled) {
-                updateTransparency(prev.transparencyConfig.copy(enabled = false))
-            }
-        }
-        onSendAttWrite?.invoke(AttHandle.HEARING_AID, AttStructs.encodeHearingAid(config, lastHearingAidRaw))
-
-        val avgEq = FloatArray(8) { idx ->
-            ((config.leftAudiogram.getOrElse(idx) { 0f } + config.rightAudiogram.getOrElse(idx) { 0f }) / 2f)
-        }
-        val hasAudiogramData = avgEq.any { it != 0f }
-        val existingHa = prev.headphoneAccommodation
-        val audiogramChanged = config.leftAudiogram != prevConfig.leftAudiogram ||
-            config.rightAudiogram != prevConfig.rightAudiogram
-        val assistFlagsChanged = config.phoneAssist != prevConfig.phoneAssist ||
-            config.mediaAssist != prevConfig.mediaAssist ||
-            config.enabled != prevEnabled
-        // Never overwrite Headphone Accommodation (0x53) with all-zero floats unless user edited audiogram
-        // or we have a previously read non-zero accommodation curve from the earbuds.
-        if (audiogramChanged && hasAudiogramData || (assistFlagsChanged && (hasAudiogramData || existingHa != null))) {
-            val eqToSend = if (hasAudiogramData) avgEq else existingHa!!.eq
-            val accommodationPacket = AacpPacketCodec.encodeHeadphoneAccommodation(
-                eq = eqToSend,
-                phoneEnabled = config.enabled && config.phoneAssist,
-                mediaEnabled = config.enabled && config.mediaAssist,
-            )
-            emitHeadphoneAccommodationDebounced(accommodationPacket)
-        }
-    }
-
-    internal fun flushPendingHeadphoneAccommodation() {
-        val packet = synchronized(accommodationLock) {
-            pendingAccommodationJob?.cancel()
-            pendingAccommodationJob = null
-            val pending = pendingAccommodationPacket
-            pendingAccommodationPacket = null
-            if (pending != null) {
-                lastAccommodationEmitMs = headphoneAccommodationClockMs()
-            }
-            pending
-        }
-        if (packet != null) emitAacp(packet)
-    }
-
-    private fun emitHeadphoneAccommodationDebounced(packet: ByteArray) {
-        val debounceMs = headphoneAccommodationDebounceMs
-        val emitNow = synchronized(accommodationLock) {
-            val now = headphoneAccommodationClockMs()
-            val elapsed = if (lastAccommodationEmitMs == Long.MIN_VALUE) Long.MAX_VALUE else now - lastAccommodationEmitMs
-            if (debounceMs <= 0L || (pendingAccommodationJob == null && elapsed >= debounceMs)) {
-                pendingAccommodationJob?.cancel()
-                pendingAccommodationJob = null
-                pendingAccommodationPacket = null
-                lastAccommodationEmitMs = now
-                true
-            } else {
-                pendingAccommodationPacket = packet
-                pendingAccommodationJob?.cancel()
-                pendingAccommodationJob = accommodationScope.launch {
-                    delay(debounceMs)
-                    flushPendingHeadphoneAccommodation()
-                }
-                false
-            }
-        }
-        if (emitNow) emitAacp(packet)
-    }
-
-    private fun resetHeadphoneAccommodationDebounce() {
-        synchronized(accommodationLock) {
-            pendingAccommodationJob?.cancel()
-            pendingAccommodationJob = null
-            pendingAccommodationPacket = null
-            lastAccommodationEmitMs = Long.MIN_VALUE
-        }
-    }
-
     fun setChimeVolume(level: Int) {
         if (!_state.value.isConnected) return
         val clamped = level.coerceIn(0, 100)
         _state.update { it.copy(controls = it.controls.copy(chimeVolume = clamped)) }
         emitAacp(AacpPacketCodec.encodeChimeVolume(clamped))
         DiagnosticsLog.log("Pods", "Chime volume → $clamped%")
-    }
-
-    fun onHeadphoneAccommodationReceived(ha: com.podspaw.protocol.HeadphoneAccommodationState) {
-        _state.update {
-            it.copy(
-                headphoneAccommodation = ha,
-                hearingAidConfig = it.hearingAidConfig.copy(
-                    phoneAssist = ha.phoneEnabled,
-                    mediaAssist = ha.mediaEnabled,
-                ),
-            )
-        }
     }
 
     fun updateControls(transform: (ControlsConfig) -> ControlsConfig) {
@@ -350,10 +202,6 @@ object PodsRepository {
         if (after.optimizedBatteryCharging != before.optimizedBatteryCharging) {
             emitAacp(AacpPacketCodec.encodeDynamicEndOfCharge(after.optimizedBatteryCharging))
             DiagnosticsLog.log("Pods", "Optimized battery charging → ${after.optimizedBatteryCharging}")
-        }
-        if (after.hpsGainSwipe != before.hpsGainSwipe) {
-            emitAacp(AacpPacketCodec.encodeHpsGainSwipe(after.hpsGainSwipe))
-            DiagnosticsLog.log("Pods", "Amplification swipe → ${after.hpsGainSwipe}")
         }
         if (after.ppeWorkspaceProtection != before.ppeWorkspaceProtection) {
             emitAacp(AacpPacketCodec.encodePpeToggle(after.ppeWorkspaceProtection))
@@ -454,8 +302,6 @@ object PodsRepository {
                 _state.update { it.copy(controls = it.controls.copy(pauseOnSleep = enabled)) }
             ControlCommandId.DYNAMIC_END_OF_CHARGE ->
                 _state.update { it.copy(controls = it.controls.copy(optimizedBatteryCharging = enabled)) }
-            ControlCommandId.HPS_GAIN_SWIPE ->
-                _state.update { it.copy(controls = it.controls.copy(hpsGainSwipe = enabled)) }
             ControlCommandId.EAR_DETECTION_CONFIG ->
                 _state.update { it.copy(controls = it.controls.copy(earDetectionHardwareEnabled = enabled)) }
             ControlCommandId.AUTOMATIC_CONNECTION_CONFIG ->
@@ -492,28 +338,6 @@ object PodsRepository {
             ControlCommandId.STEM_CONFIG -> {
                 val singleCustomized = (uFirst and 0x01) != 0
                 _state.update { it.copy(controls = it.controls.copy(cameraControlEnabled = singleCustomized)) }
-            }
-            ControlCommandId.HEARING_AID -> {
-                val enrolled = first == 0x01.toByte()
-                val haOn = (value.getOrNull(1) ?: first) == 0x01.toByte()
-                hearingAidHardwareEnabled = haOn
-                _state.update {
-                    val effective = enrolled && haOn && (!hearingAssistSeen || it.hearingAssistEnabled)
-                    it.copy(
-                        hearingAidEnrolled = enrolled,
-                        hearingAidConfig = it.hearingAidConfig.copy(enabled = effective),
-                    )
-                }
-            }
-            ControlCommandId.HEARING_ASSIST_CONFIG -> {
-                hearingAssistSeen = true
-                _state.update {
-                    val effective = hearingAidHardwareEnabled && enabled && it.hearingAidEnrolled
-                    it.copy(
-                        hearingAssistEnabled = enabled,
-                        hearingAidConfig = it.hearingAidConfig.copy(enabled = effective),
-                    )
-                }
             }
             else -> Unit
         }
@@ -577,7 +401,6 @@ object PodsRepository {
                 connectionState = ConnectionState.CONNECTED,
                 disconnectReason = DisconnectReason.NONE,
                 aacpConnected = true,
-                attReadBlocked = false,
                 deviceName = name.ifBlank { model.shortName },
                 deviceAddress = address,
                 model = model,
@@ -590,24 +413,6 @@ object PodsRepository {
         autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = model.eqModelKey)
         DiagnosticsLog.log("Pods", "Connected: $name (${model.name})")
         notifyObserver()
-    }
-
-    fun onAttStateChanged(connected: Boolean) {
-        _state.update {
-            it.copy(
-                attConnected = connected,
-                attReadBlocked = if (connected) it.attReadBlocked else false,
-            )
-        }
-    }
-
-    fun onAttReadBlocked(blocked: Boolean) {
-        _state.update { it.copy(attReadBlocked = blocked) }
-    }
-
-    fun onLoudSoundReductionRead(enabled: Boolean) {
-        _state.update { it.copy(loudSoundReduction = enabled) }
-        DiagnosticsLog.log("ATT", "Loud sound reduction read → $enabled")
     }
 
     fun onDeviceInfoReceived(info: AirPodsDeviceInfo) {
@@ -629,10 +434,6 @@ object PodsRepository {
         autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = matched.eqModelKey)
         DiagnosticsLog.log("Pods", "Info: ${info.modelNumber} fw=${info.version1} → ${matched.shortName}")
         notifyObserver()
-    }
-
-    fun onConnectedPeersUpdated(peers: List<ConnectedPeerDevice>) {
-        _state.update { it.copy(connectedPeers = peers) }
     }
 
     fun onBleProximityUpdate(status: BleProximityStatus) {
@@ -734,23 +535,15 @@ object PodsRepository {
 
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {
         aacpCaseLive = false
-        lastHearingAidRaw = null
-        lastTransparencyLoaded = false
-        hearingAidHardwareEnabled = false
-        hearingAssistSeen = false
-        resetHeadphoneAccommodationDebounce()
         val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
         _state.update {
             it.copy(
                 connectionState = ConnectionState.DISCONNECTED,
                 disconnectReason = reason,
                 aacpConnected = false,
-                attConnected = false,
-                attReadBlocked = false,
                 deviceName = if (clearUnpairedIdentity) "" else it.deviceName,
                 deviceAddress = if (clearUnpairedIdentity) null else it.deviceAddress,
                 earDetection = EarDetectionState(),
-                connectedPeers = emptyList(),
                 leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
                 rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
                 caseBattery = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
@@ -816,7 +609,6 @@ object PodsRepository {
                     connectionState = ConnectionState.CONNECTED,
                     disconnectReason = DisconnectReason.NONE,
                     aacpConnected = true,
-                    attConnected = true,
                     bleLidOpen = false,
                     bleExactPrecision = true,
                     deviceName = model.shortName,
@@ -832,9 +624,6 @@ object PodsRepository {
                     listeningMode = ListeningMode.ANC,
                     conversationalAwareness = true,
                     personalizedVolume = true,
-                    connectedPeers = listOf(
-                        ConnectedPeerDevice("AA:BB:CC:11:22:33", 0x01, 0x00, "Mac"),
-                    ),
                     previewDemoMode = true,
                 )
             }
