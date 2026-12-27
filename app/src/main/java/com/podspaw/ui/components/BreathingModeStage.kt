@@ -1,8 +1,10 @@
 package com.podspaw.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,16 +37,23 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.toPath
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.YoinMotion
+import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.YoinMotionSpeed
 import com.podspaw.ui.theme.modeStageColors
 import com.podspaw.ui.theme.podsIsDark
-import androidx.graphics.shapes.toPath
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
  * Calm breathing mode stage floating directly on the page wash (no outer card frame):
- * - Off / Disconnected: still circle
+ * - Disconnected: still circle
+ * - Connecting: Expressive morph loop + gentle spin & breathing scale pulse
+ * - Off: still circle
  * - Transparency: 8-lobe soft burst, gentle spin
  * - Adaptive: 4-lobe clover, gentle counter-spin
  * - ANC: 9-lobe cookie, gentle spin
@@ -62,18 +72,24 @@ fun BreathingModeStage(
     availableModes: List<ListeningMode>,
     onSelectMode: (ListeningMode) -> Unit,
     modifier: Modifier = Modifier,
+    connecting: Boolean = false,
     size: Dp = 232.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val haptics = LocalHapticFeedback.current
-    val (targetFill, targetContent) = modeStageColors(
-        mode = mode,
-        connected = connected,
-        ancAuraTint = auraTintEnabled,
-        scheme = scheme,
-        dark = dark,
-    )
+    val isConnecting = connecting && !connected
+    val (targetFill, targetContent) = if (isConnecting) {
+        scheme.secondaryContainer to scheme.onSecondaryContainer
+    } else {
+        modeStageColors(
+            mode = mode,
+            connected = connected,
+            ancAuraTint = auraTintEnabled,
+            scheme = scheme,
+            dark = dark,
+        )
+    }
     val fillColorState = animateColorAsState(
         targetValue = targetFill,
         animationSpec = YoinMotion.defaultEffectsSpec(),
@@ -85,45 +101,81 @@ fun BreathingModeStage(
         label = "breathingStageContent",
     )
 
+    val connectingShapes = remember {
+        listOf(
+            MaterialShapes.SoftBurst,
+            MaterialShapes.Clover4Leaf,
+            MaterialShapes.Cookie9Sided,
+        )
+    }
+    var connectingShapeIndex by remember { mutableIntStateOf(0) }
+    LaunchedEffect(isConnecting) {
+        if (!isConnecting) {
+            connectingShapeIndex = 0
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(900L)
+            connectingShapeIndex = (connectingShapeIndex + 1) % connectingShapes.size
+        }
+    }
+
     val effectiveMode = if (connected) mode else ListeningMode.OFF
-    val targetPolygon = remember(effectiveMode) { polygonForMode(effectiveMode) }
+    val targetPolygon = if (isConnecting) {
+        connectingShapes[connectingShapeIndex]
+    } else {
+        remember(effectiveMode) { polygonForMode(effectiveMode) }
+    }
     var fromPolygon by remember { mutableStateOf(targetPolygon) }
     var toPolygon by remember { mutableStateOf(targetPolygon) }
     val morph = remember(fromPolygon, toPolygon) { Morph(fromPolygon, toPolygon) }
     val morphProgress = remember { Animatable(1f) }
     val spinDeg = remember { mutableFloatStateOf(0f) }
+    val pulseOffset = remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(targetPolygon) {
+    LaunchedEffect(targetPolygon, isConnecting) {
         if (targetPolygon != toPolygon) {
             fromPolygon = toPolygon
             toPolygon = targetPolygon
             morphProgress.snapTo(0f)
             morphProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.55f, stiffness = 170f),
+                animationSpec = if (isConnecting) {
+                    spring(dampingRatio = 0.62f, stiffness = 150f)
+                } else {
+                    spring(dampingRatio = 0.55f, stiffness = 170f)
+                },
             )
         }
     }
 
-    val spinDegPerSec = if (!connected) {
-        0f
-    } else {
-        when (mode) {
-            ListeningMode.OFF -> 0f
-            ListeningMode.TRANSPARENCY -> 5f
-            ListeningMode.ADAPTIVE -> -4f
-            ListeningMode.ANC -> 3f
-        }
+    val spinDegPerSec = when {
+        isConnecting -> 18f
+        !connected -> 0f
+        mode == ListeningMode.OFF -> 0f
+        mode == ListeningMode.TRANSPARENCY -> 5f
+        mode == ListeningMode.ADAPTIVE -> -4f
+        else -> 3f
     }
 
-    LaunchedEffect(spinDegPerSec) {
-        if (spinDegPerSec == 0f) return@LaunchedEffect
+    LaunchedEffect(spinDegPerSec, isConnecting) {
+        if (spinDegPerSec == 0f && !isConnecting) {
+            pulseOffset.floatValue = 0f
+            return@LaunchedEffect
+        }
         var lastNanos = 0L
+        var elapsedSec = 0f
         while (true) {
             withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = ((now - lastNanos) / 1_000_000_000f).coerceAtMost(0.05f)
                     spinDeg.floatValue = (spinDeg.floatValue + spinDegPerSec * dt) % 360f
+                    if (isConnecting) {
+                        elapsedSec += dt
+                        pulseOffset.floatValue = 0.03f * sin(elapsedSec * 2f * PI.toFloat() / 1.8f)
+                    } else {
+                        pulseOffset.floatValue = 0f
+                    }
                 }
                 lastNanos = now
             }
@@ -168,7 +220,12 @@ fun BreathingModeStage(
         Spacer(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { rotationZ = spinDeg.floatValue }
+                .graphicsLayer {
+                    rotationZ = spinDeg.floatValue
+                    val scale = 1f + pulseOffset.floatValue
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .drawWithCache {
                     val scaleMatrix = android.graphics.Matrix().apply {
                         setScale(this@drawWithCache.size.width, this@drawWithCache.size.height)
@@ -179,7 +236,7 @@ fun BreathingModeStage(
                     onDrawBehind {
                         val fill = fillColorState.value
                         val progress = morphProgress.value.coerceIn(0f, 1f)
-                        if (effectiveMode == ListeningMode.OFF && fromPolygon == toPolygon && progress >= 1f) {
+                        if (!isConnecting && effectiveMode == ListeningMode.OFF && fromPolygon == toPolygon && progress >= 1f) {
                             drawCircle(color = fill)
                         } else {
                             if (progress != lastProgress) {
@@ -193,18 +250,31 @@ fun BreathingModeStage(
                     }
                 },
         )
-        Text(
-            text = modeLabel,
-            style = if (size < 190.dp) {
-                MaterialTheme.typography.titleLarge
-            } else {
-                MaterialTheme.typography.headlineMedium
+        AnimatedContent(
+            targetState = modeLabel,
+            transitionSpec = {
+                (YoinMotion.fadeIn(YoinMotionRole.Expressive, YoinMotionSpeed.Fast) +
+                    YoinMotion.scaleIn(YoinMotionRole.Expressive, YoinMotionSpeed.Fast, initialScale = 0.9f))
+                    .togetherWith(
+                        YoinMotion.fadeOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast) +
+                            YoinMotion.scaleOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast, targetScale = 0.94f),
+                    )
             },
-            fontWeight = FontWeight.SemiBold,
-            color = contentColorState.value,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
+            label = "breathingStageLabel",
+        ) { label ->
+            Text(
+                text = label,
+                style = if (size < 190.dp) {
+                    MaterialTheme.typography.titleLarge
+                } else {
+                    MaterialTheme.typography.headlineMedium
+                },
+                fontWeight = FontWeight.SemiBold,
+                color = contentColorState.value,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+        }
     }
 }
 

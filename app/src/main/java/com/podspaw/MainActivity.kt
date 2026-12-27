@@ -95,6 +95,15 @@ private fun sampleDisconnectedState(): PodsUiState = PodsUiState(
     hiddenApiExempted = true,
 )
 
+private fun sampleConnectingState(): PodsUiState = PodsUiState(
+    connectionState = ConnectionState.CONNECTING,
+    disconnectReason = DisconnectReason.NONE,
+    deviceName = "AirPods Pro 3",
+    model = AirPodsModels.AirPodsPro3,
+    rootlessSupported = true,
+    hiddenApiExempted = true,
+)
+
 @Composable
 private fun PreviewShell(
     state: PodsUiState,
@@ -132,6 +141,12 @@ private fun DashboardPhoneLightDisconnectedPreview() {
 @Composable
 private fun DashboardPhoneDarkDisconnectedPreview() {
     PreviewShell(sampleDisconnectedState(), dark = true, tab = PodsTab.PODS)
+}
+
+@Preview(name = "Phone Dark Connecting", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun DashboardPhoneDarkConnectingPreview() {
+    PreviewShell(sampleConnectingState(), dark = true, tab = PodsTab.PODS)
 }
 
 @Preview(name = "Landscape Short Window", widthDp = 840, heightDp = 390, showBackground = true)
