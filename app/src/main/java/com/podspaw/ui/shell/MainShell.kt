@@ -97,6 +97,7 @@ import com.podspaw.ui.components.LocalSnackbarHost
 import com.podspaw.ui.components.LocalToastScope
 import com.podspaw.ui.components.SideRailRight
 import com.podspaw.ui.components.SideRailWidthDp
+import com.podspaw.ui.components.centered
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.seam.ProvideSeamBarField
 import com.podspaw.ui.components.seam.SeamBarFieldShown
@@ -732,6 +733,14 @@ fun PodsSideRail(
     }
 }
 
+/**
+ * Optical horizontal padding `(start, end)` for a horizontal nav pill.
+ * Selected tabs compensate for `iconPlate`'s 28dp box inset around the 21dp glyph on the
+ * leading edge vs the flush text edge on the trailing side while preserving total width.
+ */
+internal fun navButtonHorizontalPadding(selected: Boolean): Pair<Dp, Dp> =
+    if (selected) 11.dp to 17.dp else 14.dp to 14.dp
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun MorphNavButton(
@@ -748,6 +757,9 @@ private fun MorphNavButton(
     val sel by animateFloatAsState(if (selected) 1f else 0f, YoinMotion.defaultEffectsSpec(), label = "sel")
     val pressTint by animateFloatAsState(if (pressed) 1f else 0f, YoinMotion.fastEffectsSpec(), label = "pressTint")
     val extraPad by animateDpAsState(if (pressed) 8.dp else 0.dp, YoinMotion.fastSpatialSpec(), label = "pressPad")
+    val (baseStartPad, baseEndPad) = navButtonHorizontalPadding(selected)
+    val startPad by animateDpAsState(baseStartPad + extraPad / 2, YoinMotion.fastSpatialSpec(), label = "navStartPad")
+    val endPad by animateDpAsState(baseEndPad + extraPad / 2, YoinMotion.fastSpatialSpec(), label = "navEndPad")
     val iconMorphProgress by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
         animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
@@ -813,7 +825,7 @@ private fun MorphNavButton(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.centered(),
                     color = content,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -823,7 +835,7 @@ private fun MorphNavButton(
         }
     } else {
         Row(
-            modifier = baseMod.height(height).padding(horizontal = 14.dp + extraPad / 2),
+            modifier = baseMod.height(height).padding(start = startPad, end = endPad),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             iconPlate()
@@ -832,11 +844,11 @@ private fun MorphNavButton(
                 enter = fadeIn(YoinMotion.defaultEffectsSpec()) + expandHorizontally(YoinMotion.fastSpatialSpec()),
                 exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastSpatialSpec()),
             ) {
-                Row {
-                    Spacer(Modifier.width(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(3.dp))
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.centered(),
                         color = content,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,

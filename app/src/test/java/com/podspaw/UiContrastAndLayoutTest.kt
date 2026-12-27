@@ -10,6 +10,7 @@ import com.podspaw.feature.dashboard.snapAdaptiveStrength
 import com.podspaw.feature.dashboard.verticalModeButtonShapes
 import com.podspaw.feature.dashboard.verticalModeColumnWidth
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.ui.shell.navButtonHorizontalPadding
 import com.podspaw.ui.theme.ExpressiveColorSchemeFactory
 import com.podspaw.ui.theme.PageBackdrop
 import com.podspaw.ui.theme.cardContainerColor
@@ -163,5 +164,15 @@ class UiContrastAndLayoutTest {
         assertEquals(0, snapAdaptiveStrength(0.4f))
         assertEquals(100, snapAdaptiveStrength(99.6f))
         assertEquals(100, snapAdaptiveStrength(105f))
+    }
+
+    @Test
+    fun navButtonHorizontalPaddingBalancesSelectedPillOptically() {
+        val (unselectedStart, unselectedEnd) = navButtonHorizontalPadding(selected = false)
+        val (selectedStart, selectedEnd) = navButtonHorizontalPadding(selected = true)
+
+        assertEquals(unselectedStart, unselectedEnd)
+        assertTrue("Selected start padding should be tighter than end padding", selectedStart < selectedEnd)
+        assertEquals(unselectedStart + unselectedEnd, selectedStart + selectedEnd)
     }
 }
