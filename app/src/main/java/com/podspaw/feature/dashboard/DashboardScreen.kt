@@ -311,34 +311,50 @@ fun DashboardScreen(
         }
     } else {
         // Fixed non-scrolling phone layout when content fits the viewport (standard phones),
-        // automatically unlocking vertical scroll only if an extreme split-screen or huge font overflows.
+        // automatically unlocking vertical scroll with a pinned header + seam when content overflows
+        // (e.g. Adaptive strength slider open, split-screen, or larger font scales).
         val config = LocalConfiguration.current
         val tightPhone = config.screenHeightDp < 840 || config.screenWidthDp < 380
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 720.dp)
-                .statusBarsPadding()
-                .verticalScroll(phoneScrollState, enabled = phoneScrollState.maxValue > 0)
-                .padding(
+                .statusBarsPadding(),
+        ) {
+            CalmHomeHeader(
+                compact = false,
+                modifier = Modifier.padding(
                     start = 16.dp,
                     end = 16.dp,
                     top = if (tightPhone) 12.dp else 14.dp,
-                    bottom = bottomInset + if (tightPhone) 12.dp else 14.dp,
+                    bottom = if (tightPhone) 10.dp else 12.dp,
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
-        ) {
-            CalmHomeHeader(compact = false)
-            CalmModeStageSection(compact = false)
-            QuietBatterySection()
-            QuickAutoEqRow(
-                onOpenEq = onOpenEq,
-                onSetQuickEnabled = setQuickEqEnabled,
             )
-            if (smartAudioCaps.isNotEmpty()) {
-                SmartAudioSection(supportedCapabilities = smartAudioCaps)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .seamViewport(phoneScrollState)
+                    .verticalScroll(phoneScrollState, enabled = phoneScrollState.maxValue > 0)
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = bottomInset + if (tightPhone) 12.dp else 14.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
+            ) {
+                CalmModeStageSection(compact = false)
+                QuietBatterySection()
+                QuickAutoEqRow(
+                    onOpenEq = onOpenEq,
+                    onSetQuickEnabled = setQuickEqEnabled,
+                )
+                if (smartAudioCaps.isNotEmpty()) {
+                    SmartAudioSection(supportedCapabilities = smartAudioCaps)
+                }
+                FeatureEntrySection(onOpenControls = onOpenControls)
             }
-            FeatureEntrySection(onOpenControls = onOpenControls)
         }
     }
 }

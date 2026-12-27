@@ -217,12 +217,19 @@ class PawGuardrailTest {
         val scrollingHeaderRegex = Regex(
             """item\s*\(\s*key\s*=\s*"header"\s*\)|item\s*\{\s*(?:CalmSubPageHeader|AutoEqHeader|SettingsHeader|CalmHomeHeader)\s*\(""",
         )
+        val verticalScrollHeaderRegex = Regex(
+            """\.verticalScroll\s*\([^)]*\)[^{]*\{[^}]*\b(?:CalmSubPageHeader|AutoEqHeader|SettingsHeader|CalmHomeHeader)\s*\(""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
         val violations = mutableListOf<String>()
         files.forEach { rel ->
             val file = File(srcRoot, rel)
             val text = file.readText()
             if (scrollingHeaderRegex.containsMatchIn(text)) {
                 violations += "$rel: places top page header inside a scrolling LazyColumn item"
+            }
+            if (verticalScrollHeaderRegex.containsMatchIn(text)) {
+                violations += "$rel: places top page header inside a verticalScroll container"
             }
         }
         assertTrue(violations.joinToString("\n"), violations.isEmpty())
