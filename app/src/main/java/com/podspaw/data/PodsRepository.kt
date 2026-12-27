@@ -13,6 +13,7 @@ import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.ControlCommandId
+import com.podspaw.protocol.DeviceModelCache
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
@@ -359,6 +360,18 @@ object PodsRepository {
         _state.update { it.copy(phoneBatteryLevel = level, phoneBatteryCharging = charging) }
     }
 
+    fun resolveInitialModel(address: String?, name: String?): AirPodsModelSpec {
+        DeviceModelCache.lookupModelId(AppSettings.deviceModelsByAddress.value, address)
+            ?.let { AirPodsModels.findById(it) }
+            ?.let { return it }
+        if (!address.isNullOrBlank() &&
+            address.equals(AppSettings.lastDeviceAddress.value, ignoreCase = true)
+        ) {
+            AirPodsModels.findById(AppSettings.lastDeviceModel.value)?.let { return it }
+        }
+        return AirPodsModels.guessByName(name)
+    }
+
     fun onConnecting(name: String, address: String?, model: AirPodsModelSpec) {
         if (_state.value.previewDemoMode) return
         _state.update {
@@ -409,6 +422,14 @@ object PodsRepository {
                 serialNumber = info.serialNumber.ifBlank { it.serialNumber },
                 leftSerialNumber = info.leftSerialNumber.ifBlank { it.leftSerialNumber },
                 rightSerialNumber = info.rightSerialNumber.ifBlank { it.rightSerialNumber },
+            )
+        }
+        AppSettings.set(AppSettings.lastDeviceModel, matched.id)
+        val currentAddress = _state.value.deviceAddress
+        if (!currentAddress.isNullOrBlank()) {
+            AppSettings.set(
+                AppSettings.deviceModelsByAddress,
+                DeviceModelCache.upsert(AppSettings.deviceModelsByAddress.value, currentAddress, matched.id),
             )
         }
         autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = matched.eqModelKey)

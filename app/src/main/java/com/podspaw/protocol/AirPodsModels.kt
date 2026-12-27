@@ -222,6 +222,12 @@ object AirPodsModels {
         return all.find { trimmed in it.modelNumbers }
     }
 
+    fun findById(id: String?): AirPodsModelSpec? {
+        if (id.isNullOrBlank()) return null
+        val trimmed = id.trim()
+        return all.find { it.id == trimmed }
+    }
+
     fun guessByName(name: String?): AirPodsModelSpec {
         val n = name?.lowercase().orEmpty()
         return when {
@@ -234,5 +240,51 @@ object AirPodsModels {
             "2" in n -> AirPods2
             else -> AirPodsPro2USBC
         }
+    }
+}
+
+/**
+ * Pure-Kotlin bounded MAC-to-modelId cache persisted as `MAC=model_id;...` in [AppSettings]
+ * so reconnects select the confirmed AirPods model and Auto-EQ curve immediately before
+ * `INFORMATION (0x1D)` arrives.
+ */
+object DeviceModelCache {
+    private const val MAX_ENTRIES = 16
+
+    fun lookupModelId(serialized: String, address: String?): String? {
+        val norm = normalizeAddress(address) ?: return null
+        return parse(serialized)[norm]
+    }
+
+    fun upsert(serialized: String, address: String?, modelId: String): String {
+        val norm = normalizeAddress(address) ?: return serialized
+        val cleanModelId = modelId.trim().replace("=", "").replace(";", "")
+        if (cleanModelId.isEmpty()) return serialized
+        val map = parse(serialized)
+        map.remove(norm)
+        map[norm] = cleanModelId
+        while (map.size > MAX_ENTRIES) {
+            val oldest = map.entries.firstOrNull() ?: break
+            map.remove(oldest.key)
+        }
+        return map.entries.joinToString(";") { "${it.key}=${it.value}" }
+    }
+
+    private fun normalizeAddress(address: String?): String? =
+        address?.trim()?.uppercase()?.takeIf { it.isNotEmpty() && !it.contains(';') && !it.contains('=') }
+
+    private fun parse(serialized: String): LinkedHashMap<String, String> {
+        val map = LinkedHashMap<String, String>()
+        if (serialized.isBlank()) return map
+        serialized.split(';').forEach { entry ->
+            val idx = entry.indexOf('=')
+            if (idx <= 0 || idx >= entry.lastIndex) return@forEach
+            val addr = normalizeAddress(entry.substring(0, idx)) ?: return@forEach
+            val modelId = entry.substring(idx + 1).trim()
+            if (modelId.isEmpty()) return@forEach
+            map.remove(addr)
+            map[addr] = modelId
+        }
+        return map
     }
 }

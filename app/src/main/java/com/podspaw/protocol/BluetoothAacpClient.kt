@@ -335,8 +335,8 @@ class BluetoothAacpClient(
     private suspend fun tryConnectAndPump(adapter: BluetoothAdapter, device: BluetoothDevice): Boolean {
         val sessionToken = sessionCounter.incrementAndGet()
         activeSessionToken = sessionToken
-        val guessed = AirPodsModels.guessByName(device.name)
-        PodsRepository.onConnecting(device.name ?: guessed.shortName, device.address, guessed)
+        val initialModel = PodsRepository.resolveInitialModel(device.address, device.name)
+        PodsRepository.onConnecting(device.name ?: initialModel.shortName, device.address, initialModel)
         var localSock: BluetoothSocket? = null
         var established = false
 
@@ -371,7 +371,7 @@ class BluetoothAacpClient(
             headEngine.reset()
             hasReceivedProximityKeys = false
 
-            PodsRepository.onConnected(device.name ?: guessed.shortName, device.address, guessed)
+            PodsRepository.onConnected(device.name ?: initialModel.shortName, device.address, initialModel)
             bleScanner.start()
 
             // Paced Apple AAP initialization sequence (matches LibrePods AirPodsService).

@@ -61,6 +61,7 @@ object AppSettings {
     val lastDeviceName: Key<String> = register("last_device_name", "")
     val lastDeviceAddress: Key<String> = register("last_device_address", "")
     val lastDeviceModel: Key<String> = register("last_device_model", "")
+    val deviceModelsByAddress: Key<String> = register("device_models_by_address", "")
     val widgetMobileBatteryEnabled: Key<Boolean> = register("widget_mobile_battery", false)
 
     @Synchronized
