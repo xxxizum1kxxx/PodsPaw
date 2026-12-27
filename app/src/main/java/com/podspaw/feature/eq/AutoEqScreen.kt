@@ -1214,6 +1214,7 @@ private fun LayerChip(
 ) {
     if (!available) return
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
         shape = CircleShape,
         color = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
@@ -1221,15 +1222,29 @@ private fun LayerChip(
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(7.dp)
+                    .size(10.dp)
                     .clip(CircleShape)
-                    .background(if (selected) swatchColor else swatchColor.copy(alpha = 0.45f)),
-            )
+                    .background(
+                        if (selected) {
+                            if (dark) scheme.surfaceContainerLow else scheme.surfaceContainerHighest
+                        } else {
+                            Color.Transparent
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(if (selected) swatchColor else swatchColor.copy(alpha = 0.45f)),
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
@@ -1259,11 +1274,17 @@ private fun TargetCurveCarousel(
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            CalmSectionLabel(stringResource(R.string.eq_target_curve))
+            Text(
+                text = stringResource(R.string.eq_target_curve),
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.primary,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 8.dp),
+            )
             if (isProMode && curveSlice.activeProfile.isBuiltIn) {
                 Surface(
                     shape = CircleShape,
@@ -1548,7 +1569,13 @@ private fun ParametricBandsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CalmSectionLabel(stringResource(R.string.eq_bands_title))
+            Text(
+                text = stringResource(R.string.eq_bands_title),
+                style = MaterialTheme.typography.labelLarge,
+                color = scheme.primary,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 8.dp),
+            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,

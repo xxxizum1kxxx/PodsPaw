@@ -232,7 +232,7 @@ private fun AutoEqPhoneDarkZhPreview() {
     )
 }
 
-@Preview(name = "Auto-EQ Pro Dark ZH", widthDp = 412, heightDp = 1120, locale = "zh-rCN", showBackground = true)
+@Preview(name = "Auto-EQ Pro Dark ZH", widthDp = 412, heightDp = 1600, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun AutoEqProPro3DarkZhPreview() {
     val factory = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
