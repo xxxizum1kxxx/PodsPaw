@@ -1,10 +1,13 @@
 package com.podspaw
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -28,11 +31,21 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,33 +58,81 @@ import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.PodsTheme
+import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.localizedBatterySummary
 import com.podspaw.ui.theme.localizedFriendlyName
 import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.withTabularFigures
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /**
  * Translucent, edge-to-edge Yoin quick-control floating sheet launched from the Quick Settings
  * tile or widget for 1-tap listening mode & Auto-EQ toggling without leaving the current app.
  */
 class QuickSettingsSheetActivity : ComponentActivity() {
+
+    private fun disableWindowTransition(opening: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val type = if (opening) OVERRIDE_TRANSITION_OPEN else OVERRIDE_TRANSITION_CLOSE
+            overrideActivityTransition(type, 0, 0)
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        disableWindowTransition(opening = true)
         enableEdgeToEdge()
         setContent {
             PodsTheme {
                 val state by PodsRepository.state.collectAsState()
                 val eqState by PodsRepository.autoEq.state.collectAsState()
                 val scheme = MaterialTheme.colorScheme
+                val density = LocalDensity.current
+                val fallbackTravelPx = remember(density) { with(density) { 260.dp.toPx() } }
+                val extraTravelPx = remember(density) { with(density) { 48.dp.toPx() } }
+                val sheetProgress = remember { Animatable(0f) }
+                val scrimProgress = remember { Animatable(0f) }
+                var isDismissing by remember { mutableStateOf(false) }
+                var sheetHeightPx by remember { mutableIntStateOf(0) }
+                val scope = rememberCoroutineScope()
+
+                LaunchedEffect(Unit) {
+                    coroutineScope {
+                        launch { sheetProgress.animateTo(1f, YoinMotion.sheetShowSpec()) }
+                        launch { scrimProgress.animateTo(1f, YoinMotion.sheetScrimSpec()) }
+                    }
+                }
+
+                fun dismissSheet() {
+                    if (isDismissing) return
+                    isDismissing = true
+                    scope.launch {
+                        coroutineScope {
+                            launch { sheetProgress.animateTo(0f, YoinMotion.sheetHideSpec()) }
+                            launch { scrimProgress.animateTo(0f, YoinMotion.sheetScrimSpec()) }
+                        }
+                        finish()
+                        disableWindowTransition(opening = false)
+                    }
+                }
+
+                BackHandler(enabled = !isDismissing) { dismissSheet() }
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .drawBehind {
+                            drawRect(Color.Black.copy(alpha = 0.42f * scrimProgress.value.coerceIn(0f, 1f)))
+                        }
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                        ) { finish() }
+                        ) { dismissSheet() }
                         .navigationBarsPadding()
                         .padding(horizontal = 20.dp, vertical = 24.dp),
                     contentAlignment = Alignment.BottomCenter,
@@ -79,6 +140,12 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onSizeChanged { sheetHeightPx = it.height }
+                            .graphicsLayer {
+                                val travel = (if (sheetHeightPx > 0) sheetHeightPx.toFloat() else fallbackTravelPx) + extraTravelPx
+                                translationY = (1f - sheetProgress.value) * travel
+                                alpha = (sheetProgress.value * 4f).coerceIn(0f, 1f)
+                            }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -146,6 +213,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                                 ),
                                             )
                                             finish()
+                                            disableWindowTransition(opening = false)
                                         },
                                         modifier = Modifier.weight(1f),
                                     ) {

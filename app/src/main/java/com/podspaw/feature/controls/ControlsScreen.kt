@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -53,14 +52,13 @@ import com.podspaw.ui.components.GroupedMultiToggleRow
 import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.GroupedSliderRow
 import com.podspaw.ui.components.GroupedSwitchRow
+import com.podspaw.ui.components.PodsModalBottomSheet
 import com.podspaw.ui.components.SheetButtonLabel
-import com.podspaw.ui.components.SheetInsets
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.groupedRowShape
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.rememberSheetFinisher
-import com.podspaw.ui.components.rememberSheetProperties
 import com.podspaw.ui.components.rememberToast
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
@@ -516,11 +514,9 @@ private fun DeviceAndBatteryGroup() {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val finisher = rememberSheetFinisher(sheetState) { showRenameSheet = false }
         var draft by remember(deviceName) { mutableStateOf(deviceName) }
-        ModalBottomSheet(
+        PodsModalBottomSheet(
             onDismissRequest = { showRenameSheet = false },
             sheetState = sheetState,
-            contentWindowInsets = SheetInsets,
-            properties = rememberSheetProperties(),
         ) {
             Column(
                 modifier = Modifier
@@ -580,11 +576,9 @@ private fun DeviceAndBatteryGroup() {
     if (showDisconnectSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val finisher = rememberSheetFinisher(sheetState) { showDisconnectSheet = false }
-        ModalBottomSheet(
+        PodsModalBottomSheet(
             onDismissRequest = { showDisconnectSheet = false },
             sheetState = sheetState,
-            contentWindowInsets = SheetInsets,
-            properties = rememberSheetProperties(),
         ) {
             Column(
                 modifier = Modifier

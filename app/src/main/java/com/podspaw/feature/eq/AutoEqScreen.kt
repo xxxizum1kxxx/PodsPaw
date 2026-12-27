@@ -44,7 +44,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -104,13 +103,12 @@ import com.podspaw.ui.components.GroupedSegmentedRow
 import com.podspaw.ui.components.GroupedSliderRow
 import com.podspaw.ui.components.GroupedSwitchRow
 import com.podspaw.ui.components.LocalBottomBarInset
-import com.podspaw.ui.components.SheetInsets
+import com.podspaw.ui.components.PodsModalBottomSheet
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.groupedRowShape
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.rememberSheetFinisher
-import com.podspaw.ui.components.rememberSheetProperties
 import com.podspaw.ui.components.rememberToast
 import com.podspaw.ui.components.seam.seamGraphic
 import com.podspaw.ui.components.seam.seamText
@@ -704,14 +702,12 @@ fun AutoEqScreen() {
             showImportSheet = false
             importErrorRes = null
         }
-        ModalBottomSheet(
+        PodsModalBottomSheet(
             onDismissRequest = {
                 showImportSheet = false
                 importErrorRes = null
             },
             sheetState = sheetState,
-            contentWindowInsets = SheetInsets,
-            properties = rememberSheetProperties(),
         ) {
             Column(
                 modifier = Modifier
@@ -2119,11 +2115,9 @@ private fun CustomPresetSheet(
     var nameError by remember(profile.id) { mutableStateOf(false) }
     val finisher = rememberSheetFinisher(sheetState, onDismiss)
 
-    ModalBottomSheet(
+    PodsModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        contentWindowInsets = SheetInsets,
-        properties = rememberSheetProperties(),
     ) {
         Column(
             modifier = Modifier
@@ -2216,11 +2210,9 @@ private fun BandEditorSheet(
     var typeIdx by remember(band) { mutableIntStateOf(FilterType.entries.indexOf(band.type).coerceAtLeast(0)) }
     val finisher = rememberSheetFinisher(sheetState, onDismiss)
 
-    ModalBottomSheet(
+    PodsModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        contentWindowInsets = SheetInsets,
-        properties = rememberSheetProperties(),
     ) {
         Column(
             modifier = Modifier

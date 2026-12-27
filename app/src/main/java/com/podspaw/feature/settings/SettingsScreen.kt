@@ -24,7 +24,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -56,13 +55,12 @@ import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.GroupedActionRow
 import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.LocalBottomBarInset
-import com.podspaw.ui.components.SheetInsets
+import com.podspaw.ui.components.PodsModalBottomSheet
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.groupedRowShape
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.rememberSheetFinisher
-import com.podspaw.ui.components.rememberSheetProperties
 import com.podspaw.ui.components.rememberToast
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
@@ -446,11 +444,9 @@ private fun LicensesSheetHost(
         runCatching { uriHandler.openUri(url) }.onFailure { toast(openFailedLabel) }
     }
 
-    ModalBottomSheet(
+    PodsModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        contentWindowInsets = SheetInsets,
-        properties = rememberSheetProperties(),
     ) {
         LicensesSheetContent(
             onOpenUrl = openUrl,
@@ -720,11 +716,9 @@ private fun HardwareInfoSheetHost(
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val finisher = rememberSheetFinisher(sheetState, onDismiss)
-    ModalBottomSheet(
+    PodsModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        contentWindowInsets = SheetInsets,
-        properties = rememberSheetProperties(),
     ) {
         Column(
             modifier = Modifier

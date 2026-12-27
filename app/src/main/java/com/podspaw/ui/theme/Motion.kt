@@ -89,8 +89,46 @@ object YoinMotion {
     // exactly like the afterglow (e^(−ωt)); 200 → 0.63, 800 → 0.98.
     const val SeamDisorderSpeed: Float = 200f
 
+    internal const val SheetShowDamping = 0.92f
+    internal const val SheetShowStiffness = 500f
+    internal const val SheetHideDamping = Spring.DampingRatioNoBouncy
+    internal const val SheetHideStiffness = 600f
+    internal const val SheetScrimDamping = Spring.DampingRatioNoBouncy
+    internal const val SheetScrimStiffness = 900f
+    internal const val SheetFastSpatialDamping = 0.92f
+    internal const val SheetFastSpatialStiffness = 800f
+    internal const val SheetSlowSpatialDamping = 0.92f
+    internal const val SheetSlowSpatialStiffness = 300f
+
     val expressiveMotionScheme: MotionScheme = MotionScheme.expressive()
     val standardMotionScheme: MotionScheme = MotionScheme.standard()
+
+    /**
+     * Motion scheme dedicated to modal bottom sheets and the Quick Settings floating sheet:
+     * - `defaultSpatialSpec` (M3 show / drag settle): smooth near-critical rise (0.92 / 500)
+     * - `fastEffectsSpec` (M3 hide): critically damped glide down (1.0 / 600, ~260–300 ms)
+     *   replacing M3's harsh 3800f snap
+     * - `defaultEffectsSpec` (M3 scrim fade): synchronized critically damped fade (1.0 / 900)
+     */
+    val sheetMotionScheme: MotionScheme = object : MotionScheme {
+        override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
+            spring(dampingRatio = SheetShowDamping, stiffness = SheetShowStiffness)
+
+        override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
+            spring(dampingRatio = SheetFastSpatialDamping, stiffness = SheetFastSpatialStiffness)
+
+        override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
+            spring(dampingRatio = SheetSlowSpatialDamping, stiffness = SheetSlowSpatialStiffness)
+
+        override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
+            spring(dampingRatio = SheetScrimDamping, stiffness = SheetScrimStiffness)
+
+        override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
+            spring(dampingRatio = SheetHideDamping, stiffness = SheetHideStiffness)
+
+        override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
+            spring(dampingRatio = SheetHideDamping, stiffness = SheetHideStiffness)
+    }
 
     private fun <T> predictiveBackSpring() = spring<T>(
         dampingRatio = Spring.DampingRatioLowBouncy,
@@ -253,6 +291,15 @@ object YoinMotion {
     fun <T> stiffSpatialSpring(): FiniteAnimationSpec<T> = fastSpatialSpec()
 
     fun <T> predictiveBackSettleSpring(): FiniteAnimationSpec<T> = predictiveBackSpring()
+
+    fun <T> sheetShowSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = SheetShowDamping, stiffness = SheetShowStiffness)
+
+    fun <T> sheetHideSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = SheetHideDamping, stiffness = SheetHideStiffness)
+
+    fun <T> sheetScrimSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = SheetScrimDamping, stiffness = SheetScrimStiffness)
 
     /**
      * Single spring that drives the Now Playing stage reshape (Compact↔Expanded
