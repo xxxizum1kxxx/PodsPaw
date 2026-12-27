@@ -71,10 +71,6 @@ data class AutoEqUiState(
     val canUndo: Boolean = false,
     val lastUndoAction: EqUndoAction? = null,
 ) {
-    /** Whether the active profile is a modified custom profile that can be reset to built-in default. */
-    val isModifiedCustomProfile: Boolean
-        get() = !activeProfile.isBuiltIn
-
     /** Whether the active built-in profile currently differs from its factory catalog bands. */
     val isActiveBuiltInModified: Boolean
         get() {
@@ -353,32 +349,6 @@ class AutoEqController(
             suffix++
         }
         return "$cleanBase $suffix"
-    }
-
-    /**
-     * Produces an editable custom profile from [source] with [updatedBands].
-     * Built-in profiles are forked into a new custom preset with a unique ID, descriptive default
-     * name derived from the source curve, and [TargetCurve.CUSTOM]; existing custom profiles are
-     * updated in place with their ID and name preserved.
-     */
-    fun createEditableCopy(source: AutoEqProfile, updatedBands: List<PeqBand>): AutoEqProfile {
-        val safePreamp = GraphicEqProjector.computeSafePreamp(updatedBands)
-        if (!source.isBuiltIn) {
-            return source.copy(
-                bands = updatedBands,
-                preampDb = safePreamp,
-            )
-        }
-        val uniqueId = "custom_${source.modelKey}_${UUID.randomUUID().toString().take(8)}"
-        val derivedName = uniqueCustomName("${source.targetCurve.shortName} Custom")
-        return source.copy(
-            id = uniqueId,
-            name = derivedName,
-            targetCurve = TargetCurve.CUSTOM,
-            preampDb = safePreamp,
-            bands = updatedBands,
-            isBuiltIn = false,
-        )
     }
 
     fun setEnabled(enabled: Boolean) {

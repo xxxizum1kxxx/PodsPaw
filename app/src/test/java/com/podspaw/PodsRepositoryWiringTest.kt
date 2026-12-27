@@ -147,13 +147,18 @@ class PodsRepositoryWiringTest {
         PodsRepository.selectProfile(pro3)
         assertEquals(pro3.id, AppSettings.autoEqSelectedProfileId.value)
 
-        // Band edit forks built-in into custom preset and persists its new ID
-        val forked = PodsRepository.autoEq.createEditableCopy(
+        // In-place edit on built-in preset keeps its ID and persists as an override
+        val edited = PodsRepository.autoEq.withUpdatedBands(
             pro3,
             pro3.bands + PeqBand(FilterType.PEAKING, 1000.0, 1.0, 1.4),
         )
-        PodsRepository.autoEq.updateActiveProfileBands(forked)
-        assertEquals(forked.id, AppSettings.autoEqSelectedProfileId.value)
+        PodsRepository.autoEq.updateActiveProfileBands(edited)
+        assertEquals(pro3.id, AppSettings.autoEqSelectedProfileId.value)
+        assertTrue(PodsRepository.autoEq.state.value.isActiveBuiltInModified)
+
+        // Restore built-in preset back to factory
+        assertTrue(PodsRepository.autoEq.restoreActiveBuiltInToFactory())
+        assertFalse(PodsRepository.autoEq.state.value.isActiveBuiltInModified)
 
         // Import adds custom profile and persists its ID
         val imported = pro3.copy(
@@ -169,8 +174,7 @@ class PodsRepositoryWiringTest {
         PodsRepository.autoEq.deleteCustomProfile(imported.id)
         assertEquals("pro3_jm1_tilt", AppSettings.autoEqSelectedProfileId.value)
 
-        // Clean up forked preset so repo singleton stays clean
-        PodsRepository.autoEq.deleteCustomProfile(forked.id)
+        // Clean up repo singleton state
         PodsRepository.selectProfile(BuiltInEqCatalog.defaultForModel("airpods_pro_2"))
     }
 

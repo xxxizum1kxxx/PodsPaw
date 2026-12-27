@@ -117,10 +117,6 @@
     <string name="eq_apply">应用</string>
     <string name="eq_cancel">取消</string>
     <string name="eq_delete">删除</string>
-    <string name="eq_layer_raw">原始</string>
-    <string name="eq_layer_target">目标</string>
-    <string name="eq_layer_delta">补偿</string>
-    <string name="eq_layer_result">结果</string>
     <string name="eq_layer_raw_curve">原始曲线</string>
     <string name="eq_layer_target_curve">目标曲线</string>
     <string name="eq_tilt_section">个性微调</string>
@@ -164,7 +160,6 @@
     <string name="eq_custom_profile_prefix">自定义</string>
     <string name="eq_bands_empty_hint">当前为全 0 平直配置，点击下方添加频段开始调音。</string>
     <string name="eq_band_deleted">已删除频段</string>
-    <string name="eq_profile_reset">已恢复默认曲线</string>
     <string name="eq_profile_restored">已还原默认配置</string>
     <string name="eq_undone">已撤销</string>
 

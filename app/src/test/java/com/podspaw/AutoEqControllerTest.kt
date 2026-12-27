@@ -567,7 +567,7 @@ class AutoEqControllerTest {
     }
 
     @Test
-    fun forkingMultipleBuiltInPresetsCreatesUniqueCustomIdsAndNames() {
+    fun editingMultipleProfilesInPlaceUpdatesOverridesAndCustomProfilesWithoutForking() {
         val controller = AutoEqController(
             backendFactory = { FakeBackend(it) },
             workerDispatcher = Dispatchers.Unconfined,
@@ -575,32 +575,28 @@ class AutoEqControllerTest {
         val jm1 = BuiltInEqCatalog.byId("pro2_jm1_tilt")!!
         val harman = BuiltInEqCatalog.byId("pro2_harman_2019")!!
 
-        val fork1 = controller.createEditableCopy(jm1, jm1.bands + PeqBand(FilterType.PEAKING, 1000.0, 1.5, 1.4))
-        controller.updateActiveProfileBands(fork1)
+        val editedJm1 = controller.withUpdatedBands(jm1, jm1.bands + PeqBand(FilterType.PEAKING, 1000.0, 1.5, 1.4))
+        controller.updateActiveProfileBands(editedJm1)
 
-        val fork2 = controller.createEditableCopy(harman, harman.bands + PeqBand(FilterType.PEAKING, 2000.0, -1.0, 1.2))
-        controller.updateActiveProfileBands(fork2)
+        val editedHarman = controller.withUpdatedBands(harman, harman.bands + PeqBand(FilterType.PEAKING, 2000.0, -1.0, 1.2))
+        controller.updateActiveProfileBands(editedHarman)
 
-        val fork3 = controller.createEditableCopy(jm1, jm1.bands)
-        controller.updateActiveProfileBands(fork3)
-
-        assertNotEquals(fork1.id, fork2.id)
-        assertNotEquals(fork1.id, fork3.id)
-        assertEquals(TargetCurve.CUSTOM, fork1.targetCurve)
-        assertEquals(TargetCurve.CUSTOM, fork2.targetCurve)
-        assertFalse(fork1.isBuiltIn)
-        assertEquals("JM-1 Custom", fork1.name)
-        assertEquals("Harman Custom", fork2.name)
-        assertEquals("JM-1 Custom 2", fork3.name)
-        assertEquals(3, controller.state.value.customProfiles.size)
+        assertTrue(editedJm1.isBuiltIn)
+        assertTrue(editedHarman.isBuiltIn)
+        assertEquals(TargetCurve.JM1_TILT, editedJm1.targetCurve)
+        assertEquals(TargetCurve.HARMAN_2019, editedHarman.targetCurve)
+        assertTrue(controller.state.value.customProfiles.isEmpty())
+        assertEquals(2, controller.state.value.builtInOverrides.size)
 
         // Editing an existing custom profile updates it in place without creating duplicates
-        val editedFork1 = controller.createEditableCopy(fork1, fork1.bands.dropLast(1))
-        controller.updateActiveProfileBands(editedFork1)
-        assertEquals(fork1.id, editedFork1.id)
-        assertEquals(fork1.name, editedFork1.name)
-        assertEquals(3, controller.state.value.customProfiles.size)
-        assertEquals(fork1.id, controller.state.value.customProfiles.first().id)
+        val custom = controller.createBlankCustomProfile("airpods_pro_2", "AirPods Pro 2", "Custom")
+        controller.addCustomProfile(custom)
+        val editedCustom = controller.withUpdatedBands(custom, listOf(PeqBand(FilterType.PEAKING, 500.0, 2.0, 1.2)))
+        controller.updateActiveProfileBands(editedCustom)
+        assertEquals(custom.id, editedCustom.id)
+        assertEquals(custom.name, editedCustom.name)
+        assertEquals(1, controller.state.value.customProfiles.size)
+        assertEquals(custom.id, controller.state.value.customProfiles.first().id)
     }
 
     @Test
@@ -612,8 +608,8 @@ class AutoEqControllerTest {
             workerDispatcher = Dispatchers.Unconfined,
         )
         val pro3BuiltIn = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
-        val forkedPro3 = controller.createEditableCopy(pro3BuiltIn, pro3BuiltIn.bands)
-        controller.updateActiveProfileBands(forkedPro3)
+        val customPro3 = controller.createBlankCustomProfile("airpods_pro_3", "AirPods Pro 3", "Custom")
+        controller.addCustomProfile(customPro3)
 
         // Built-in presets cannot be renamed or deleted
         val persistBeforeBuiltIn = persistCount
@@ -622,15 +618,15 @@ class AutoEqControllerTest {
         assertEquals(persistBeforeBuiltIn, persistCount)
 
         // Blank rename rejected
-        assertFalse(controller.renameCustomProfile(forkedPro3.id, "   "))
+        assertFalse(controller.renameCustomProfile(customPro3.id, "   "))
 
         // Valid rename updates custom list, activeProfile, and persists
-        assertTrue(controller.renameCustomProfile(forkedPro3.id, "Late Night Pro 3"))
+        assertTrue(controller.renameCustomProfile(customPro3.id, "Late Night Pro 3"))
         assertEquals("Late Night Pro 3", controller.state.value.activeProfile.name)
         assertEquals("Late Night Pro 3", controller.state.value.customProfiles.single().name)
 
         // Deleting active Pro 3 custom preset falls back to Pro 3 default (not hardcoded Pro 2)
-        controller.deleteCustomProfile(forkedPro3.id)
+        controller.deleteCustomProfile(customPro3.id)
         assertTrue(controller.state.value.customProfiles.isEmpty())
         assertEquals("pro3_jm1_tilt", controller.state.value.activeProfile.id)
         assertEquals("airpods_pro_3", controller.state.value.activeProfile.modelKey)
@@ -789,17 +785,17 @@ class AutoEqControllerTest {
             isBuiltIn = false,
         )
         controller.updateActiveProfileBands(modified, recordUndo = true, action = EqUndoAction.BAND_DELETED)
-        assertTrue(controller.state.value.isModifiedCustomProfile)
+        assertFalse(controller.state.value.activeProfile.isBuiltIn)
 
         controller.resetToDefault("airpods_pro_2")
         assertEquals(builtIn, controller.state.value.activeProfile)
-        assertFalse(controller.state.value.isModifiedCustomProfile)
+        assertTrue(controller.state.value.activeProfile.isBuiltIn)
         assertEquals(EqUndoAction.PROFILE_RESET, controller.state.value.lastUndoAction)
 
         // Undo restores the modified profile
         assertTrue(controller.undo())
         assertEquals(modified, controller.state.value.activeProfile)
-        assertTrue(controller.state.value.isModifiedCustomProfile)
+        assertFalse(controller.state.value.activeProfile.isBuiltIn)
     }
 
     @Test

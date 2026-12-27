@@ -66,6 +66,20 @@ internal fun logSliderToFreq(normalized: Float): Double {
     return BAND_SLIDER_MIN_HZ * (BAND_SLIDER_MAX_HZ / BAND_SLIDER_MIN_HZ).pow(t)
 }
 
+/** Linearly interpolates a log-spaced raw FR array ([FR_MIN_HZ]–[FR_MAX_HZ]) at [freqHz]. */
+internal fun interpolateRawDb(rawResponsePointsDb: List<Float>, freqHz: Double): Double {
+    if (rawResponsePointsDb.isEmpty()) return 0.0
+    if (rawResponsePointsDb.size == 1) return rawResponsePointsDb[0].toDouble()
+    val norm = freqToLogFraction(freqHz, FR_MIN_HZ, FR_MAX_HZ).toDouble()
+    val pos = norm * (rawResponsePointsDb.size - 1)
+    val lo = pos.toInt().coerceIn(0, rawResponsePointsDb.lastIndex)
+    val hi = (lo + 1).coerceIn(0, rawResponsePointsDb.lastIndex)
+    val frac = pos - lo
+    val a = rawResponsePointsDb[lo].toDouble()
+    val b = rawResponsePointsDb[hi].toDouble()
+    return a + (b - a) * frac
+}
+
 internal data class FrCurveColors(
     val raw: Color,
     val target: Color,
@@ -76,22 +90,24 @@ internal data class FrCurveColors(
 @Composable
 internal fun rememberFrCurveColors(active: Boolean): FrCurveColors {
     val scheme = MaterialTheme.colorScheme
+    val primary = if (active) scheme.primary else scheme.outline
     return FrCurveColors(
-        raw = scheme.onSurfaceVariant.copy(alpha = 0.50f),
+        raw = scheme.onSurfaceVariant.copy(alpha = 0.55f),
         target = scheme.tertiary.copy(alpha = 0.85f),
-        delta = if (active) scheme.primary else scheme.outline,
-        result = scheme.secondary.copy(alpha = 0.90f),
+        delta = primary,
+        result = primary,
     )
 }
+
 /**
- * Interactive 4-layer Logarithmic Frequency Response Canvas (20 Hz – 20 kHz):
- * - Optional **Raw B&K 5128 FR** (muted dotted curve)
- * - Optional **Target Curve** (JM-1 / Harman dashed curve)
- * - **PEQ Compensation Delta** (primary curve + tonal gradient fill)
- * - Optional **Resultant Corrected FR** (Raw + Delta)
+ * Interactive Logarithmic Frequency Response Canvas (20 Hz – 20 kHz):
+ * - **Fitted Resultant FR** (`Raw + EQ`, primary hero curve + soft tonal gradient fill)
+ * - Optional **Raw B&K 5128 FR** (muted dashed curve)
+ * - Optional **Target Curve** (dashed tertiary curve)
+ * - **PEQ Compensation Delta** fallback when raw FR data is unavailable (e.g., imported `.txt`)
  *
- * Supports direct **touch-drag** on PEQ band nodes (horizontal = log freq, vertical = gain dB)
- * with smooth live updates and tap-to-open-editor.
+ * PEQ band nodes anchor directly onto the fitted curve (or delta fallback) and support 1:1
+ * touch-drag (horizontal = log freq, vertical = solved band gain dB) plus tap-to-open-editor.
  */
 @Composable
 fun FrCurveCanvas(
@@ -117,12 +133,11 @@ fun FrCurveCanvas(
 ) {
     val scheme = MaterialTheme.colorScheme
     val curveColors = rememberFrCurveColors(active)
-    val lineColor = curveColors.delta
-    val fillTop = lineColor.copy(alpha = if (compact) 0.20f else 0.26f)
+    val lineColor = curveColors.result
+    val fillTop = lineColor.copy(alpha = if (compact) 0.20f else 0.24f)
     val fillBottom = lineColor.copy(alpha = 0.0f)
     val rawColor = curveColors.raw
     val targetColor = curveColors.target
-    val resultColor = curveColors.result
     val gridColor = scheme.outlineVariant.copy(alpha = 0.32f)
     val zeroLineColor = scheme.outline.copy(alpha = 0.45f)
     val preampColor = scheme.tertiary.copy(alpha = 0.65f)
@@ -135,7 +150,10 @@ fun FrCurveCanvas(
 
     val minFreq = FR_MIN_HZ
     val maxFreq = FR_MAX_HZ
-    val dbRange = if (showRaw || showTarget || showResult) 14.0 else if (compact) 4.5 else 9.0
+    val hasRawPoints = rawResponsePointsDb.size >= 2
+    val drawFittedHero = showResult && hasRawPoints
+    val drawDeltaFallback = showDelta && !drawFittedHero
+    val dbRange = if (showRaw || showTarget || drawFittedHero) 14.0 else if (compact) 4.5 else 9.0
 
     val curvePoints = remember(bands, intensityPercent, tilt, compact) {
         GraphicEqProjector.sampleCurve(
@@ -158,44 +176,53 @@ fun FrCurveCanvas(
         }
     }
 
-    val bandNodes = remember(bands, activeCoeffs, safeTilt, compact, showDelta, showNodes) {
-        if (compact || !showDelta || !showNodes) {
+    val fittedPoints = remember(rawResponsePointsDb, activeCoeffs, safeTilt, compact, drawFittedHero) {
+        if (!drawFittedHero) {
             emptyList()
         } else {
-            bands.mapIndexedNotNull { idx, band ->
-                if (!band.enabled) return@mapIndexedNotNull null
-                val rawDb = BiquadFilter.compositeMagnitudeDb(activeCoeffs, band.freqHz) +
-                    safeTilt.tiltOffsetDb(band.freqHz)
-                BandNodePoint(
-                    index = idx,
-                    freqHz = band.freqHz,
-                    gainDb = safeTilt.applyTrebleGuard(band.freqHz, rawDb),
-                )
+            val count = if (compact) 64 else 128
+            val denom = (count - 1).coerceAtLeast(1)
+            List(count) { idx ->
+                val t = idx.toDouble() / denom
+                val f = minFreq * (maxFreq / minFreq).pow(t)
+                val eqDb = BiquadFilter.compositeMagnitudeDb(activeCoeffs, f) + safeTilt.tiltOffsetDb(f)
+                val rawDb = interpolateRawDb(rawResponsePointsDb, f)
+                f to (rawDb + safeTilt.applyTrebleGuard(f, eqDb))
             }
         }
     }
 
-    val resultPointsDb = remember(rawResponsePointsDb, activeCoeffs, safeTilt, compact, showResult, showDelta) {
-        if (!showResult || rawResponsePointsDb.size < 2 || (compact && showDelta)) {
+    val bandNodes = remember(bands, activeCoeffs, safeTilt, rawResponsePointsDb, compact, showNodes, drawFittedHero) {
+        if (compact || !showNodes) {
             emptyList()
         } else {
-            val denom = (rawResponsePointsDb.size - 1).coerceAtLeast(1)
-            rawResponsePointsDb.mapIndexed { idx, rawDb ->
-                val t = idx.toDouble() / denom
-                val f = minFreq * (maxFreq / minFreq).pow(t)
-                val eqDb = BiquadFilter.compositeMagnitudeDb(activeCoeffs, f) + safeTilt.tiltOffsetDb(f)
-                (rawDb + safeTilt.applyTrebleGuard(f, eqDb)).toFloat()
+            bands.mapIndexedNotNull { idx, band ->
+                if (!band.enabled) return@mapIndexedNotNull null
+                val eqDb = BiquadFilter.compositeMagnitudeDb(activeCoeffs, band.freqHz) +
+                    safeTilt.tiltOffsetDb(band.freqHz)
+                val guardedEq = safeTilt.applyTrebleGuard(band.freqHz, eqDb)
+                val yDb = if (drawFittedHero) {
+                    interpolateRawDb(rawResponsePointsDb, band.freqHz) + guardedEq
+                } else {
+                    guardedEq
+                }
+                BandNodePoint(
+                    index = idx,
+                    freqHz = band.freqHz,
+                    gainDb = yDb,
+                )
             }
         }
     }
 
     val density = LocalDensity.current
     val preampDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) }
-    val arrayDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
+    val rawDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
+    val targetDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 7f)) }
     val fillBrush = remember(fillTop, fillBottom) {
         Brush.verticalGradient(colors = listOf(fillTop, fillBottom))
     }
-    val deltaStroke = remember(compact, density) {
+    val heroStroke = remember(compact, density) {
         with(density) {
             Stroke(
                 width = (if (compact) 2.2.dp else 2.8.dp).toPx(),
@@ -204,22 +231,23 @@ fun FrCurveCanvas(
             )
         }
     }
-    val arraySolidStroke = remember(density) {
+    val rawDashedStroke = remember(density, rawDashEffect) {
         with(density) {
             Stroke(
                 width = 1.8.dp.toPx(),
                 cap = StrokeCap.Round,
                 join = StrokeJoin.Round,
+                pathEffect = rawDashEffect,
             )
         }
     }
-    val arrayDashedStroke = remember(density, arrayDashEffect) {
+    val targetDashedStroke = remember(density, targetDashEffect) {
         with(density) {
             Stroke(
-                width = 1.8.dp.toPx(),
+                width = 2.0.dp.toPx(),
                 cap = StrokeCap.Round,
                 join = StrokeJoin.Round,
-                pathEffect = arrayDashEffect,
+                pathEffect = targetDashEffect,
             )
         }
     }
@@ -242,6 +270,10 @@ fun FrCurveCanvas(
     }
 
     val currentBands by rememberUpdatedState(bands)
+    val currentIntensityPercent by rememberUpdatedState(intensityPercent)
+    val currentTilt by rememberUpdatedState(tilt)
+    val currentRawPoints by rememberUpdatedState(rawResponsePointsDb)
+    val currentDrawFittedHero by rememberUpdatedState(drawFittedHero)
     val currentOnSelectBand by rememberUpdatedState(onSelectBand)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
@@ -310,7 +342,30 @@ fun FrCurveCanvas(
                         val normY = ((change.position.y - pad) / usable).coerceIn(0f, 1f).toDouble()
                         val range = currentDbRange
                         val newFreq = xToFreq(change.position.x, w).coerceIn(BAND_SLIDER_MIN_HZ, BAND_SLIDER_MAX_HZ)
-                        val newGain = (range - normY * range * 2.0).coerceIn(-12.0, 12.0)
+                        val pointerDb = range - normY * range * 2.0
+
+                        val scale = currentIntensityPercent.coerceIn(0, 150) / 100.0
+                        val safeTiltVal = currentTilt.sanitized()
+                        val otherBands = activeBands.filterIndexed { i, _ -> i != draggedIdx }
+                        val otherCoeffs = BiquadFilter.precomputeCoefficients(otherBands, gainScale = scale)
+                        val tiltCoeffs = BiquadFilter.precomputeCoefficients(safeTiltVal.toExtraBands(), gainScale = 1.0)
+                        val combinedOther = when {
+                            otherCoeffs.isEmpty() -> tiltCoeffs
+                            tiltCoeffs.isEmpty() -> otherCoeffs
+                            else -> otherCoeffs + tiltCoeffs
+                        }
+                        val otherEqDb = BiquadFilter.compositeMagnitudeDb(combinedOther, newFreq) +
+                            safeTiltVal.tiltOffsetDb(newFreq)
+                        val baseDb = if (currentDrawFittedHero) {
+                            interpolateRawDb(currentRawPoints, newFreq) + otherEqDb
+                        } else {
+                            otherEqDb
+                        }
+                        val newGain = if (scale > 0.05) {
+                            ((pointerDb - baseDb) / scale).coerceIn(-12.0, 12.0)
+                        } else {
+                            activeBands[draggedIdx].gainDb
+                        }
                         currentOnDragBand?.invoke(draggedIdx, newFreq, newGain)
                     }
                 },
@@ -340,8 +395,8 @@ fun FrCurveCanvas(
         // 0 dB baseline
         drawLine(zeroLineColor, Offset(0f, zeroY), Offset(w, zeroY), strokeWidth = 1.2.dp.toPx())
 
-        // Preamp headroom dashed indicator
-        if (!compact && preampDb < -0.1 && showDelta) {
+        // Preamp headroom dashed indicator (shown in delta-only fallback frame)
+        if (!compact && preampDb < -0.1 && drawDeltaFallback) {
             val py = dbToY(preampDb, h)
             drawLine(
                 color = preampColor,
@@ -352,8 +407,7 @@ fun FrCurveCanvas(
             )
         }
 
-        // Helper for 64-point normalized log arrays
-        fun drawArrayCurve(points: List<Float>, color: Color, dashed: Boolean) {
+        fun drawArrayCurve(points: List<Float>, color: Color, style: Stroke) {
             if (points.size < 2) return
             arrayCurvePath.reset()
             val denom = points.size - 1
@@ -364,25 +418,37 @@ fun FrCurveCanvas(
                 val y = dbToY(db.toDouble(), h)
                 if (idx == 0) arrayCurvePath.moveTo(x, y) else arrayCurvePath.lineTo(x, y)
             }
-            drawPath(
-                path = arrayCurvePath,
-                color = color,
-                style = if (dashed) arrayDashedStroke else arraySolidStroke,
-            )
+            drawPath(path = arrayCurvePath, color = color, style = style)
         }
 
-        if (!compact && showRaw && rawResponsePointsDb.isNotEmpty()) {
-            drawArrayCurve(rawResponsePointsDb, rawColor, dashed = true)
+        if (!compact && showRaw && hasRawPoints) {
+            drawArrayCurve(rawResponsePointsDb, rawColor, rawDashedStroke)
         }
-        if (!compact && showTarget && targetResponsePointsDb.isNotEmpty()) {
-            drawArrayCurve(targetResponsePointsDb, targetColor, dashed = true)
-        }
-        if (resultPointsDb.size >= 2) {
-            drawArrayCurve(resultPointsDb, resultColor, dashed = false)
+        if (!compact && showTarget && targetResponsePointsDb.size >= 2) {
+            drawArrayCurve(targetResponsePointsDb, targetColor, targetDashedStroke)
         }
 
-        // Compensation Delta Curve + soft gradient fill
-        if (showDelta && curvePoints.size >= 2) {
+        if (drawFittedHero && fittedPoints.size >= 2) {
+            strokePath.reset()
+            fillPath.reset()
+            fittedPoints.forEachIndexed { idx, (f, db) ->
+                val x = freqToX(f, w)
+                val y = dbToY(db, h)
+                if (idx == 0) {
+                    strokePath.moveTo(x, y)
+                    fillPath.moveTo(x, h)
+                    fillPath.lineTo(x, y)
+                } else {
+                    strokePath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
+            }
+            fillPath.lineTo(w, h)
+            fillPath.close()
+
+            drawPath(path = fillPath, brush = fillBrush)
+            drawPath(path = strokePath, color = lineColor, style = heroStroke)
+        } else if (drawDeltaFallback && curvePoints.size >= 2) {
             strokePath.reset()
             fillPath.reset()
             curvePoints.forEachIndexed { idx, (f, db) ->
@@ -400,15 +466,8 @@ fun FrCurveCanvas(
             fillPath.lineTo(w, zeroY)
             fillPath.close()
 
-            drawPath(
-                path = fillPath,
-                brush = fillBrush,
-            )
-            drawPath(
-                path = strokePath,
-                color = lineColor,
-                style = deltaStroke,
-            )
+            drawPath(path = fillPath, brush = fillBrush)
+            drawPath(path = strokePath, color = lineColor, style = heroStroke)
         }
 
         // Y-axis dB scale labels aligned with horizontal gridlines
@@ -430,7 +489,7 @@ fun FrCurveCanvas(
             }
         }
 
-        // PEQ band nodes locked directly onto the composite delta curve
+        // PEQ band nodes anchored onto the fitted hero curve (or delta fallback)
         if (bandNodes.isNotEmpty()) {
             bandNodes.forEach { node ->
                 val x = freqToX(node.freqHz, w)

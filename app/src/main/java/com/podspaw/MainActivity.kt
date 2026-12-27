@@ -8,6 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.podspaw.audio.engine.AutoEqEngineStatus
+import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.audio.eq.BuiltInProfileOverride
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.ControlsConfig
@@ -21,6 +25,8 @@ import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
+import com.podspaw.ui.shell.LocalPreviewAutoEqProMode
+import com.podspaw.ui.shell.LocalPreviewAutoEqState
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.MainShell
 import com.podspaw.ui.shell.PodsTab
@@ -111,8 +117,14 @@ private fun PreviewShell(
     tab: PodsTab = PodsTab.PODS,
     sub: SubDestination = SubDestination.NONE,
     stack: List<SubDestination> = emptyList(),
+    autoEqState: AutoEqUiState? = null,
+    autoEqProMode: Boolean? = null,
 ) {
-    CompositionLocalProvider(LocalPreviewPodsState provides state) {
+    CompositionLocalProvider(
+        LocalPreviewPodsState provides state,
+        LocalPreviewAutoEqState provides autoEqState,
+        LocalPreviewAutoEqProMode provides autoEqProMode,
+    ) {
         PodsTheme(darkOverride = dark, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
             MainShell(initialTab = tab, initialSub = sub, initialStack = stack)
         }
@@ -197,7 +209,59 @@ private fun AutoEqPhoneLightZhPreview() {
 @Preview(name = "Auto-EQ Phone Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun AutoEqPhoneDarkZhPreview() {
-    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.EQ)
+    val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+        ),
+        dark = true,
+        tab = PodsTab.EQ,
+        autoEqState = AutoEqUiState(
+            enabled = true,
+            bypassed = false,
+            airPodsConnected = true,
+            connectionStateKnown = true,
+            routedToAirPods = true,
+            audioRouteKnown = true,
+            activeProfile = pro3,
+            engineStatus = AutoEqEngineStatus.Active(127),
+            projectedPreampDb = pro3.preampDb,
+        ),
+        autoEqProMode = false,
+    )
+}
+
+@Preview(name = "Auto-EQ Pro Dark ZH", widthDp = 412, heightDp = 1120, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AutoEqProPro3DarkZhPreview() {
+    val factory = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+    val modifiedBands = factory.bands.mapIndexed { idx, band ->
+        if (idx == 0) band.copy(gainDb = 1.2) else band
+    }
+    val modified = factory.copy(bands = modifiedBands, preampDb = -3.0)
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+        ),
+        dark = true,
+        tab = PodsTab.EQ,
+        autoEqState = AutoEqUiState(
+            enabled = true,
+            bypassed = false,
+            airPodsConnected = true,
+            connectionStateKnown = true,
+            routedToAirPods = true,
+            audioRouteKnown = true,
+            activeProfile = modified,
+            builtInOverrides = mapOf(factory.id to BuiltInProfileOverride(modifiedBands, -3.0)),
+            engineStatus = AutoEqEngineStatus.Active(127),
+            projectedPreampDb = -3.0,
+            canUndo = true,
+        ),
+        autoEqProMode = true,
+    )
 }
 
 @Preview(name = "Phone Light Disconnected", widthDp = 412, heightDp = 915, showBackground = true)

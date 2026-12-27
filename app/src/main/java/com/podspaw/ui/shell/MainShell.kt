@@ -123,6 +123,12 @@ import kotlinx.coroutines.flow.map
 /** Optional override for deterministic Connected/Disconnected @Preview rendering. */
 val LocalPreviewPodsState = staticCompositionLocalOf<PodsUiState?> { null }
 
+/** Optional override for deterministic Auto-EQ @Preview rendering. */
+val LocalPreviewAutoEqState = staticCompositionLocalOf<AutoEqUiState?> { null }
+
+/** Optional override for deterministic Simple/Pro Auto-EQ @Preview rendering. */
+val LocalPreviewAutoEqProMode = staticCompositionLocalOf<Boolean?> { null }
+
 /**
  * Projects a [StateFlow] into a deduplicated slice [Flow] that emits only when
  * the selected slice value changes by structural equality.
@@ -153,9 +159,14 @@ fun <T> rememberPodsSlice(selector: (PodsUiState) -> T): T {
  */
 @Composable
 fun <T> rememberAutoEqSlice(selector: (AutoEqUiState) -> T): T {
-    val initial = remember(selector) { selector(PodsRepository.autoEq.state.value) }
-    val flow = remember(selector) { PodsRepository.autoEq.state.selectDistinct(selector) }
-    return flow.collectAsState(initial = initial).value
+    val preview = LocalPreviewAutoEqState.current
+    return if (preview != null) {
+        selector(preview)
+    } else {
+        val initial = remember(selector) { selector(PodsRepository.autoEq.state.value) }
+        val flow = remember(selector) { PodsRepository.autoEq.state.selectDistinct(selector) }
+        flow.collectAsState(initial = initial).value
+    }
 }
 
 enum class PodsTab(
