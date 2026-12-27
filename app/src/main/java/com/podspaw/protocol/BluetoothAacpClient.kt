@@ -206,12 +206,12 @@ class BluetoothAacpClient(
         }
     }
 
+    /**
+     * Reconnects AACP L2CAP only to a [device] that already has an active A2DP/HFP audio profile.
+     * Never scans bonded devices to open an orphan L2CAP link while audio stays on the speaker.
+     */
     @SuppressLint("MissingPermission")
-    fun reconnectNow() {
-        if (aacpSocket?.isConnected == true) {
-            bleScanner.start()
-            return
-        }
+    fun reconnectDevice(device: BluetoothDevice) {
         if (!PodsService.hasBluetoothPermissions(context)) {
             bleScanner.stop()
             reportDisconnectedIfNotDemo(DisconnectReason.MISSING_PERMISSION)
@@ -225,11 +225,6 @@ class BluetoothAacpClient(
         }
         cancel(deviceAddress = null, stopBle = false)
         bleScanner.restart()
-        val device = findPairedAirPods(adapter)
-        if (device == null) {
-            reportDisconnectedIfNotDemo(DisconnectReason.NO_PAIRED_DEVICE)
-            return
-        }
         connect(device)
     }
 

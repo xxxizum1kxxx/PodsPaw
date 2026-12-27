@@ -28,6 +28,7 @@
     <string name="action_open_app_settings">Open app settings</string>
     <string name="action_open_bt_settings">Bluetooth settings</string>
     <string name="action_reconnect">Reconnect</string>
+    <string name="reconnect_connect_bt_audio_toast">Connect AirPods audio in Bluetooth settings first.</string>
 
     <!-- Listening modes -->
     <string name="mode_off">Off</string>

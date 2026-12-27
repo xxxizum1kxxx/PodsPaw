@@ -25,6 +25,8 @@ import android.media.audiofx.AudioEffect
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.podspaw.R
 import com.podspaw.audio.engine.ActiveMediaSessionTracker
@@ -48,6 +50,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Companion service uniting:
@@ -92,8 +96,7 @@ class PodsService : Service() {
                     }
                 }
                 ACTION_RECONNECT -> {
-                    aacpClient.reconnectNow()
-                    syncSurface()
+                    handleManualReconnect()
                 }
             }
         }
@@ -209,39 +212,101 @@ class PodsService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun queryConnectedProfiles() {
+    private fun handleManualReconnect() {
+        DiagnosticsLog.log("Service", "Reconnect requested")
+        queryConnectedProfiles(
+            userInitiated = true,
+            onNoActiveAudioProfile = {
+                DiagnosticsLog.log(
+                    "Service",
+                    "Reconnect skipped: AirPods audio (A2DP/HFP) not connected; opening Bluetooth settings",
+                )
+                aacpClient.cancel(deviceAddress = null, stopBle = false)
+                if (!PodsRepository.state.value.previewDemoMode) {
+                    PodsRepository.onDisconnected(DisconnectReason.NONE)
+                }
+                serviceScope.launch {
+                    Toast.makeText(
+                        applicationContext,
+                        R.string.reconnect_connect_bt_audio_toast,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    runCatching {
+                        startActivity(
+                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                    syncSurface()
+                }
+            },
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun queryConnectedProfiles(
+        userInitiated: Boolean = false,
+        onNoActiveAudioProfile: (() -> Unit)? = null,
+    ) {
         if (serviceDestroyed) return
-        if (!AppSettings.autoConnectEnabled.value) return
+        if (!userInitiated && !AppSettings.autoConnectEnabled.value) return
         if (!BluetoothAacpClient.hasBluetoothConnectPermission(this)) {
             DiagnosticsLog.log("Service", "Skipping active profile check (BLUETOOTH_CONNECT not granted)")
+            if (userInitiated) aacpClient.evaluateInitialConnectionState()
             return
         }
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
-        if (!adapter.isEnabled) return
+        if (!adapter.isEnabled) {
+            if (userInitiated) aacpClient.evaluateInitialConnectionState()
+            return
+        }
 
         val profiles = listOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)
+        val remaining = AtomicInteger(profiles.size)
+        val matchedAudioDevice = AtomicBoolean(false)
         for (profile in profiles) {
             val listener = object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(connectedProfile: Int, proxy: BluetoothProfile) {
                     try {
-                        if (serviceDestroyed || !AppSettings.autoConnectEnabled.value) return
+                        if (serviceDestroyed || (!userInitiated && !AppSettings.autoConnectEnabled.value)) return
                         val devices = runCatching { proxy.connectedDevices }.getOrDefault(emptyList())
+                        val airPodsDevice = devices.firstOrNull { BluetoothAacpClient.isAirPodsDevice(it) }
                         val candidates = devices.mapNotNull { device ->
                             rememberDevice(device)
                             toCandidate(device)
                         }
-                        bluetoothCoordinator.onProfileConnectedDevices(candidates, connectedProfile)
+                        if (airPodsDevice != null) {
+                            if (matchedAudioDevice.compareAndSet(false, true)) {
+                                rememberDevice(airPodsDevice)
+                                if (userInitiated) {
+                                    aacpClient.reconnectDevice(airPodsDevice)
+                                } else {
+                                    bluetoothCoordinator.onProfileConnectedDevices(candidates, connectedProfile)
+                                }
+                            } else if (!userInitiated) {
+                                bluetoothCoordinator.onProfileConnectedDevices(candidates, connectedProfile)
+                            }
+                        } else if (!userInitiated) {
+                            bluetoothCoordinator.onProfileConnectedDevices(candidates, connectedProfile)
+                        }
                     } finally {
                         runCatching { adapter.closeProfileProxy(connectedProfile, proxy) }
+                        if (remaining.decrementAndGet() == 0 && !matchedAudioDevice.get()) {
+                            onNoActiveAudioProfile?.invoke()
+                        }
                     }
                 }
 
                 override fun onServiceDisconnected(disconnectedProfile: Int) = Unit
             }
-            runCatching { adapter.getProfileProxy(applicationContext, listener, profile) }
+            val requested = runCatching { adapter.getProfileProxy(applicationContext, listener, profile) }
                 .onFailure { t ->
                     DiagnosticsLog.log("Service", "getProfileProxy($profile) failed: ${t.message}")
                 }
+                .getOrDefault(false)
+            if (!requested && remaining.decrementAndGet() == 0 && !matchedAudioDevice.get()) {
+                onNoActiveAudioProfile?.invoke()
+            }
         }
     }
 
@@ -384,9 +449,7 @@ class PodsService : Service() {
                 }
             }
             ACTION_RECONNECT -> {
-                DiagnosticsLog.log("Service", "Reconnect requested")
-                aacpClient.reconnectNow()
-                queryConnectedProfiles()
+                handleManualReconnect()
             }
             ACTION_CHECK_ACTIVE_PROFILES,
             null,
