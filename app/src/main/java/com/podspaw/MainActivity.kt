@@ -159,6 +159,35 @@ private fun DashboardTransparencyDarkZhPreview() {
     )
 }
 
+@Preview(name = "Phone Dark Adaptive ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardAdaptiveDarkZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            listeningMode = ListeningMode.ADAPTIVE,
+            adaptiveStrength = 64,
+        ),
+        dark = true,
+        tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "Compact Phone Dark ZH", widthDp = 360, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardCompactPhoneZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            listeningMode = ListeningMode.TRANSPARENCY,
+        ),
+        dark = true,
+        tab = PodsTab.PODS,
+    )
+}
+
 @Preview(name = "Auto-EQ Phone Light ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun AutoEqPhoneLightZhPreview() {

@@ -1,9 +1,11 @@
 package com.podspaw
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.podspaw.feature.dashboard.listeningModeButtonWeight
+import com.podspaw.feature.dashboard.verticalModeButtonShapes
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.ExpressiveColorSchemeFactory
 import com.podspaw.ui.theme.PageBackdrop
@@ -115,5 +117,20 @@ class UiContrastAndLayoutTest {
         assertTrue("Adaptive should widen slightly over Off", enAdaptive > enOff)
         assertTrue("Transparency should widen cleanly over Adaptive", enTransparency > enAdaptive)
         assertTrue("Transparency weight should stay bounded", enTransparency <= 1.50f)
+    }
+
+    @Test
+    fun verticalModeButtonShapesProduceContinuousStackAndPillCheckedState() {
+        val single = verticalModeButtonShapes(0, 1)
+        assertEquals(CircleShape, single.checkedShape)
+        assertNotEquals(single.shape, single.pressedShape)
+
+        val four = (0 until 4).map { verticalModeButtonShapes(it, 4) }
+        four.forEach { shapes ->
+            assertEquals("Checked vertical mode button should morph to pill", CircleShape, shapes.checkedShape)
+        }
+        assertNotEquals("Top and bottom vertical buttons should have distinct outer corners", four[0].shape, four[3].shape)
+        assertEquals("Middle vertical buttons should share uniform inner corners", four[1].shape, four[2].shape)
+        assertNotEquals("Top button should differ from middle buttons", four[0].shape, four[1].shape)
     }
 }
