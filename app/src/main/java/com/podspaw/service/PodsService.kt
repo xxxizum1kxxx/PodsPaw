@@ -29,6 +29,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.podspaw.PodsPawApplication
 import com.podspaw.R
 import com.podspaw.audio.engine.ActiveMediaSessionTracker
 import com.podspaw.audio.eq.TargetCurve
@@ -544,6 +545,10 @@ class PodsService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val startedFromBackground = intent?.getBooleanExtra(EXTRA_STARTED_FROM_BACKGROUND, false) == true
+        if (startedFromBackground) {
+            promoteToForegroundIfNeeded()
+        }
         when (intent?.action) {
             ACTION_SET_MODE -> {
                 promoteToForegroundIfNeeded()
@@ -589,19 +594,11 @@ class PodsService : Service() {
     ): Notification? {
         if (isForeground) return null
         val showActions = AppSettings.liveNotificationActions.value
-        val notification = if (state.isConnected) {
-            notificationManager.buildLiveNotification(
-                state = state,
-                activeEqCurve = activeEqCurve,
-                showActions = showActions,
-            )
-        } else {
-            notificationManager.buildLiveNotification(
-                title = state.deviceName.ifBlank { getString(R.string.app_name) },
-                body = getString(R.string.status_disconnected),
-                showActions = false,
-            )
-        }
+        val notification = notificationManager.buildLiveNotification(
+            state = state,
+            activeEqCurve = activeEqCurve,
+            showActions = state.isConnected && showActions,
+        )
         return try {
             startForeground(
                 PodsNotificationManager.NOTIF_ID_LIVE_STATUS,
@@ -631,10 +628,14 @@ class PodsService : Service() {
         val state = PodsRepository.state.value
         val eqCurve = PodsRepository.activeEqCurve()
         var fallbackLiveNotification: Notification? = null
+        val keepStandbyForeground = AppSettings.liveNotificationEnabled.value &&
+            AppSettings.silentStandbyMonitor.value &&
+            AppSettings.autoConnectEnabled.value
+        val hasActiveProbe = aacpClient.activeDeviceAddress != null
 
-        if (state.isConnected && AppSettings.liveNotificationEnabled.value) {
+        if ((state.isConnected && AppSettings.liveNotificationEnabled.value) || keepStandbyForeground) {
             fallbackLiveNotification = promoteToForegroundIfNeeded(state = state, activeEqCurve = eqCurve)
-        } else if (isForeground && (!AppSettings.liveNotificationEnabled.value || !AppSettings.silentStandbyMonitor.value)) {
+        } else if (isForeground && !hasActiveProbe) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
             notificationManager.onForegroundRemoved()
@@ -715,11 +716,21 @@ class PodsService : Service() {
         super.onDestroy()
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep the companion service alive when the user swipes the UI task from Recents
+        // so AirPods auto-connect and background ear-detection continue working.
+        if (AppSettings.autoConnectEnabled.value) {
+            syncSurface()
+        }
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
         private const val AUTO_A2DP_CONNECT_COOLDOWN_MS = 4_000L
         private const val MANUAL_RECONNECT_TIMEOUT_MS = 6_500L
+        private const val EXTRA_STARTED_FROM_BACKGROUND = "started_from_background"
         const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
         const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
         const val EXTRA_MODE_CODE = "mode_code"
@@ -732,27 +743,47 @@ class PodsService : Service() {
                 ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
                 PackageManager.PERMISSION_GRANTED
 
-        fun startIfNeeded(context: Context) {
-            if (!AppSettings.autoConnectEnabled.value) return
-            runCatching {
-                val intent = Intent(context, PodsService::class.java)
-                    .setAction(ACTION_CHECK_ACTIVE_PROFILES)
-                context.startService(intent)
-            }.onFailure { t ->
-                DiagnosticsLog.log("Service", "startService skipped: ${t.message}")
+        private fun startServiceSafely(context: Context, intent: Intent, fromBackground: Boolean) {
+            if (fromBackground) {
+                intent.putExtra(EXTRA_STARTED_FROM_BACKGROUND, true)
+                runCatching {
+                    ContextCompat.startForegroundService(context, intent)
+                }.onFailure { t ->
+                    DiagnosticsLog.log("Service", "startForegroundService blocked (${intent.action}): ${t.message}")
+                    runCatching { context.startService(intent.putExtra(EXTRA_STARTED_FROM_BACKGROUND, false)) }
+                        .onFailure { fallbackErr ->
+                            DiagnosticsLog.log("Service", "startService fallback skipped: ${fallbackErr.message}")
+                        }
+                }
+            } else {
+                runCatching {
+                    context.startService(intent)
+                }.onFailure { t ->
+                    DiagnosticsLog.log("Service", "startService skipped (${intent.action}): ${t.message}")
+                }
             }
         }
 
-        fun startForDevice(context: Context, device: BluetoothDevice) {
+        fun startIfNeeded(
+            context: Context,
+            fromBackground: Boolean = !PodsPawApplication.hasVisibleActivity,
+        ) {
             if (!AppSettings.autoConnectEnabled.value) return
-            runCatching {
-                val intent = Intent(context, PodsService::class.java)
-                    .setAction(ACTION_CONNECT_DEVICE)
-                    .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
-                context.startService(intent)
-            }.onFailure { t ->
-                DiagnosticsLog.log("Service", "startForDevice skipped: ${t.message}")
-            }
+            val intent = Intent(context, PodsService::class.java)
+                .setAction(ACTION_CHECK_ACTIVE_PROFILES)
+            startServiceSafely(context, intent, fromBackground)
+        }
+
+        fun startForDevice(
+            context: Context,
+            device: BluetoothDevice,
+            fromBackground: Boolean = !PodsPawApplication.hasVisibleActivity,
+        ) {
+            if (!AppSettings.autoConnectEnabled.value) return
+            val intent = Intent(context, PodsService::class.java)
+                .setAction(ACTION_CONNECT_DEVICE)
+                .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
+            startServiceSafely(context, intent, fromBackground)
         }
 
         fun requestReconnect(context: Context) {
