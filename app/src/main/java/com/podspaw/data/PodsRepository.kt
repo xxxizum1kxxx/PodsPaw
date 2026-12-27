@@ -53,7 +53,14 @@ object PodsRepository {
     fun setListeningMode(mode: ListeningMode, fromRemote: Boolean = false) {
         if (!fromRemote && !_state.value.isConnected) return
         _state.update { it.copy(listeningMode = mode) }
-        if (!fromRemote) emitAacp(AacpPacketCodec.encodeListeningMode(mode))
+        if (!fromRemote) {
+            if (mode == ListeningMode.OFF) {
+                // AirPods Pro 2/3 & AirPods 4 firmware defaults ALLOW_OFF_OPTION (0x34) to
+                // disabled (0x02) and rejects LISTENING_MODE=0x01 unless 0x34=0x01 is enabled.
+                emitAacp(AacpPacketCodec.encodeAllowOffOption(true))
+            }
+            emitAacp(AacpPacketCodec.encodeListeningMode(mode))
+        }
         DiagnosticsLog.log("Pods", "Listening mode → $mode")
         notifyObserver()
     }
@@ -200,6 +207,7 @@ object PodsRepository {
             emitAacp(AacpPacketCodec.encodeSleepDetection(after.pauseOnSleep))
         }
         if (after.allowOffListeningMode != before.allowOffListeningMode) {
+            AppSettings.set(AppSettings.allowOffListeningMode, after.allowOffListeningMode)
             emitAacp(AacpPacketCodec.encodeAllowOffOption(after.allowOffListeningMode))
         }
         if (after.optimizedBatteryCharging != before.optimizedBatteryCharging) {
@@ -338,6 +346,7 @@ object PodsRepository {
         headGestures: Boolean,
         leftPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
         rightPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
+        allowOffListeningMode: Boolean = true,
     ) {
         _state.update {
             it.copy(
@@ -345,6 +354,7 @@ object PodsRepository {
                     headGesturesEnabled = headGestures,
                     leftPressAndHold = leftPressAndHold,
                     rightPressAndHold = rightPressAndHold,
+                    allowOffListeningMode = allowOffListeningMode,
                 ),
             )
         }

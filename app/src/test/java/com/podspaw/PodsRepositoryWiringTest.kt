@@ -255,6 +255,27 @@ class PodsRepositoryWiringTest {
     }
 
     @Test
+    fun setListeningModeOffEnablesAllowOffOptionBeforeRequestingOff() {
+        sentAacp.clear()
+        PodsRepository.setListeningMode(ListeningMode.OFF)
+
+        val cmds = controlPackets()
+        val allowOffIdx = cmds.indexOfFirst {
+            it.first == ControlCommandId.ALLOW_OFF_OPTION && it.second[0] == 0x01.toByte()
+        }
+        val modeOffIdx = cmds.indexOfFirst {
+            it.first == ControlCommandId.LISTENING_MODE && it.second[0] == ListeningMode.OFF.code
+        }
+        assertTrue("Expected ALLOW_OFF_OPTION(0x01) before OFF listening mode", allowOffIdx >= 0)
+        assertTrue("Expected LISTENING_MODE(OFF) packet", modeOffIdx > allowOffIdx)
+
+        PodsRepository.updateControls { it.copy(allowOffListeningMode = false) }
+        assertFalse(AppSettings.allowOffListeningMode.value)
+        PodsRepository.updateControls { it.copy(allowOffListeningMode = true) }
+        assertTrue(AppSettings.allowOffListeningMode.value)
+    }
+
+    @Test
     fun rightPressAndHoldEditEncodesRightWithoutOverwritingLeft() {
         PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_MODE, byteArrayOf(0x01, 0x05))
         sentAacp.clear()

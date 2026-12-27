@@ -447,9 +447,14 @@ class BluetoothAacpClient(
                     delay(150L)
                     if (activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
                         val c = PodsRepository.state.value.controls
+                        if (c.allowOffListeningMode) {
+                            Log.d("PodsPawAACP", "TX allowOffOption (0x34 = 0x01)")
+                            send(AacpPacketCodec.encodeAllowOffOption(true))
+                            delay(100L)
+                        }
                         val longCust = c.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
                             c.rightPressAndHold != StemPressAction.NOISE_CONTROL
-                        if (longCust) {
+                        if (longCust && activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
                             Log.d(
                                 "PodsPawAACP",
                                 "TX stem customization (L=${c.leftPressAndHold}, R=${c.rightPressAndHold})",

@@ -75,6 +75,7 @@ class PodsPawApplication : Application() {
             headGestures = AppSettings.headGesturesEnabled.value,
             leftPressAndHold = leftHold,
             rightPressAndHold = rightHold,
+            allowOffListeningMode = AppSettings.allowOffListeningMode.value,
         )
 
         refreshCompatibilityState()
