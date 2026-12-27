@@ -121,7 +121,9 @@
     <string name="eq_layer_target">目标</string>
     <string name="eq_layer_delta">补偿</string>
     <string name="eq_layer_result">结果</string>
-    <string name="eq_tilt_section">JM-1 个性微调</string>
+    <string name="eq_layer_raw_curve">原始曲线</string>
+    <string name="eq_layer_target_curve">目标曲线</string>
+    <string name="eq_tilt_section">个性微调</string>
     <string name="eq_bass_shelf">低频量感</string>
     <string name="eq_spectral_tilt">频谱倾斜</string>
     <string name="eq_treble_guard">8 kHz 以上保护</string>
@@ -150,15 +152,20 @@
     <string name="eq_tone_warmth">暖度</string>
     <string name="eq_preset_balanced">均衡</string>
     <string name="eq_preset_neutral">中性</string>
-    <string name="eq_preset_harman">哈曼</string>
+    <string name="eq_preset_harman">动感（哈曼）</string>
     <string name="eq_preset_flat">平直</string>
     <string name="eq_preset_warm">温暖</string>
     <string name="eq_preset_smooth">柔和</string>
     <string name="eq_preset_custom">自定义</string>
     <string name="eq_undo">撤销</string>
     <string name="eq_reset">重置</string>
+    <string name="eq_restore">还原</string>
+    <string name="eq_add_profile">添加配置</string>
+    <string name="eq_custom_profile_prefix">自定义</string>
+    <string name="eq_bands_empty_hint">当前为全 0 平直配置，点击下方添加频段开始调音。</string>
     <string name="eq_band_deleted">已删除频段</string>
     <string name="eq_profile_reset">已恢复默认曲线</string>
+    <string name="eq_profile_restored">已还原默认配置</string>
     <string name="eq_undone">已撤销</string>
 
     <!-- Controls & Hearing -->

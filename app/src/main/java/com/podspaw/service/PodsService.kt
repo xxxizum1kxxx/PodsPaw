@@ -614,6 +614,7 @@ class PodsService : Service() {
     private fun promoteToForegroundIfNeeded(
         state: PodsUiState = PodsRepository.state.value,
         activeEqCurve: TargetCurve? = PodsRepository.activeEqCurve(),
+        activeEqCustomName: String? = PodsRepository.activeEqCustomName(),
     ): Notification? {
         if (isForeground) return null
         val showActions = AppSettings.liveNotificationActions.value
@@ -621,6 +622,7 @@ class PodsService : Service() {
             state = state,
             activeEqCurve = activeEqCurve,
             showActions = state.isConnected && showActions,
+            activeEqCustomName = activeEqCustomName,
         )
         return try {
             startForeground(
@@ -634,6 +636,7 @@ class PodsService : Service() {
                     state = state,
                     activeEqCurve = activeEqCurve,
                     showActions = showActions,
+                    activeEqCustomName = activeEqCustomName,
                 )
             }
             null
@@ -650,6 +653,7 @@ class PodsService : Service() {
     private fun syncSurface() {
         val state = PodsRepository.state.value
         val eqCurve = PodsRepository.activeEqCurve()
+        val eqCustomName = PodsRepository.activeEqCustomName()
         var fallbackLiveNotification: Notification? = null
         val keepStandbyForeground = AppSettings.liveNotificationEnabled.value &&
             AppSettings.silentStandbyMonitor.value &&
@@ -657,13 +661,22 @@ class PodsService : Service() {
         val hasActiveProbe = aacpClient.activeDeviceAddress != null
 
         if ((state.isConnected && AppSettings.liveNotificationEnabled.value) || keepStandbyForeground) {
-            fallbackLiveNotification = promoteToForegroundIfNeeded(state = state, activeEqCurve = eqCurve)
+            fallbackLiveNotification = promoteToForegroundIfNeeded(
+                state = state,
+                activeEqCurve = eqCurve,
+                activeEqCustomName = eqCustomName,
+            )
         } else if (isForeground && !hasActiveProbe) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
             notificationManager.onForegroundRemoved()
         }
-        notificationManager.update(state, eqCurve, fallbackLiveNotification = fallbackLiveNotification)
+        notificationManager.update(
+            state,
+            eqCurve,
+            fallbackLiveNotification = fallbackLiveNotification,
+            activeEqCustomName = eqCustomName,
+        )
         PodsWidgetUpdater.updateAll(this, state)
     }
 

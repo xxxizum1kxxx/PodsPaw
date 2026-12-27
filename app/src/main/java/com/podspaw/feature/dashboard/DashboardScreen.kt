@@ -127,7 +127,7 @@ import com.podspaw.ui.theme.YoinMotionRole
 import com.podspaw.ui.theme.YoinMotionSpeed
 import com.podspaw.ui.theme.cardBorderColor
 import com.podspaw.ui.theme.cardContainerColor
-import com.podspaw.ui.theme.localizedDisplayName
+import com.podspaw.ui.theme.localizedFriendlyName
 import com.podspaw.ui.theme.modeActivePillColors
 import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.podsIsDark
@@ -1070,7 +1070,7 @@ private fun QuickAutoEqRow(
                     color = scheme.onSurfaceVariant,
                 )
                 Text(
-                    text = eqSlice.activeProfile.targetCurve.localizedDisplayName(),
+                    text = eqSlice.activeProfile.localizedFriendlyName(),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,

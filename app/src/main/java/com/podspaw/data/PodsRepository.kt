@@ -668,7 +668,13 @@ object PodsRepository {
         return eq.activeProfile.targetCurve
     }
 
-    fun activeEqTag(): String? = activeEqCurve()?.shortName
+    fun activeEqCustomName(): String? {
+        val eq = autoEq.state.value
+        if (!eq.enabled || eq.bypassed) return null
+        return if (!eq.activeProfile.isBuiltIn) eq.activeProfile.name.takeIf { it.isNotBlank() } else null
+    }
+
+    fun activeEqTag(): String? = activeEqCustomName() ?: activeEqCurve()?.simpleName
 
     private fun emitAacp(packet: ByteArray) {
         onSendAacpPacket?.invoke(packet)

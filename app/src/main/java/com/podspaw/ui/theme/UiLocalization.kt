@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.podspaw.R
+import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.PodsUiState
@@ -66,10 +67,41 @@ fun TargetCurve.shortNameRes(): Int = when (this) {
     TargetCurve.CUSTOM -> R.string.eq_curve_custom_short
 }
 
+@StringRes
+fun TargetCurve.simpleNameRes(): Int = when (this) {
+    TargetCurve.JM1_TILT -> R.string.eq_preset_balanced
+    TargetCurve.JM1_NEUTRAL -> R.string.eq_preset_neutral
+    TargetCurve.HARMAN_2019 -> R.string.eq_preset_harman
+    TargetCurve.REFERENCE_FLAT -> R.string.eq_preset_flat
+    TargetCurve.WARM_VOCAL -> R.string.eq_preset_warm
+    TargetCurve.SMOOTH_TREBLE -> R.string.eq_preset_smooth
+    TargetCurve.CUSTOM -> R.string.eq_preset_custom
+}
+
 @Composable
 fun TargetCurve.localizedDisplayName(): String = stringResource(displayNameRes())
 
+@Composable
+fun TargetCurve.localizedSimpleName(): String = stringResource(simpleNameRes())
+
+fun TargetCurve.localizedSimpleName(context: Context): String = context.getString(simpleNameRes())
+
 fun TargetCurve.localizedShortName(context: Context): String = context.getString(shortNameRes())
+
+@Composable
+fun AutoEqProfile.localizedFriendlyName(): String =
+    if (isBuiltIn) {
+        targetCurve.localizedSimpleName()
+    } else {
+        name.ifBlank { targetCurve.localizedSimpleName() }
+    }
+
+fun AutoEqProfile.localizedFriendlyName(context: Context): String =
+    if (isBuiltIn) {
+        targetCurve.localizedSimpleName(context)
+    } else {
+        name.ifBlank { targetCurve.localizedSimpleName(context) }
+    }
 
 @StringRes
 fun FilterType.labelRes(): Int = when (this) {

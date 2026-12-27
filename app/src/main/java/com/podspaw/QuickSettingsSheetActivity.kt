@@ -46,7 +46,7 @@ import com.podspaw.service.PodsService
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.PodsTheme
 import com.podspaw.ui.theme.localizedBatterySummary
-import com.podspaw.ui.theme.localizedDisplayName
+import com.podspaw.ui.theme.localizedFriendlyName
 import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.withTabularFigures
@@ -240,7 +240,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                 ) {
                                     Column {
                                         Text(
-                                            text = eqState.activeProfile.targetCurve.localizedDisplayName(),
+                                            text = eqState.activeProfile.localizedFriendlyName(),
                                             style = MaterialTheme.typography.bodyMedium,
                                         )
                                         if (eqState.inCallBypass) {

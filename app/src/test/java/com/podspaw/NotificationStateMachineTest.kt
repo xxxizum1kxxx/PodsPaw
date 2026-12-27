@@ -422,4 +422,26 @@ class NotificationStateMachineTest {
         assertEquals(1, afterReset.filterIsInstance<NotificationActionEffect.ShowLiveStatus>().size)
         assertEquals(1, afterReset.filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().size)
     }
+
+    @Test
+    fun customEqNameUpdatesAndDeduplicatesLiveStatus() {
+        val sm = NotificationStateMachine()
+        val connected = PodsUiState(
+            connectionState = ConnectionState.CONNECTED,
+            deviceName = "AirPods Pro 3",
+            listeningMode = ListeningMode.ANC,
+            leftBattery = bud(BatteryComponent.LEFT, 90),
+        )
+        val first = sm.evaluate(connected, true, true, false, true, 15, TargetCurve.CUSTOM, "自定义 1")
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertEquals("自定义 1", first.eqCustomName)
+
+        // Identical custom name deduplicates
+        assertTrue(sm.evaluate(connected, true, true, false, true, 15, TargetCurve.CUSTOM, "自定义 1").isEmpty())
+
+        // Renaming custom profile emits an updated live notification
+        val renamed = sm.evaluate(connected, true, true, false, true, 15, TargetCurve.CUSTOM, "Late Night")
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertEquals("Late Night", renamed.eqCustomName)
+    }
 }

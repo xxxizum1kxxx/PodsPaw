@@ -121,7 +121,9 @@
     <string name="eq_layer_target">Target</string>
     <string name="eq_layer_delta">Delta</string>
     <string name="eq_layer_result">Result</string>
-    <string name="eq_tilt_section">Personal JM-1 tilt</string>
+    <string name="eq_layer_raw_curve">Raw curve</string>
+    <string name="eq_layer_target_curve">Target curve</string>
+    <string name="eq_tilt_section">Personal tilt</string>
     <string name="eq_bass_shelf">Bass shelf</string>
     <string name="eq_spectral_tilt">Spectral tilt</string>
     <string name="eq_treble_guard">Guard above 8 kHz</string>
@@ -150,15 +152,20 @@
     <string name="eq_tone_warmth">Warmth</string>
     <string name="eq_preset_balanced">Balanced</string>
     <string name="eq_preset_neutral">Neutral</string>
-    <string name="eq_preset_harman">Harman</string>
+    <string name="eq_preset_harman">Dynamic (Harman)</string>
     <string name="eq_preset_flat">Flat</string>
     <string name="eq_preset_warm">Warm</string>
     <string name="eq_preset_smooth">Smooth</string>
     <string name="eq_preset_custom">Custom</string>
     <string name="eq_undo">Undo</string>
     <string name="eq_reset">Reset</string>
+    <string name="eq_restore">Restore</string>
+    <string name="eq_add_profile">Add profile</string>
+    <string name="eq_custom_profile_prefix">Custom</string>
+    <string name="eq_bands_empty_hint">Flat 0 dB profile. Add a band below to start tuning.</string>
     <string name="eq_band_deleted">Band deleted</string>
     <string name="eq_profile_reset">Reset to default</string>
+    <string name="eq_profile_restored">Restored to defaults</string>
     <string name="eq_undone">Undone</string>
 
     <!-- Controls & Hearing -->
