@@ -269,8 +269,8 @@ fun DashboardScreen(
             CalmHomeHeader(
                 compact = shortWindow,
                 modifier = Modifier.padding(
-                    top = if (shortWindow) 8.dp else 16.dp,
-                    bottom = if (shortWindow) 8.dp else 14.dp,
+                    top = if (shortWindow) 2.dp else 6.dp,
+                    bottom = if (shortWindow) 2.dp else 4.dp,
                 ),
             )
             Row(
@@ -282,7 +282,7 @@ fun DashboardScreen(
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomInset + 20.dp),
+                    contentPadding = PaddingValues(top = if (shortWindow) 16.dp else 22.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
                     item(key = "stage") { CalmModeStageSection(compact = shortWindow) }
@@ -291,7 +291,7 @@ fun DashboardScreen(
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomInset + 20.dp),
+                    contentPadding = PaddingValues(top = if (shortWindow) 16.dp else 22.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
                     item(key = "quick_eq") {
@@ -326,8 +326,8 @@ fun DashboardScreen(
                 modifier = Modifier.padding(
                     start = 16.dp,
                     end = 16.dp,
-                    top = if (tightPhone) 12.dp else 14.dp,
-                    bottom = if (tightPhone) 10.dp else 12.dp,
+                    top = if (tightPhone) 4.dp else 6.dp,
+                    bottom = if (tightPhone) 2.dp else 4.dp,
                 ),
             )
             Column(
@@ -339,7 +339,7 @@ fun DashboardScreen(
                     .padding(
                         start = 16.dp,
                         end = 16.dp,
-                        top = 4.dp,
+                        top = if (tightPhone) 18.dp else 22.dp,
                         bottom = bottomInset + if (tightPhone) 12.dp else 14.dp,
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
