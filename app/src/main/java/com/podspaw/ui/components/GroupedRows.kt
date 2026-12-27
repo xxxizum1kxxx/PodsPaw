@@ -1,5 +1,6 @@
 package com.podspaw.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,6 +110,7 @@ fun GroupedSwitchRow(
             },
         shape = shape,
         color = scheme.cardContainerColor(dark),
+        border = if (dark) null else BorderStroke(0.75.dp, scheme.cardBorderColor(dark = false).copy(alpha = 0.7f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -164,6 +166,7 @@ fun GroupedSegmentedRow(
             .alpha(if (enabled) 1f else 0.45f),
         shape = shape,
         color = scheme.cardContainerColor(dark),
+        border = if (dark) null else BorderStroke(0.75.dp, scheme.cardBorderColor(dark = false).copy(alpha = 0.7f)),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -246,6 +249,7 @@ fun GroupedMultiToggleRow(
             .alpha(if (enabled) 1f else 0.45f),
         shape = shape,
         color = scheme.cardContainerColor(dark),
+        border = if (dark) null else BorderStroke(0.75.dp, scheme.cardBorderColor(dark = false).copy(alpha = 0.7f)),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -327,6 +331,7 @@ fun GroupedActionRow(
             .then(clickMod),
         shape = shape,
         color = scheme.cardContainerColor(dark),
+        border = if (dark) null else BorderStroke(0.75.dp, scheme.cardBorderColor(dark = false).copy(alpha = 0.7f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
@@ -391,6 +396,7 @@ fun GroupedSliderRow(
             .alpha(if (enabled) 1f else 0.45f),
         shape = shape,
         color = scheme.cardContainerColor(dark),
+        border = if (dark) null else BorderStroke(0.75.dp, scheme.cardBorderColor(dark = false).copy(alpha = 0.7f)),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
