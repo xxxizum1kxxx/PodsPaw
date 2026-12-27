@@ -4,12 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -154,6 +158,8 @@ fun ControlsScreen(
 ) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
@@ -164,7 +170,6 @@ fun ControlsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
             CalmSubPageHeader(title = stringResource(R.string.entry_controls), onBack = onBack)
@@ -175,7 +180,7 @@ fun ControlsScreen(
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     if (showCycleMask) {
@@ -191,7 +196,7 @@ fun ControlsScreen(
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     item(key = "calls_audio") {
@@ -206,11 +211,14 @@ fun ControlsScreen(
             state = singleState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .readingWidth(max = 760.dp)
                 .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = statusTop + 12.dp,
+                bottom = navBottom + 32.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             item(key = "header") {

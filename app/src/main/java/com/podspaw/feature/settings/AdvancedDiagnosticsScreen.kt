@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -59,6 +62,8 @@ import com.podspaw.ui.theme.rememberRichHaptics
 fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
@@ -68,7 +73,6 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
             CalmSubPageHeader(
@@ -82,7 +86,7 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item { CompatibilityAndPreviewSection(shortWindow = shortWindow) }
@@ -90,7 +94,7 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item { DiagnosticsConsoleSection() }
@@ -102,11 +106,9 @@ fun AdvancedDiagnosticsScreen(onBack: () -> Unit) {
             state = singleState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .readingWidth(max = 760.dp)
                 .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = navBottom + 28.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item {

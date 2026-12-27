@@ -23,10 +23,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -314,12 +317,13 @@ fun MainShell(
         ProvideSeamBarField {
             SeamBarFieldShown(shown = !showSideRail && navStack.isEmpty())
             ExpressivePageBackground(modifier = Modifier.fillMaxSize()) {
+                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Box(modifier = Modifier.fillMaxSize()) {
                     val contentBlock: @Composable (Modifier) -> Unit = { mod ->
                         val bottomInset = when {
-                            showSideRail -> 0.dp
-                            shortWindow -> 76.dp
-                            else -> 96.dp
+                            showSideRail -> navBottom
+                            shortWindow -> navBottom + 76.dp
+                            else -> navBottom + 96.dp
                         }
                         CompositionLocalProvider(LocalBottomBarInset provides bottomInset) {
                             Box(modifier = mod) {
@@ -410,8 +414,7 @@ fun MainShell(
                                             ),
                                         ),
                                     )
-                                    .navigationBarsPadding()
-                                    .height(if (shortWindow) 72.dp else 92.dp),
+                                    .height(navBottom + if (shortWindow) 72.dp else 92.dp),
                             )
                             PodsFloatingNavBar(
                                 currentTab = currentTab,

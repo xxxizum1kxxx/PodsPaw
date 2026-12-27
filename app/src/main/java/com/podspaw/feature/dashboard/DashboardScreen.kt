@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +36,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -231,6 +233,7 @@ fun DashboardScreen(
     val wc = widthClass()
     val shortWindow = isShortWindow()
     val bottomInset = LocalBottomBarInset.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
@@ -253,14 +256,13 @@ fun DashboardScreen(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .padding(horizontal = outerPadH),
             horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
             LazyColumn(
                 state = leftState,
                 modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState, underStatusBar = true),
-                contentPadding = PaddingValues(top = topPad, bottom = bottomInset + 24.dp),
+                contentPadding = PaddingValues(top = statusTop + topPad, bottom = bottomInset + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 22.dp),
             ) {
                 item(key = "header") { CalmHomeHeader(compact = shortWindow) }
@@ -270,7 +272,7 @@ fun DashboardScreen(
             LazyColumn(
                 state = rightState,
                 modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState, underStatusBar = true),
-                contentPadding = PaddingValues(top = topPad + if (shortWindow) 0.dp else 44.dp, bottom = bottomInset + 24.dp),
+                contentPadding = PaddingValues(top = statusTop + topPad + if (shortWindow) 0.dp else 44.dp, bottom = bottomInset + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 22.dp),
             ) {
                 item(key = "quick_eq") {
@@ -292,11 +294,10 @@ fun DashboardScreen(
             state = singleState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .readingWidth(max = 720.dp)
                 .seamViewport(singleState, underStatusBar = true),
             contentPadding = PaddingValues(
-                start = 20.dp, end = 20.dp, top = 16.dp, bottom = bottomInset + 28.dp,
+                start = 20.dp, end = 20.dp, top = statusTop + 16.dp, bottom = bottomInset + 28.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -368,8 +369,9 @@ private fun CalmHomeHeader(compact: Boolean) {
         else -> stringResource(R.string.hero_not_connected_title)
     }
 
+    val titleStyle = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).seamText(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp).seamText(titleStyle.fontSize),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -404,7 +406,7 @@ private fun CalmHomeHeader(compact: Boolean) {
             }
             Text(
                 text = title,
-                style = if (compact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineLarge,
+                style = titleStyle,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface,
                 maxLines = 1,

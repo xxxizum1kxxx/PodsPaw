@@ -443,14 +443,15 @@ fun CalmSubPageHeader(
                 modifier = Modifier.size(20.dp),
             )
         }
+        val titleStyle = MaterialTheme.typography.headlineMedium
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineMedium,
+            style = titleStyle,
             fontWeight = FontWeight.SemiBold,
             color = scheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp).seamText(),
+            modifier = Modifier.padding(horizontal = 4.dp).seamText(titleStyle.fontSize),
         )
     }
 }

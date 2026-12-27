@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -222,6 +225,7 @@ fun AutoEqScreen() {
     val wc = widthClass()
     val shortWindow = isShortWindow()
     val bottomInset = LocalBottomBarInset.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val context = LocalContext.current
     val previewOverride = LocalPreviewPodsState.current
     val toast = rememberToast()
@@ -387,7 +391,7 @@ fun AutoEqScreen() {
                     modifier = Modifier
                         .weight(1.1f)
                         .fillMaxHeight()
-                        .seamViewport(leftListState, underStatusBar = true),
+                        .seamViewport(leftListState),
                     contentPadding = PaddingValues(top = 0.dp, bottom = bottomInset + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
@@ -431,7 +435,7 @@ fun AutoEqScreen() {
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .seamViewport(rightListState, underStatusBar = true),
+                        .seamViewport(rightListState),
                     contentPadding = PaddingValues(top = 0.dp, bottom = bottomInset + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
@@ -481,11 +485,10 @@ fun AutoEqScreen() {
             state = singleListState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .readingWidth(max = 720.dp)
                 .seamViewport(singleListState, underStatusBar = true),
             contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomInset + 24.dp,
+                start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = bottomInset + 24.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
@@ -743,11 +746,12 @@ private fun AutoEqHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val titleStyle = if (shortWindow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall
         Text(
             text = stringResource(R.string.eq_title),
-            style = if (shortWindow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
+            style = titleStyle,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.seamText(),
+            modifier = Modifier.seamText(titleStyle.fontSize),
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),

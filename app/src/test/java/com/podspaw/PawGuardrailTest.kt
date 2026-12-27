@@ -183,6 +183,26 @@ class PawGuardrailTest {
     }
 
     @Test
+    fun zeroDoubleStatusBarSeamInset() {
+        val srcRoot = File(projectRoot(), "app/src/main/java/com/podspaw")
+        val roots = listOf(File(srcRoot, "ui"), File(srcRoot, "feature"))
+        val doubleInsetRegex = Regex(
+            """\.statusBarsPadding\s*\(\s*\)(?:[^;{}]*?)\.seamViewport\s*\([^)]*underStatusBar\s*=\s*true""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        val violations = mutableListOf<String>()
+        roots.forEach { dir ->
+            dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+                val text = file.readText()
+                if (doubleInsetRegex.containsMatchIn(text)) {
+                    violations += "${file.relativeTo(srcRoot)}: combines .statusBarsPadding() with .seamViewport(..., underStatusBar = true)"
+                }
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
     fun zeroXposedReferencesInMainSources() {
         val root = projectRoot()
         val mainDir = File(root, "app/src/main")

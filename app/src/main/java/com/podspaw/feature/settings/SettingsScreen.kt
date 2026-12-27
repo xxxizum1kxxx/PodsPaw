@@ -6,11 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -117,6 +119,7 @@ fun SettingsScreen(
     val wc = widthClass()
     val shortWindow = isShortWindow()
     val bottomInset = LocalBottomBarInset.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
@@ -125,22 +128,22 @@ fun SettingsScreen(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
             horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
         ) {
             LazyColumn(
                 state = leftState,
                 modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState, underStatusBar = true),
-                contentPadding = PaddingValues(top = if (shortWindow) 8.dp else 16.dp, bottom = bottomInset + 24.dp),
+                contentPadding = PaddingValues(top = statusTop + if (shortWindow) 8.dp else 16.dp, bottom = bottomInset + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp),
             ) {
                 item(key = "header") {
+                    val titleStyle = if (shortWindow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium
                     Text(
                         text = stringResource(R.string.tab_settings),
-                        style = if (shortWindow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                        style = titleStyle,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.seamText(),
+                        modifier = Modifier.seamText(titleStyle.fontSize),
                     )
                 }
                 item(key = "preferences") {
@@ -154,7 +157,7 @@ fun SettingsScreen(
             LazyColumn(
                 state = rightState,
                 modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState, underStatusBar = true),
-                contentPadding = PaddingValues(top = if (shortWindow) 8.dp else 16.dp, bottom = bottomInset + 24.dp),
+                contentPadding = PaddingValues(top = statusTop + if (shortWindow) 8.dp else 16.dp, bottom = bottomInset + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp),
             ) {
                 item(key = "diagnostics_about") {
@@ -171,18 +174,18 @@ fun SettingsScreen(
             state = singleState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .readingWidth(max = 760.dp)
                 .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomInset + 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = bottomInset + 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item(key = "header") {
+                val titleStyle = MaterialTheme.typography.headlineSmall
                 Text(
                     text = stringResource(R.string.tab_settings),
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = titleStyle,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.seamText(),
+                    modifier = Modifier.seamText(titleStyle.fontSize),
                 )
             }
             item(key = "preferences") {

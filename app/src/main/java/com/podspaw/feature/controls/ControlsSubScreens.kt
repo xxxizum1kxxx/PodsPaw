@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -77,6 +80,8 @@ fun HeadTrackingScreen(onBack: () -> Unit) {
     }
     val wc = widthClass()
     val shortWindow = isShortWindow()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
@@ -86,7 +91,6 @@ fun HeadTrackingScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
             CalmSubPageHeader(
@@ -100,7 +104,7 @@ fun HeadTrackingScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     item(key = "head_dome") { HeadTrackingDomeSection() }
@@ -108,7 +112,7 @@ fun HeadTrackingScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     item(key = "head_tracking") { HeadTrackingToggleGroup() }
@@ -121,11 +125,9 @@ fun HeadTrackingScreen(onBack: () -> Unit) {
             state = singleState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .readingWidth(max = 760.dp)
                 .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = navBottom + 32.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             item(key = "header") {
@@ -303,6 +305,8 @@ private fun HeadGesturesGroup() {
 fun StemTimingScreen(onBack: () -> Unit) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
@@ -312,7 +316,6 @@ fun StemTimingScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
             CalmSubPageHeader(
@@ -326,7 +329,7 @@ fun StemTimingScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     item(key = "stem_press") { StemPressTimingGroup() }
@@ -334,7 +337,7 @@ fun StemTimingScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     item(key = "volume_control") { VolumeSwipeGroup() }
@@ -346,11 +349,9 @@ fun StemTimingScreen(onBack: () -> Unit) {
             state = singleState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .readingWidth(max = 760.dp)
                 .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = navBottom + 32.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             item(key = "header") {
@@ -439,6 +440,8 @@ private fun VolumeSwipeGroup() {
 fun CallsAndMicScreen(onBack: () -> Unit) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
@@ -448,7 +451,6 @@ fun CallsAndMicScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
             CalmSubPageHeader(
@@ -462,7 +464,7 @@ fun CallsAndMicScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     item(key = "calls") { CallsGroup() }
@@ -470,7 +472,7 @@ fun CallsAndMicScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     item(key = "mic") { MicrophoneGroup() }
@@ -482,11 +484,9 @@ fun CallsAndMicScreen(onBack: () -> Unit) {
             state = singleState,
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .readingWidth(max = 760.dp)
                 .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = navBottom + 32.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             item(key = "header") {
