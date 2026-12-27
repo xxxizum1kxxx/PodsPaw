@@ -807,7 +807,7 @@ class AutoEqControllerTest {
         assertEquals("JM-1 (5128 Tilt)", TargetCurve.JM1_TILT.displayName)
         assertEquals("Balanced", TargetCurve.JM1_TILT.simpleName)
         assertEquals("Neutral", TargetCurve.JM1_NEUTRAL.simpleName)
-        assertEquals("Harman", TargetCurve.HARMAN_2019.simpleName)
+        assertEquals("Dynamic (Harman)", TargetCurve.HARMAN_2019.simpleName)
         assertEquals("Warm", TargetCurve.WARM_VOCAL.simpleName)
 
         assertEquals("PK", FilterType.PEAKING.apoCode)

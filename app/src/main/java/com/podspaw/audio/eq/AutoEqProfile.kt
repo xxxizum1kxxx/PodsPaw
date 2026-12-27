@@ -36,7 +36,7 @@ enum class TargetCurve(
 ) {
     JM1_TILT("JM-1 (5128 Tilt)", "JM-1", "Balanced"),
     JM1_NEUTRAL("JM-1 Neutral", "JM-1 Flat", "Neutral"),
-    HARMAN_2019("Harman IE 2019v2", "Harman", "Harman"),
+    HARMAN_2019("Harman IE 2019v2", "Harman", "Dynamic (Harman)"),
     REFERENCE_FLAT("Reference Flat", "Flat", "Flat"),
     WARM_VOCAL("Warm Vocal", "Warm", "Warm"),
     SMOOTH_TREBLE("Smooth Treble", "Smooth", "Smooth"),

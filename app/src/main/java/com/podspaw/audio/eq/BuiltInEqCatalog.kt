@@ -3,10 +3,120 @@ package com.podspaw.audio.eq
 /**
  * Curated B&K 5128 compensation catalog fitted from real public **jaakkopasanen/AutoEq** (MIT)
  * CSV measurements and official targets (`JM-1 with Harman filters`, `Diffuse field 5128 -1dB/oct`,
- * `Harman in-ear 2019`), plus literature-grounded presets for AirPods Pro 3.
+ * `Harman in-ear 2019`, and a fatigue-free smooth-treble rolloff derived from JM-1 Tilt), plus
+ * literature-grounded estimates for AirPods Pro 3.
+ *
+ * Every model exposes the same 4 built-in target curves in canonical order:
+ * [TargetCurve.JM1_TILT], [TargetCurve.JM1_NEUTRAL], [TargetCurve.HARMAN_2019],
+ * [TargetCurve.SMOOTH_TREBLE], each carrying 64 log-spaced (20 Hz–20 kHz) raw & target FR points.
  */
 object BuiltInEqCatalog {
+    // --- Shared 64-point log-spaced (20 Hz–20 kHz) target curves ---
+    private val TARGET_JM1_TILT: List<Float> = listOf(
+        3.66f, 3.68f, 3.69f, 3.69f, 3.69f, 3.69f, 3.67f, 3.63f,
+        3.56f, 3.44f, 3.25f, 2.97f, 2.59f, 2.08f, 1.49f, 0.82f,
+        0.16f, -0.45f, -0.95f, -1.33f, -1.59f, -1.73f, -1.79f, -1.78f,
+        -1.72f, -1.62f, -1.49f, -1.33f, -1.13f, -0.88f, -0.61f, -0.33f,
+        -0.07f, 0.14f, 0.33f, 0.54f, 0.87f, 1.37f, 1.96f, 2.63f,
+        3.38f, 4.29f, 5.47f, 6.81f, 7.87f, 8.57f, 9.03f, 8.83f,
+        7.99f, 6.92f, 5.92f, 5.20f, 4.78f, 4.68f, 4.76f, 4.30f,
+        2.91f, 1.26f, -0.41f, -1.74f, -2.72f, -3.78f, -5.17f, -8.03f,
+    )
+
+    private val TARGET_JM1_NEUTRAL: List<Float> = listOf(
+        1.50f, 1.36f, 1.21f, 1.08f, 0.94f, 0.79f, 0.66f, 0.52f,
+        0.39f, 0.26f, 0.13f, 0.00f, -0.13f, -0.25f, -0.37f, -0.49f,
+        -0.60f, -0.71f, -0.81f, -0.90f, -0.97f, -1.03f, -1.07f, -1.10f,
+        -1.11f, -1.09f, -1.07f, -1.02f, -0.95f, -0.80f, -0.58f, -0.32f,
+        0.05f, 0.35f, 0.38f, 0.12f, 0.28f, 1.01f, 1.43f, 1.71f,
+        2.89f, 3.84f, 4.97f, 6.68f, 8.72f, 10.34f, 10.62f, 9.70f,
+        8.60f, 7.82f, 7.22f, 6.59f, 5.67f, 4.81f, 5.37f, 5.12f,
+        0.75f, 2.01f, -1.08f, -2.44f, -3.80f, -4.01f, -6.92f, -9.52f,
+    )
+
+    private val TARGET_HARMAN_2019: List<Float> = listOf(
+        8.46f, 8.54f, 8.57f, 8.57f, 8.56f, 8.49f, 8.34f, 8.08f,
+        7.69f, 7.20f, 6.71f, 6.09f, 5.43f, 4.82f, 4.16f, 3.45f,
+        2.77f, 2.09f, 1.48f, 0.94f, 0.39f, -0.11f, -0.49f, -0.72f,
+        -0.84f, -0.86f, -0.83f, -0.77f, -0.69f, -0.59f, -0.47f, -0.34f,
+        -0.16f, 0.06f, 0.30f, 0.60f, 0.98f, 1.52f, 2.23f, 3.08f,
+        4.02f, 5.22f, 6.66f, 7.97f, 9.13f, 9.89f, 10.24f, 10.20f,
+        9.87f, 9.39f, 8.80f, 8.21f, 7.64f, 6.75f, 5.42f, 3.79f,
+        1.70f, -0.64f, -2.96f, -5.14f, -7.15f, -9.43f, -13.49f, -19.76f,
+    )
+
+    // JM-1 Tilt with gentle fatigue-free treble rolloff starting above 3.5 kHz (-1.6 dB @ 6 kHz, -3.3 dB @ 8 kHz, -4.8 dB @ 14–20 kHz)
+    private val TARGET_SMOOTH_TREBLE: List<Float> = listOf(
+        3.66f, 3.68f, 3.69f, 3.69f, 3.69f, 3.69f, 3.67f, 3.63f,
+        3.56f, 3.44f, 3.25f, 2.97f, 2.59f, 2.08f, 1.49f, 0.82f,
+        0.16f, -0.45f, -0.95f, -1.33f, -1.59f, -1.73f, -1.79f, -1.78f,
+        -1.72f, -1.62f, -1.49f, -1.33f, -1.13f, -0.88f, -0.61f, -0.33f,
+        -0.07f, 0.14f, 0.33f, 0.54f, 0.87f, 1.37f, 1.96f, 2.63f,
+        3.38f, 4.29f, 5.47f, 6.81f, 7.87f, 8.57f, 9.03f, 8.83f,
+        7.92f, 6.63f, 5.28f, 4.11f, 3.18f, 2.52f, 2.03f, 1.02f,
+        -0.88f, -2.96f, -4.96f, -6.49f, -7.52f, -8.58f, -9.97f, -12.83f,
+    )
+
+    // --- Per-model 64-point log-spaced (20 Hz–20 kHz) raw FR measurements/estimates ---
+    private val RAW_PRO2: List<Float> = listOf(
+        4.54f, 4.54f, 4.60f, 4.56f, 4.51f, 4.43f, 4.33f, 4.15f,
+        3.88f, 3.42f, 2.85f, 2.26f, 1.71f, 1.23f, 0.83f, 0.43f,
+        0.13f, -0.14f, -0.36f, -0.48f, -0.61f, -0.76f, -0.75f, -0.67f,
+        -0.67f, -0.59f, -0.33f, 0.31f, 0.55f, 0.34f, 0.25f, 0.11f,
+        -0.32f, 0.03f, 0.16f, -0.23f, -0.28f, 0.03f, -0.01f, 0.23f,
+        1.36f, 2.15f, 2.92f, 3.41f, 4.11f, 5.16f, 5.59f, 5.03f,
+        3.99f, 3.27f, 2.94f, 3.28f, 4.77f, 5.45f, 4.78f, 2.90f,
+        -1.95f, -3.88f, -1.54f, -3.48f, -7.48f, -7.29f, -9.25f, -19.30f,
+    )
+
+    // Tail coupler dropouts above 16 kHz clamped to -18.0 dB so FR plots remain readable
+    private val RAW_PRO1: List<Float> = listOf(
+        0.16f, 0.41f, 0.74f, 1.09f, 1.42f, 1.70f, 1.84f, 1.92f,
+        1.87f, 1.72f, 1.44f, 1.11f, 0.68f, 0.14f, -0.43f, -0.85f,
+        -1.32f, -1.84f, -2.24f, -2.49f, -2.63f, -2.64f, -2.51f, -2.33f,
+        -2.17f, -2.12f, -1.98f, -1.50f, -1.23f, -0.73f, -0.25f, 0.07f,
+        0.26f, 0.25f, -0.05f, -0.28f, -0.08f, 0.62f, 1.41f, 1.81f,
+        1.75f, 2.19f, 3.28f, 4.51f, 5.31f, 5.71f, 5.81f, 5.40f,
+        4.43f, 3.46f, 3.51f, 5.04f, 6.00f, 2.55f, 1.81f, 0.73f,
+        -5.88f, -6.56f, -1.44f, -5.89f, -8.79f, -8.27f, -18.00f, -18.00f,
+    )
+
+    private val RAW_AP4_ANC: List<Float> = listOf(
+        -3.32f, -1.95f, -0.45f, 0.70f, 1.60f, 2.53f, 3.18f, 3.30f,
+        3.34f, 3.18f, 3.11f, 3.01f, 2.99f, 2.92f, 2.64f, 2.15f,
+        1.60f, 0.92f, 0.07f, -0.78f, -1.03f, -0.64f, -0.42f, -0.41f,
+        -0.52f, -0.78f, -0.88f, -0.71f, -0.55f, -0.45f, -0.65f, -0.61f,
+        -0.35f, 0.11f, 0.54f, 0.97f, 1.61f, 2.17f, 2.62f, 3.27f,
+        3.56f, 3.56f, 4.05f, 4.56f, 4.71f, 4.34f, 3.84f, 2.37f,
+        1.56f, 1.29f, 1.17f, 1.43f, 2.55f, 2.82f, 2.76f, 3.65f,
+        3.73f, 3.43f, 3.45f, 3.92f, -4.43f, -2.36f, -0.59f, -13.44f,
+    )
+
+    private val RAW_MAX: List<Float> = listOf(
+        6.42f, 6.17f, 5.88f, 5.55f, 5.25f, 4.94f, 4.51f, 4.33f,
+        4.57f, 4.39f, 4.11f, 3.78f, 3.18f, 2.44f, 1.71f, 1.09f,
+        0.72f, 0.52f, 0.24f, -0.16f, -0.29f, -0.23f, -0.32f, -0.52f,
+        -0.63f, -1.33f, -1.96f, -1.81f, -1.30f, -0.94f, -0.76f, -0.57f,
+        -0.25f, 0.16f, 0.55f, 0.87f, 1.15f, 1.29f, 1.14f, 0.85f,
+        0.62f, 1.04f, 2.18f, 3.64f, 5.15f, 6.72f, 7.70f, 6.93f,
+        4.26f, 3.51f, 0.76f, -2.56f, 1.87f, 3.07f, 3.12f, 3.97f,
+        6.62f, 2.43f, 3.53f, -2.21f, 0.32f, -5.20f, -8.63f, -10.31f,
+    )
+
+    // Self-consistent B&K 5128 estimate derived from TARGET_JM1_TILT minus pro3_jm1_tilt PEQ response
+    private val RAW_PRO3: List<Float> = listOf(
+        6.06f, 6.08f, 6.09f, 6.09f, 6.08f, 6.08f, 6.05f, 5.99f,
+        5.89f, 5.73f, 5.48f, 5.11f, 4.61f, 3.95f, 3.19f, 2.35f,
+        1.54f, 0.84f, 0.30f, -0.11f, -0.49f, -0.89f, -1.34f, -1.76f,
+        -2.13f, -2.46f, -2.73f, -2.87f, -2.79f, -2.48f, -2.02f, -1.52f,
+        -1.08f, -0.75f, -0.51f, -0.32f, -0.09f, 0.28f, 0.79f, 1.55f,
+        2.54f, 3.75f, 5.23f, 6.87f, 8.27f, 9.34f, 10.05f, 9.83f,
+        8.89f, 7.87f, 7.16f, 6.89f, 6.65f, 6.78f, 7.95f, 7.76f,
+        4.73f, 2.24f, 0.30f, -1.06f, -1.98f, -2.98f, -4.35f, -7.21f,
+    )
+
     val all: List<AutoEqProfile> = listOf(
+        // --- AirPods Pro 2 ---
         AutoEqProfile(
             id = "pro2_jm1_tilt",
             name = "AirPods Pro 2 → JM-1 (5128 Tilt)",
@@ -27,8 +137,8 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, 2.0, 0.75),
             ),
             sourceNote = "Rtings B&K 5128 (AutoEq, MIT), fit RMS 0.53 dB (20–7k Hz)",
-            rawResponsePointsDb = listOf(4.54f, 4.54f, 4.60f, 4.56f, 4.51f, 4.43f, 4.33f, 4.15f, 3.88f, 3.42f, 2.85f, 2.26f, 1.71f, 1.23f, 0.83f, 0.43f, 0.13f, -0.14f, -0.36f, -0.48f, -0.61f, -0.76f, -0.75f, -0.67f, -0.67f, -0.59f, -0.33f, 0.31f, 0.55f, 0.34f, 0.25f, 0.11f, -0.32f, 0.03f, 0.16f, -0.23f, -0.28f, 0.03f, -0.01f, 0.23f, 1.36f, 2.15f, 2.92f, 3.41f, 4.11f, 5.16f, 5.59f, 5.03f, 3.99f, 3.27f, 2.94f, 3.28f, 4.77f, 5.45f, 4.78f, 2.90f, -1.95f, -3.88f, -1.54f, -3.48f, -7.48f, -7.29f, -9.25f, -19.30f),
-            targetResponsePointsDb = listOf(3.66f, 3.68f, 3.69f, 3.69f, 3.69f, 3.69f, 3.67f, 3.63f, 3.56f, 3.44f, 3.25f, 2.97f, 2.59f, 2.08f, 1.49f, 0.82f, 0.16f, -0.45f, -0.95f, -1.33f, -1.59f, -1.73f, -1.79f, -1.78f, -1.72f, -1.62f, -1.49f, -1.33f, -1.13f, -0.88f, -0.61f, -0.33f, -0.07f, 0.14f, 0.33f, 0.54f, 0.87f, 1.37f, 1.96f, 2.63f, 3.38f, 4.29f, 5.47f, 6.81f, 7.87f, 8.57f, 9.03f, 8.83f, 7.99f, 6.92f, 5.92f, 5.20f, 4.78f, 4.68f, 4.76f, 4.30f, 2.91f, 1.26f, -0.41f, -1.74f, -2.72f, -3.78f, -5.17f, -8.03f),
+            rawResponsePointsDb = RAW_PRO2,
+            targetResponsePointsDb = TARGET_JM1_TILT,
         ),
         AutoEqProfile(
             id = "pro2_jm1_neutral",
@@ -50,8 +160,8 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, 2.0, 0.75),
             ),
             sourceNote = "Rtings B&K 5128 (AutoEq, MIT), fit RMS 0.55 dB (20–7k Hz)",
-            rawResponsePointsDb = listOf(4.54f, 4.54f, 4.60f, 4.56f, 4.51f, 4.43f, 4.33f, 4.15f, 3.88f, 3.42f, 2.85f, 2.26f, 1.71f, 1.23f, 0.83f, 0.43f, 0.13f, -0.14f, -0.36f, -0.48f, -0.61f, -0.76f, -0.75f, -0.67f, -0.67f, -0.59f, -0.33f, 0.31f, 0.55f, 0.34f, 0.25f, 0.11f, -0.32f, 0.03f, 0.16f, -0.23f, -0.28f, 0.03f, -0.01f, 0.23f, 1.36f, 2.15f, 2.92f, 3.41f, 4.11f, 5.16f, 5.59f, 5.03f, 3.99f, 3.27f, 2.94f, 3.28f, 4.77f, 5.45f, 4.78f, 2.90f, -1.95f, -3.88f, -1.54f, -3.48f, -7.48f, -7.29f, -9.25f, -19.30f),
-            targetResponsePointsDb = listOf(1.50f, 1.36f, 1.21f, 1.08f, 0.94f, 0.79f, 0.66f, 0.52f, 0.39f, 0.26f, 0.13f, -0.00f, -0.13f, -0.25f, -0.37f, -0.49f, -0.60f, -0.71f, -0.81f, -0.90f, -0.97f, -1.03f, -1.07f, -1.10f, -1.11f, -1.09f, -1.07f, -1.02f, -0.95f, -0.80f, -0.58f, -0.32f, 0.05f, 0.35f, 0.38f, 0.12f, 0.28f, 1.01f, 1.43f, 1.71f, 2.89f, 3.84f, 4.97f, 6.68f, 8.72f, 10.34f, 10.62f, 9.70f, 8.60f, 7.82f, 7.22f, 6.59f, 5.67f, 4.81f, 5.37f, 5.12f, 0.75f, 2.01f, -1.08f, -2.44f, -3.80f, -4.01f, -6.92f, -9.52f),
+            rawResponsePointsDb = RAW_PRO2,
+            targetResponsePointsDb = TARGET_JM1_NEUTRAL,
         ),
         AutoEqProfile(
             id = "pro2_harman_2019",
@@ -73,9 +183,33 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, -1.0, 0.75),
             ),
             sourceNote = "Rtings B&K 5128 (AutoEq, MIT), fit RMS 0.4 dB (20–7k Hz)",
-            rawResponsePointsDb = listOf(4.54f, 4.54f, 4.60f, 4.56f, 4.51f, 4.43f, 4.33f, 4.15f, 3.88f, 3.42f, 2.85f, 2.26f, 1.71f, 1.23f, 0.83f, 0.43f, 0.13f, -0.14f, -0.36f, -0.48f, -0.61f, -0.76f, -0.75f, -0.67f, -0.67f, -0.59f, -0.33f, 0.31f, 0.55f, 0.34f, 0.25f, 0.11f, -0.32f, 0.03f, 0.16f, -0.23f, -0.28f, 0.03f, -0.01f, 0.23f, 1.36f, 2.15f, 2.92f, 3.41f, 4.11f, 5.16f, 5.59f, 5.03f, 3.99f, 3.27f, 2.94f, 3.28f, 4.77f, 5.45f, 4.78f, 2.90f, -1.95f, -3.88f, -1.54f, -3.48f, -7.48f, -7.29f, -9.25f, -19.30f),
-            targetResponsePointsDb = listOf(8.46f, 8.54f, 8.57f, 8.57f, 8.56f, 8.49f, 8.34f, 8.08f, 7.69f, 7.20f, 6.71f, 6.09f, 5.43f, 4.82f, 4.16f, 3.45f, 2.77f, 2.09f, 1.48f, 0.94f, 0.39f, -0.11f, -0.49f, -0.72f, -0.84f, -0.86f, -0.83f, -0.77f, -0.69f, -0.59f, -0.47f, -0.34f, -0.16f, 0.06f, 0.30f, 0.60f, 0.98f, 1.52f, 2.23f, 3.08f, 4.02f, 5.22f, 6.66f, 7.97f, 9.13f, 9.89f, 10.24f, 10.20f, 9.87f, 9.39f, 8.80f, 8.21f, 7.64f, 6.75f, 5.42f, 3.79f, 1.70f, -0.64f, -2.96f, -5.14f, -7.15f, -9.43f, -13.49f, -19.76f),
+            rawResponsePointsDb = RAW_PRO2,
+            targetResponsePointsDb = TARGET_HARMAN_2019,
         ),
+        AutoEqProfile(
+            id = "pro2_smooth_treble",
+            name = "AirPods Pro 2 → Smooth Treble",
+            modelKey = "airpods_pro_2",
+            modelDisplayName = "AirPods Pro 2",
+            targetCurve = TargetCurve.SMOOTH_TREBLE,
+            preampDb = -4.1,
+            bands = listOf(
+                PeqBand(FilterType.LOW_SHELF, 105.0, -1.0, 0.71),
+                PeqBand(FilterType.PEAKING, 180.0, -1.0, 1.10),
+                PeqBand(FilterType.PEAKING, 360.0, -2.0, 1.10),
+                PeqBand(FilterType.PEAKING, 720.0, -0.5, 1.20),
+                PeqBand(FilterType.PEAKING, 1400.0, 1.0, 1.30),
+                PeqBand(FilterType.PEAKING, 2400.0, 1.5, 1.50),
+                PeqBand(FilterType.PEAKING, 3800.0, 3.5, 1.70),
+                PeqBand(FilterType.PEAKING, 5600.0, -1.5, 2.00),
+                PeqBand(FilterType.PEAKING, 8000.0, -4.5, 2.40),
+                PeqBand(FilterType.HIGH_SHELF, 11000.0, -4.0, 0.75),
+            ),
+            sourceNote = "Rtings B&K 5128 (AutoEq, MIT), smooth treble fit RMS 0.49 dB (20–8k Hz)",
+            rawResponsePointsDb = RAW_PRO2,
+            targetResponsePointsDb = TARGET_SMOOTH_TREBLE,
+        ),
+        // --- AirPods Pro 1 ---
         AutoEqProfile(
             id = "pro1_jm1_tilt",
             name = "AirPods Pro 1 → JM-1 (5128 Tilt)",
@@ -96,9 +230,31 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, 2.0, 0.75),
             ),
             sourceNote = "HypetheSonics B&K 5128 (AutoEq, MIT), fit RMS 0.48 dB (20–7k Hz)",
-            // Tail coupler dropouts above 16 kHz clamped to -18.0 dB so FR plots remain readable
-            rawResponsePointsDb = listOf(0.16f, 0.41f, 0.74f, 1.09f, 1.42f, 1.70f, 1.84f, 1.92f, 1.87f, 1.72f, 1.44f, 1.11f, 0.68f, 0.14f, -0.43f, -0.85f, -1.32f, -1.84f, -2.24f, -2.49f, -2.63f, -2.64f, -2.51f, -2.33f, -2.17f, -2.12f, -1.98f, -1.50f, -1.23f, -0.73f, -0.25f, 0.07f, 0.26f, 0.25f, -0.05f, -0.28f, -0.08f, 0.62f, 1.41f, 1.81f, 1.75f, 2.19f, 3.28f, 4.51f, 5.31f, 5.71f, 5.81f, 5.40f, 4.43f, 3.46f, 3.51f, 5.04f, 6.00f, 2.55f, 1.81f, 0.73f, -5.88f, -6.56f, -1.44f, -5.89f, -8.79f, -8.27f, -18.00f, -18.00f),
-            targetResponsePointsDb = listOf(3.66f, 3.68f, 3.69f, 3.69f, 3.69f, 3.69f, 3.67f, 3.63f, 3.56f, 3.44f, 3.25f, 2.97f, 2.59f, 2.08f, 1.49f, 0.82f, 0.16f, -0.45f, -0.95f, -1.33f, -1.59f, -1.73f, -1.79f, -1.78f, -1.72f, -1.62f, -1.49f, -1.33f, -1.13f, -0.88f, -0.61f, -0.33f, -0.07f, 0.14f, 0.33f, 0.54f, 0.87f, 1.37f, 1.96f, 2.63f, 3.38f, 4.29f, 5.47f, 6.81f, 7.87f, 8.57f, 9.03f, 8.83f, 7.99f, 6.92f, 5.92f, 5.20f, 4.78f, 4.68f, 4.76f, 4.30f, 2.91f, 1.26f, -0.41f, -1.74f, -2.72f, -3.78f, -5.17f, -8.03f),
+            rawResponsePointsDb = RAW_PRO1,
+            targetResponsePointsDb = TARGET_JM1_TILT,
+        ),
+        AutoEqProfile(
+            id = "pro1_jm1_neutral",
+            name = "AirPods Pro 1 → JM-1 Neutral",
+            modelKey = "airpods_pro_1",
+            modelDisplayName = "AirPods Pro 1",
+            targetCurve = TargetCurve.JM1_NEUTRAL,
+            preampDb = -4.0,
+            bands = listOf(
+                PeqBand(FilterType.LOW_SHELF, 105.0, -2.0, 0.71),
+                PeqBand(FilterType.PEAKING, 180.0, 0.5, 1.10),
+                PeqBand(FilterType.PEAKING, 360.0, -0.5, 1.10),
+                PeqBand(FilterType.PEAKING, 720.0, -1.0, 1.20),
+                PeqBand(FilterType.PEAKING, 1400.0, -1.5, 1.30),
+                PeqBand(FilterType.PEAKING, 2400.0, 1.5, 1.50),
+                PeqBand(FilterType.PEAKING, 3800.0, 3.5, 1.70),
+                PeqBand(FilterType.PEAKING, 5600.0, -1.5, 2.00),
+                PeqBand(FilterType.PEAKING, 8000.0, 1.0, 2.40),
+                PeqBand(FilterType.HIGH_SHELF, 11000.0, 0.5, 0.75),
+            ),
+            sourceNote = "HypetheSonics B&K 5128 (AutoEq, MIT), fit RMS 0.64 dB (20–7k Hz)",
+            rawResponsePointsDb = RAW_PRO1,
+            targetResponsePointsDb = TARGET_JM1_NEUTRAL,
         ),
         AutoEqProfile(
             id = "pro1_harman_2019",
@@ -120,10 +276,33 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, 0.5, 0.75),
             ),
             sourceNote = "HypetheSonics B&K 5128 (AutoEq, MIT), fit RMS 0.63 dB (20–7k Hz)",
-            // Tail coupler dropouts above 16 kHz clamped to -18.0 dB so FR plots remain readable
-            rawResponsePointsDb = listOf(0.16f, 0.41f, 0.74f, 1.09f, 1.42f, 1.70f, 1.84f, 1.92f, 1.87f, 1.72f, 1.44f, 1.11f, 0.68f, 0.14f, -0.43f, -0.85f, -1.32f, -1.84f, -2.24f, -2.49f, -2.63f, -2.64f, -2.51f, -2.33f, -2.17f, -2.12f, -1.98f, -1.50f, -1.23f, -0.73f, -0.25f, 0.07f, 0.26f, 0.25f, -0.05f, -0.28f, -0.08f, 0.62f, 1.41f, 1.81f, 1.75f, 2.19f, 3.28f, 4.51f, 5.31f, 5.71f, 5.81f, 5.40f, 4.43f, 3.46f, 3.51f, 5.04f, 6.00f, 2.55f, 1.81f, 0.73f, -5.88f, -6.56f, -1.44f, -5.89f, -8.79f, -8.27f, -18.00f, -18.00f),
-            targetResponsePointsDb = listOf(8.46f, 8.54f, 8.57f, 8.57f, 8.56f, 8.49f, 8.34f, 8.08f, 7.69f, 7.20f, 6.71f, 6.09f, 5.43f, 4.82f, 4.16f, 3.45f, 2.77f, 2.09f, 1.48f, 0.94f, 0.39f, -0.11f, -0.49f, -0.72f, -0.84f, -0.86f, -0.83f, -0.77f, -0.69f, -0.59f, -0.47f, -0.34f, -0.16f, 0.06f, 0.30f, 0.60f, 0.98f, 1.52f, 2.23f, 3.08f, 4.02f, 5.22f, 6.66f, 7.97f, 9.13f, 9.89f, 10.24f, 10.20f, 9.87f, 9.39f, 8.80f, 8.21f, 7.64f, 6.75f, 5.42f, 3.79f, 1.70f, -0.64f, -2.96f, -5.14f, -7.15f, -9.43f, -13.49f, -19.76f),
+            rawResponsePointsDb = RAW_PRO1,
+            targetResponsePointsDb = TARGET_HARMAN_2019,
         ),
+        AutoEqProfile(
+            id = "pro1_smooth_treble",
+            name = "AirPods Pro 1 → Smooth Treble",
+            modelKey = "airpods_pro_1",
+            modelDisplayName = "AirPods Pro 1",
+            targetCurve = TargetCurve.SMOOTH_TREBLE,
+            preampDb = -3.5,
+            bands = listOf(
+                PeqBand(FilterType.LOW_SHELF, 105.0, 1.0, 0.71),
+                PeqBand(FilterType.PEAKING, 180.0, 0.0, 1.10),
+                PeqBand(FilterType.PEAKING, 360.0, -1.0, 1.10),
+                PeqBand(FilterType.PEAKING, 720.0, -1.0, 1.20),
+                PeqBand(FilterType.PEAKING, 1400.0, -0.5, 1.30),
+                PeqBand(FilterType.PEAKING, 2400.0, 1.5, 1.50),
+                PeqBand(FilterType.PEAKING, 3800.0, 2.5, 1.70),
+                PeqBand(FilterType.PEAKING, 5600.0, -3.0, 2.00),
+                PeqBand(FilterType.PEAKING, 8000.0, -1.0, 2.40),
+                PeqBand(FilterType.HIGH_SHELF, 11000.0, 3.0, 0.75),
+            ),
+            sourceNote = "HypetheSonics B&K 5128 (AutoEq, MIT), smooth treble fit RMS 0.47 dB (20–8k Hz)",
+            rawResponsePointsDb = RAW_PRO1,
+            targetResponsePointsDb = TARGET_SMOOTH_TREBLE,
+        ),
+        // --- AirPods 4 (ANC) ---
         AutoEqProfile(
             id = "ap4_jm1_tilt",
             name = "AirPods 4 (ANC) → JM-1 (5128 Tilt)",
@@ -144,8 +323,31 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, -1.5, 0.75),
             ),
             sourceNote = "Rtings B&K 5128 ANC on (AutoEq, MIT), fit RMS 1.2 dB (20–7k Hz)",
-            rawResponsePointsDb = listOf(-3.32f, -1.95f, -0.45f, 0.70f, 1.60f, 2.53f, 3.18f, 3.30f, 3.34f, 3.18f, 3.11f, 3.01f, 2.99f, 2.92f, 2.64f, 2.15f, 1.60f, 0.92f, 0.07f, -0.78f, -1.03f, -0.64f, -0.42f, -0.41f, -0.52f, -0.78f, -0.88f, -0.71f, -0.55f, -0.45f, -0.65f, -0.61f, -0.35f, 0.11f, 0.54f, 0.97f, 1.61f, 2.17f, 2.62f, 3.27f, 3.56f, 3.56f, 4.05f, 4.56f, 4.71f, 4.34f, 3.84f, 2.37f, 1.56f, 1.29f, 1.17f, 1.43f, 2.55f, 2.82f, 2.76f, 3.65f, 3.73f, 3.43f, 3.45f, 3.92f, -4.43f, -2.36f, -0.59f, -13.44f),
-            targetResponsePointsDb = listOf(3.66f, 3.68f, 3.69f, 3.69f, 3.69f, 3.69f, 3.67f, 3.63f, 3.56f, 3.44f, 3.25f, 2.97f, 2.59f, 2.08f, 1.49f, 0.82f, 0.16f, -0.45f, -0.95f, -1.33f, -1.59f, -1.73f, -1.79f, -1.78f, -1.72f, -1.62f, -1.49f, -1.33f, -1.13f, -0.88f, -0.61f, -0.33f, -0.07f, 0.14f, 0.33f, 0.54f, 0.87f, 1.37f, 1.96f, 2.63f, 3.38f, 4.29f, 5.47f, 6.81f, 7.87f, 8.57f, 9.03f, 8.83f, 7.99f, 6.92f, 5.92f, 5.20f, 4.78f, 4.68f, 4.76f, 4.30f, 2.91f, 1.26f, -0.41f, -1.74f, -2.72f, -3.78f, -5.17f, -8.03f),
+            rawResponsePointsDb = RAW_AP4_ANC,
+            targetResponsePointsDb = TARGET_JM1_TILT,
+        ),
+        AutoEqProfile(
+            id = "ap4_jm1_neutral",
+            name = "AirPods 4 (ANC) → JM-1 Neutral",
+            modelKey = "airpods_4_anc",
+            modelDisplayName = "AirPods 4 (ANC)",
+            targetCurve = TargetCurve.JM1_NEUTRAL,
+            preampDb = -6.7,
+            bands = listOf(
+                PeqBand(FilterType.LOW_SHELF, 105.0, -3.0, 0.71),
+                PeqBand(FilterType.PEAKING, 180.0, -2.5, 1.10),
+                PeqBand(FilterType.PEAKING, 360.0, -1.5, 1.10),
+                PeqBand(FilterType.PEAKING, 720.0, 0.0, 1.20),
+                PeqBand(FilterType.PEAKING, 1400.0, -4.5, 1.30),
+                PeqBand(FilterType.PEAKING, 2400.0, 1.5, 1.50),
+                PeqBand(FilterType.PEAKING, 3800.0, 6.0, 1.70),
+                PeqBand(FilterType.PEAKING, 5600.0, 1.0, 2.00),
+                PeqBand(FilterType.PEAKING, 8000.0, -3.0, 2.40),
+                PeqBand(FilterType.HIGH_SHELF, 11000.0, -2.0, 0.75),
+            ),
+            sourceNote = "Rtings B&K 5128 ANC on (AutoEq, MIT), fit RMS 1.47 dB (20–7k Hz)",
+            rawResponsePointsDb = RAW_AP4_ANC,
+            targetResponsePointsDb = TARGET_JM1_NEUTRAL,
         ),
         AutoEqProfile(
             id = "ap4_harman_2019",
@@ -167,9 +369,33 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, -5.0, 0.75),
             ),
             sourceNote = "Rtings B&K 5128 ANC on (AutoEq, MIT), fit RMS 0.99 dB (20–7k Hz)",
-            rawResponsePointsDb = listOf(-3.32f, -1.95f, -0.45f, 0.70f, 1.60f, 2.53f, 3.18f, 3.30f, 3.34f, 3.18f, 3.11f, 3.01f, 2.99f, 2.92f, 2.64f, 2.15f, 1.60f, 0.92f, 0.07f, -0.78f, -1.03f, -0.64f, -0.42f, -0.41f, -0.52f, -0.78f, -0.88f, -0.71f, -0.55f, -0.45f, -0.65f, -0.61f, -0.35f, 0.11f, 0.54f, 0.97f, 1.61f, 2.17f, 2.62f, 3.27f, 3.56f, 3.56f, 4.05f, 4.56f, 4.71f, 4.34f, 3.84f, 2.37f, 1.56f, 1.29f, 1.17f, 1.43f, 2.55f, 2.82f, 2.76f, 3.65f, 3.73f, 3.43f, 3.45f, 3.92f, -4.43f, -2.36f, -0.59f, -13.44f),
-            targetResponsePointsDb = listOf(8.46f, 8.54f, 8.57f, 8.57f, 8.56f, 8.49f, 8.34f, 8.08f, 7.69f, 7.20f, 6.71f, 6.09f, 5.43f, 4.82f, 4.16f, 3.45f, 2.77f, 2.09f, 1.48f, 0.94f, 0.39f, -0.11f, -0.49f, -0.72f, -0.84f, -0.86f, -0.83f, -0.77f, -0.69f, -0.59f, -0.47f, -0.34f, -0.16f, 0.06f, 0.30f, 0.60f, 0.98f, 1.52f, 2.23f, 3.08f, 4.02f, 5.22f, 6.66f, 7.97f, 9.13f, 9.89f, 10.24f, 10.20f, 9.87f, 9.39f, 8.80f, 8.21f, 7.64f, 6.75f, 5.42f, 3.79f, 1.70f, -0.64f, -2.96f, -5.14f, -7.15f, -9.43f, -13.49f, -19.76f),
+            rawResponsePointsDb = RAW_AP4_ANC,
+            targetResponsePointsDb = TARGET_HARMAN_2019,
         ),
+        AutoEqProfile(
+            id = "ap4_smooth_treble",
+            name = "AirPods 4 (ANC) → Smooth Treble",
+            modelKey = "airpods_4_anc",
+            modelDisplayName = "AirPods 4 (ANC)",
+            targetCurve = TargetCurve.SMOOTH_TREBLE,
+            preampDb = -6.1,
+            bands = listOf(
+                PeqBand(FilterType.LOW_SHELF, 105.0, 1.0, 0.71),
+                PeqBand(FilterType.PEAKING, 180.0, -3.0, 1.10),
+                PeqBand(FilterType.PEAKING, 360.0, -0.5, 1.10),
+                PeqBand(FilterType.PEAKING, 720.0, 0.0, 1.20),
+                PeqBand(FilterType.PEAKING, 1400.0, -2.5, 1.30),
+                PeqBand(FilterType.PEAKING, 2400.0, 1.5, 1.50),
+                PeqBand(FilterType.PEAKING, 3800.0, 5.5, 1.70),
+                PeqBand(FilterType.PEAKING, 5600.0, 0.0, 2.00),
+                PeqBand(FilterType.PEAKING, 8000.0, -3.0, 2.40),
+                PeqBand(FilterType.HIGH_SHELF, 11000.0, -3.0, 0.75),
+            ),
+            sourceNote = "Rtings B&K 5128 ANC on (AutoEq, MIT), smooth treble fit RMS 1.20 dB (20–8k Hz)",
+            rawResponsePointsDb = RAW_AP4_ANC,
+            targetResponsePointsDb = TARGET_SMOOTH_TREBLE,
+        ),
+        // --- AirPods Max ---
         AutoEqProfile(
             id = "max_jm1_tilt",
             name = "AirPods Max → JM-1 (5128 Tilt)",
@@ -190,8 +416,31 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, 0.0, 0.75),
             ),
             sourceNote = "Rtings B&K 5128 (AutoEq, MIT), fit RMS 0.77 dB (20–7k Hz)",
-            rawResponsePointsDb = listOf(6.42f, 6.17f, 5.88f, 5.55f, 5.25f, 4.94f, 4.51f, 4.33f, 4.57f, 4.39f, 4.11f, 3.78f, 3.18f, 2.44f, 1.71f, 1.09f, 0.72f, 0.52f, 0.24f, -0.16f, -0.29f, -0.23f, -0.32f, -0.52f, -0.63f, -1.33f, -1.96f, -1.81f, -1.30f, -0.94f, -0.76f, -0.57f, -0.25f, 0.16f, 0.55f, 0.87f, 1.15f, 1.29f, 1.14f, 0.85f, 0.62f, 1.04f, 2.18f, 3.64f, 5.15f, 6.72f, 7.70f, 6.93f, 4.26f, 3.51f, 0.76f, -2.56f, 1.87f, 3.07f, 3.12f, 3.97f, 6.62f, 2.43f, 3.53f, -2.21f, 0.32f, -5.20f, -8.63f, -10.31f),
-            targetResponsePointsDb = listOf(3.66f, 3.68f, 3.69f, 3.69f, 3.69f, 3.69f, 3.67f, 3.63f, 3.56f, 3.44f, 3.25f, 2.97f, 2.59f, 2.08f, 1.49f, 0.82f, 0.16f, -0.45f, -0.95f, -1.33f, -1.59f, -1.73f, -1.79f, -1.78f, -1.72f, -1.62f, -1.49f, -1.33f, -1.13f, -0.88f, -0.61f, -0.33f, -0.07f, 0.14f, 0.33f, 0.54f, 0.87f, 1.37f, 1.96f, 2.63f, 3.38f, 4.29f, 5.47f, 6.81f, 7.87f, 8.57f, 9.03f, 8.83f, 7.99f, 6.92f, 5.92f, 5.20f, 4.78f, 4.68f, 4.76f, 4.30f, 2.91f, 1.26f, -0.41f, -1.74f, -2.72f, -3.78f, -5.17f, -8.03f),
+            rawResponsePointsDb = RAW_MAX,
+            targetResponsePointsDb = TARGET_JM1_TILT,
+        ),
+        AutoEqProfile(
+            id = "max_jm1_neutral",
+            name = "AirPods Max → JM-1 Neutral",
+            modelKey = "airpods_max",
+            modelDisplayName = "AirPods Max",
+            targetCurve = TargetCurve.JM1_NEUTRAL,
+            preampDb = -8.2,
+            bands = listOf(
+                PeqBand(FilterType.LOW_SHELF, 105.0, -4.0, 0.71),
+                PeqBand(FilterType.PEAKING, 180.0, 0.0, 1.10),
+                PeqBand(FilterType.PEAKING, 360.0, 0.5, 1.10),
+                PeqBand(FilterType.PEAKING, 720.0, 0.0, 1.20),
+                PeqBand(FilterType.PEAKING, 1400.0, 0.0, 1.30),
+                PeqBand(FilterType.PEAKING, 2400.0, 3.0, 1.50),
+                PeqBand(FilterType.PEAKING, 3800.0, 1.5, 1.70),
+                PeqBand(FilterType.PEAKING, 5600.0, 8.5, 2.00),
+                PeqBand(FilterType.PEAKING, 8000.0, -8.0, 2.40),
+                PeqBand(FilterType.HIGH_SHELF, 11000.0, -3.5, 0.75),
+            ),
+            sourceNote = "Rtings B&K 5128 (AutoEq, MIT), fit RMS 0.58 dB (20–7k Hz)",
+            rawResponsePointsDb = RAW_MAX,
+            targetResponsePointsDb = TARGET_JM1_NEUTRAL,
         ),
         AutoEqProfile(
             id = "max_harman_2019",
@@ -213,10 +462,33 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.HIGH_SHELF, 11000.0, -4.5, 0.75),
             ),
             sourceNote = "Rtings B&K 5128 (AutoEq, MIT), fit RMS 0.69 dB (20–7k Hz)",
-            rawResponsePointsDb = listOf(6.42f, 6.17f, 5.88f, 5.55f, 5.25f, 4.94f, 4.51f, 4.33f, 4.57f, 4.39f, 4.11f, 3.78f, 3.18f, 2.44f, 1.71f, 1.09f, 0.72f, 0.52f, 0.24f, -0.16f, -0.29f, -0.23f, -0.32f, -0.52f, -0.63f, -1.33f, -1.96f, -1.81f, -1.30f, -0.94f, -0.76f, -0.57f, -0.25f, 0.16f, 0.55f, 0.87f, 1.15f, 1.29f, 1.14f, 0.85f, 0.62f, 1.04f, 2.18f, 3.64f, 5.15f, 6.72f, 7.70f, 6.93f, 4.26f, 3.51f, 0.76f, -2.56f, 1.87f, 3.07f, 3.12f, 3.97f, 6.62f, 2.43f, 3.53f, -2.21f, 0.32f, -5.20f, -8.63f, -10.31f),
-            targetResponsePointsDb = listOf(8.46f, 8.54f, 8.57f, 8.57f, 8.56f, 8.49f, 8.34f, 8.08f, 7.69f, 7.20f, 6.71f, 6.09f, 5.43f, 4.82f, 4.16f, 3.45f, 2.77f, 2.09f, 1.48f, 0.94f, 0.39f, -0.11f, -0.49f, -0.72f, -0.84f, -0.86f, -0.83f, -0.77f, -0.69f, -0.59f, -0.47f, -0.34f, -0.16f, 0.06f, 0.30f, 0.60f, 0.98f, 1.52f, 2.23f, 3.08f, 4.02f, 5.22f, 6.66f, 7.97f, 9.13f, 9.89f, 10.24f, 10.20f, 9.87f, 9.39f, 8.80f, 8.21f, 7.64f, 6.75f, 5.42f, 3.79f, 1.70f, -0.64f, -2.96f, -5.14f, -7.15f, -9.43f, -13.49f, -19.76f),
+            rawResponsePointsDb = RAW_MAX,
+            targetResponsePointsDb = TARGET_HARMAN_2019,
         ),
-        // --- AirPods Pro 3 (literature-grounded B&K 5128 V-shape & 8 kHz peak compensation) ---
+        AutoEqProfile(
+            id = "max_smooth_treble",
+            name = "AirPods Max → Smooth Treble",
+            modelKey = "airpods_max",
+            modelDisplayName = "AirPods Max",
+            targetCurve = TargetCurve.SMOOTH_TREBLE,
+            preampDb = -4.3,
+            bands = listOf(
+                PeqBand(FilterType.LOW_SHELF, 105.0, -2.0, 0.71),
+                PeqBand(FilterType.PEAKING, 180.0, -2.0, 1.10),
+                PeqBand(FilterType.PEAKING, 360.0, 0.0, 1.10),
+                PeqBand(FilterType.PEAKING, 720.0, -1.5, 1.20),
+                PeqBand(FilterType.PEAKING, 1400.0, 1.0, 1.30),
+                PeqBand(FilterType.PEAKING, 2400.0, 1.5, 1.50),
+                PeqBand(FilterType.PEAKING, 3800.0, 0.5, 1.70),
+                PeqBand(FilterType.PEAKING, 5600.0, 4.5, 2.00),
+                PeqBand(FilterType.PEAKING, 8000.0, -5.5, 2.40),
+                PeqBand(FilterType.HIGH_SHELF, 11000.0, -2.5, 0.75),
+            ),
+            sourceNote = "Rtings B&K 5128 (AutoEq, MIT), smooth treble fit RMS 0.79 dB (20–8k Hz)",
+            rawResponsePointsDb = RAW_MAX,
+            targetResponsePointsDb = TARGET_SMOOTH_TREBLE,
+        ),
+        // --- AirPods Pro 3 (literature-grounded B&K 5128 estimate) ---
         AutoEqProfile(
             id = "pro3_jm1_tilt",
             name = "AirPods Pro 3 → JM-1 (5128 Tilt)",
@@ -234,7 +506,9 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.PEAKING, 8000.0, -3.4, 2.90),
                 PeqBand(FilterType.HIGH_SHELF, 12500.0, -0.8, 0.75),
             ),
-            sourceNote = "B&K 5128 JM-1 estimate (tames V-shape and 8 kHz peak)",
+            sourceNote = "B&K 5128 JM-1 estimate (tames V-shape and 8 kHz peak; estimated raw FR)",
+            rawResponsePointsDb = RAW_PRO3,
+            targetResponsePointsDb = TARGET_JM1_TILT,
         ),
         AutoEqProfile(
             id = "pro3_jm1_neutral",
@@ -251,7 +525,9 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.PEAKING, 8000.0, -3.8, 2.80),
                 PeqBand(FilterType.HIGH_SHELF, 12000.0, -1.2, 0.70),
             ),
-            sourceNote = "B&K 5128 DF estimate",
+            sourceNote = "B&K 5128 DF estimate (estimated raw FR)",
+            rawResponsePointsDb = RAW_PRO3,
+            targetResponsePointsDb = TARGET_JM1_NEUTRAL,
         ),
         AutoEqProfile(
             id = "pro3_harman_2019",
@@ -268,7 +544,9 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.PEAKING, 8100.0, -3.2, 2.80),
                 PeqBand(FilterType.HIGH_SHELF, 12000.0, 0.6, 0.75),
             ),
-            sourceNote = "Harman IE 2019v2 estimate",
+            sourceNote = "Harman IE 2019v2 estimate (estimated raw FR)",
+            rawResponsePointsDb = RAW_PRO3,
+            targetResponsePointsDb = TARGET_HARMAN_2019,
         ),
         AutoEqProfile(
             id = "pro3_smooth_treble",
@@ -284,7 +562,9 @@ object BuiltInEqCatalog {
                 PeqBand(FilterType.PEAKING, 8000.0, -4.2, 2.60),
                 PeqBand(FilterType.HIGH_SHELF, 11500.0, -1.8, 0.70),
             ),
-            sourceNote = "Fatigue-free treble smoothing",
+            sourceNote = "Fatigue-free treble smoothing (estimated raw FR)",
+            rawResponsePointsDb = RAW_PRO3,
+            targetResponsePointsDb = TARGET_SMOOTH_TREBLE,
         ),
     )
 
