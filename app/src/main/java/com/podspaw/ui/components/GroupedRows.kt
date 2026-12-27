@@ -407,6 +407,7 @@ fun GroupedSliderRow(
     onValueChange: (Float) -> Unit,
     shape: Shape,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     onValueChangeFinished: (() -> Unit)? = null,
     enabled: Boolean = true,
 ) {
@@ -426,15 +427,24 @@ fun GroupedSliderRow(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = scheme.onSurface,
-                    modifier = Modifier.weight(1f).seamText(),
-                )
+                Column(modifier = Modifier.weight(1f).seamText()) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = scheme.onSurface,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 Text(
                     text = valueLabel,
                     style = MaterialTheme.typography.labelLarge.withTabularFigures(),

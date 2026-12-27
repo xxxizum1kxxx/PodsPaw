@@ -65,7 +65,7 @@
     <string name="eq_active">Active</string>
     <string name="eq_bypassed">Bypassed</string>
     <string name="eq_standby">Standby</string>
-    <string name="eq_status_active_127">%1$d-band DynamicsProcessing</string>
+    <string name="eq_status_active_127">Power by AutoEq</string>
     <string name="eq_status_degraded_legacy">Degraded (5-band)</string>
     <string name="eq_status_standby_other_output">Standby (other output)</string>
     <string name="eq_status_waiting_player">Waiting for player</string>
@@ -83,10 +83,13 @@
     <string name="eq_toggle_bypass">A/B bypass</string>
     <string name="eq_target_curve">Target curve</string>
     <string name="eq_intensity">Intensity</string>
+    <string name="eq_intensity_sub">Scales target curve only; does not affect personal tilt</string>
     <string name="eq_intensity_engine">Intensity &amp; engine</string>
     <string name="eq_preamp">Preamp</string>
     <string name="eq_auto_match">Auto-match model</string>
+    <string name="eq_auto_match_sub">Automatically switch to the connected AirPods model\'s profile</string>
     <string name="eq_engine_mode">Engine mode</string>
+    <string name="eq_engine_mode_sub">Global applies to all audio; Per-session attaches to media players only</string>
     <string name="eq_engine_global">Global</string>
     <string name="eq_engine_session">Per-session</string>
     <string name="eq_bands_title">Parametric bands</string>
@@ -95,6 +98,7 @@
     <string name="eq_export_apo">Copy .txt</string>
     <string name="eq_hardware_title">Hardware 3-band EQ</string>
     <string name="eq_hardware_enable">Enable hardware EQ</string>
+    <string name="eq_hardware_enable_sub">Independent 3-band EQ on AirPods hardware; not plotted on the chart above</string>
     <string name="eq_hardware_low">Low</string>
     <string name="eq_hardware_mid">Mid</string>
     <string name="eq_hardware_high">High</string>
@@ -122,7 +126,9 @@
     <string name="eq_tilt_section">Personal tilt</string>
     <string name="eq_bass_shelf">Bass shelf</string>
     <string name="eq_spectral_tilt">Spectral tilt</string>
+    <string name="eq_spectral_tilt_sub">Overall tonal slope across frequencies; negative is warmer, positive brighter</string>
     <string name="eq_treble_guard">Guard above 8 kHz</string>
+    <string name="eq_treble_guard_sub">Caps excessive boost above 8 kHz to reduce sibilance</string>
     <string name="eq_custom_peq_name">Custom PEQ</string>
     <string name="eq_filter_peaking">Peaking</string>
     <string name="eq_filter_low_shelf">Low Shelf</string>
@@ -143,12 +149,12 @@
     <string name="eq_curve_custom_short">Custom</string>
     <string name="eq_mode_simple">Simple</string>
     <string name="eq_mode_pro">Pro</string>
-    <string name="eq_tone_section">Tone</string>
     <string name="eq_tone_bass">Bass</string>
     <string name="eq_tone_warmth">Warmth</string>
+    <string name="eq_tone_warmth_sub">Negative leans brighter, positive adds warmth across the spectrum</string>
     <string name="eq_preset_balanced">Balanced</string>
     <string name="eq_preset_neutral">Neutral</string>
-    <string name="eq_preset_harman">Dynamic (Harman)</string>
+    <string name="eq_preset_harman">Dynamic</string>
     <string name="eq_preset_flat">Flat</string>
     <string name="eq_preset_warm">Warm</string>
     <string name="eq_preset_smooth">Smooth</string>
