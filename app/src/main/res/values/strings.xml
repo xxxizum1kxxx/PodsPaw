@@ -55,8 +55,8 @@
     <string name="toggle_personalized_volume">Personalized vol</string>
 
     <!-- Feature entries -->
-    <string name="entry_controls">Controls &amp; gestures</string>
-    <string name="entry_controls_sub">Press, gestures, calls, device</string>
+    <string name="entry_controls">Controls &amp; device</string>
+    <string name="entry_controls_sub">Gestures, noise control, calls, device</string>
     <string name="entry_hardware">Device info &amp; rename</string>
     <string name="entry_hardware_sub">Model, firmware, Bluetooth name</string>
 
@@ -167,8 +167,9 @@
     <string name="status_custom">Custom</string>
     <string name="status_tracking">Tracking</string>
     <string name="controls_head_section">Head</string>
-    <string name="controls_gestures_section">Gestures &amp; interaction</string>
-    <string name="controls_calls_audio_section">Calls &amp; audio</string>
+    <string name="controls_gestures_section">Controls &amp; gestures</string>
+    <string name="controls_noise_hearing_section">Noise control &amp; hearing</string>
+    <string name="controls_calls_tones_section">Calls &amp; tones</string>
     <string name="controls_device_section">Device &amp; battery</string>
     <string name="controls_stem_press_section">Stem press</string>
     <string name="controls_volume_section">Volume control</string>
@@ -184,7 +185,6 @@
     <string name="controls_device_name">Device name</string>
     <string name="controls_rhythm_section">Rhythm</string>
     <string name="controls_wear_section">Wear</string>
-    <string name="controls_press_hold">Press and hold</string>
     <string name="controls_press_speed">Press speed</string>
     <string name="controls_hold_duration">Hold duration</string>
     <string name="controls_anc_one_bud">ANC with one bud</string>

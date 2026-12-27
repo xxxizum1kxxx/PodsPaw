@@ -101,6 +101,7 @@ class CapabilityGatingTest {
         assertFalse(ap1.showAncToggles)
         assertFalse(ap1.showCrownReverse)
         assertFalse(ap1.showPpeProtection)
+        assertFalse(ap1.showNoiseAndHearingSection)
 
         val pro1 = controlsVisibilityFor(AirPodsModels.AirPodsPro1)
         assertTrue(pro1.showCycleMask)
@@ -124,6 +125,7 @@ class CapabilityGatingTest {
 
         val pro3 = controlsVisibilityFor(AirPodsModels.AirPodsPro3)
         assertTrue(pro3.showPpeProtection)
+        assertTrue(pro3.showNoiseAndHearingSection)
 
         val max = controlsVisibilityFor(AirPodsModels.AirPodsMax)
         assertTrue(max.showCycleMask)

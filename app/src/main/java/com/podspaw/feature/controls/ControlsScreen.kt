@@ -161,7 +161,7 @@ fun ControlsScreen(
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
-    val showCycleMask = controlsVisibilityFor(rememberPodsSlice { it.model }).showCycleMask
+    val showNoiseAndHearing = controlsVisibilityFor(rememberPodsSlice { it.model }).showNoiseAndHearingSection
 
     if (wc == WidthClass.Expanded || shortWindow) {
         Column(
@@ -181,14 +181,14 @@ fun ControlsScreen(
                     contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    if (showCycleMask) {
-                        item(key = "press_hold") { PressAndHoldGroup() }
-                    }
                     item(key = "gestures") {
-                        GesturesAndInteractionGroup(
+                        ControlsAndGesturesGroup(
                             onOpenHeadTracking = onOpenHeadTracking,
                             onOpenStemTiming = onOpenStemTiming,
                         )
+                    }
+                    if (showNoiseAndHearing) {
+                        item(key = "noise_hearing") { NoiseControlAndHearingGroup() }
                     }
                 }
                 LazyColumn(
@@ -197,8 +197,8 @@ fun ControlsScreen(
                     contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    item(key = "calls_audio") {
-                        CallsAndAudioGroup(onOpenCallsAndMic = onOpenCallsAndMic)
+                    item(key = "calls_tones") {
+                        CallsAndTonesGroup(onOpenCallsAndMic = onOpenCallsAndMic)
                     }
                     item(key = "device") { DeviceAndBatteryGroup() }
                 }
@@ -230,17 +230,17 @@ fun ControlsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                if (showCycleMask) {
-                    item(key = "press_hold") { PressAndHoldGroup() }
-                }
                 item(key = "gestures") {
-                    GesturesAndInteractionGroup(
+                    ControlsAndGesturesGroup(
                         onOpenHeadTracking = onOpenHeadTracking,
                         onOpenStemTiming = onOpenStemTiming,
                     )
                 }
-                item(key = "calls_audio") {
-                    CallsAndAudioGroup(onOpenCallsAndMic = onOpenCallsAndMic)
+                if (showNoiseAndHearing) {
+                    item(key = "noise_hearing") { NoiseControlAndHearingGroup() }
+                }
+                item(key = "calls_tones") {
+                    CallsAndTonesGroup(onOpenCallsAndMic = onOpenCallsAndMic)
                 }
                 item(key = "device") { DeviceAndBatteryGroup() }
             }
@@ -249,10 +249,15 @@ fun ControlsScreen(
 }
 
 @Composable
-private fun PressAndHoldGroup() {
-    val slice = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
-    val visibility = controlsVisibilityFor(slice.model)
-    if (!visibility.showCycleMask) return
+private fun ControlsAndGesturesGroup(
+    onOpenHeadTracking: () -> Unit,
+    onOpenStemTiming: () -> Unit,
+) {
+    val head = rememberPodsSlice(PodsUiState::toHeadOrientationSlice)
+    val stems = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
+    val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
+    val visibility = controlsVisibilityFor(switches.model)
+
     val cycleBits = remember(visibility.showCycleAdaptive) {
         buildList {
             add(0)
@@ -261,41 +266,15 @@ private fun PressAndHoldGroup() {
             if (visibility.showCycleAdaptive) add(3)
         }
     }
-    val items = cycleBits.map { bit ->
+    val cycleItems = cycleBits.map { bit ->
         val label = when (bit) {
             0 -> stringResource(R.string.mode_off)
             1 -> stringResource(R.string.mode_anc_short)
             2 -> stringResource(R.string.mode_transparency_short)
             else -> stringResource(R.string.mode_adaptive)
         }
-        label to ((slice.listeningCycleMask and (1 shl bit)) != 0)
+        label to ((stems.listeningCycleMask and (1 shl bit)) != 0)
     }
-    Column {
-        CalmSectionLabel(stringResource(R.string.controls_press_hold))
-        GroupedMultiToggleRow(
-            title = stringResource(R.string.controls_cycle_modes),
-            items = items,
-            onToggle = { listIdx ->
-                val bit = cycleBits[listIdx]
-                PodsRepository.updateControls {
-                    val next = it.listeningCycleMask xor (1 shl bit)
-                    it.copy(listeningCycleMask = if (Integer.bitCount(next and 0x0F) < 2) it.listeningCycleMask else next)
-                }
-            },
-            shape = groupedRowShape(0, 1),
-        )
-    }
-}
-
-@Composable
-private fun GesturesAndInteractionGroup(
-    onOpenHeadTracking: () -> Unit,
-    onOpenStemTiming: () -> Unit,
-) {
-    val head = rememberPodsSlice(PodsUiState::toHeadOrientationSlice)
-    val stems = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
-    val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
-    val visibility = controlsVisibilityFor(switches.model)
 
     val headValue = when {
         head.trackingEnabled -> stringResource(R.string.status_tracking)
@@ -314,6 +293,28 @@ private fun GesturesAndInteractionGroup(
     )
 
     val rows = buildList<@Composable (Int, Int) -> Unit> {
+        if (visibility.showCycleMask) {
+            add { idx, count ->
+                GroupedMultiToggleRow(
+                    title = stringResource(R.string.controls_cycle_modes),
+                    items = cycleItems,
+                    onToggle = { listIdx ->
+                        val bit = cycleBits[listIdx]
+                        PodsRepository.updateControls {
+                            val next = it.listeningCycleMask xor (1 shl bit)
+                            it.copy(
+                                listeningCycleMask = if (Integer.bitCount(next and 0x0F) < 2) {
+                                    it.listeningCycleMask
+                                } else {
+                                    next
+                                },
+                            )
+                        }
+                    },
+                    shape = groupedRowShape(idx, count),
+                )
+            }
+        }
         if (visibility.showHeadTrackingAndGestures) {
             add { idx, count ->
                 GroupedActionRow(
@@ -355,55 +356,10 @@ private fun GesturesAndInteractionGroup(
 }
 
 @Composable
-private fun CallsAndAudioGroup(
-    onOpenCallsAndMic: () -> Unit,
-) {
-    val stems = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
+private fun NoiseControlAndHearingGroup() {
     val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
     val visibility = controlsVisibilityFor(switches.model)
-    val scope = rememberCoroutineScope()
-    var localChime by remember { mutableIntStateOf(stems.chimeVolume) }
-    var isDraggingChime by remember { mutableStateOf(false) }
-    LaunchedEffect(stems.chimeVolume) {
-        if (!isDraggingChime) localChime = stems.chimeVolume
-    }
-    val chimeCoalescer = remember(scope) {
-        SliderWriteCoalescer<Int>(scope = scope) { level -> PodsRepository.setChimeVolume(level) }
-    }
-    val micLabel = when (stems.micMode.coerceIn(0, 2)) {
-        1 -> stringResource(R.string.mic_right)
-        2 -> stringResource(R.string.mic_left)
-        else -> stringResource(R.string.mic_auto)
-    }
     val rows = buildList<@Composable (Int, Int) -> Unit> {
-        add { idx, count ->
-            GroupedActionRow(
-                title = stringResource(R.string.controls_calls_entry),
-                subtitle = stringResource(R.string.controls_calls_entry_sub),
-                value = micLabel,
-                onClick = onOpenCallsAndMic,
-                shape = groupedRowShape(idx, count),
-            )
-        }
-        add { idx, count ->
-            GroupedSliderRow(
-                title = stringResource(R.string.controls_tone_volume),
-                valueLabel = "$localChime%",
-                value = localChime.toFloat(),
-                valueRange = 0f..100f,
-                onValueChange = { v ->
-                    isDraggingChime = true
-                    val level = v.roundToInt()
-                    localChime = level
-                    chimeCoalescer.onValueChanged(level)
-                },
-                onValueChangeFinished = {
-                    isDraggingChime = false
-                    chimeCoalescer.onValueChangeFinished(localChime)
-                },
-                shape = groupedRowShape(idx, count),
-            )
-        }
         if (visibility.showAncToggles) {
             add { idx, count ->
                 GroupedSwitchRow(
@@ -434,11 +390,63 @@ private fun CallsAndAudioGroup(
             }
         }
     }
+    if (rows.isEmpty()) return
 
     Column {
-        CalmSectionLabel(stringResource(R.string.controls_calls_audio_section))
+        CalmSectionLabel(stringResource(R.string.controls_noise_hearing_section))
         Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
             rows.forEachIndexed { idx, row -> row(idx, rows.size) }
+        }
+    }
+}
+
+@Composable
+private fun CallsAndTonesGroup(
+    onOpenCallsAndMic: () -> Unit,
+) {
+    val stems = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
+    val scope = rememberCoroutineScope()
+    var localChime by remember { mutableIntStateOf(stems.chimeVolume) }
+    var isDraggingChime by remember { mutableStateOf(false) }
+    LaunchedEffect(stems.chimeVolume) {
+        if (!isDraggingChime) localChime = stems.chimeVolume
+    }
+    val chimeCoalescer = remember(scope) {
+        SliderWriteCoalescer<Int>(scope = scope) { level -> PodsRepository.setChimeVolume(level) }
+    }
+    val micLabel = when (stems.micMode.coerceIn(0, 2)) {
+        1 -> stringResource(R.string.mic_right)
+        2 -> stringResource(R.string.mic_left)
+        else -> stringResource(R.string.mic_auto)
+    }
+
+    Column {
+        CalmSectionLabel(stringResource(R.string.controls_calls_tones_section))
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            GroupedActionRow(
+                title = stringResource(R.string.controls_calls_entry),
+                subtitle = stringResource(R.string.controls_calls_entry_sub),
+                value = micLabel,
+                onClick = onOpenCallsAndMic,
+                shape = groupedRowShape(0, 2),
+            )
+            GroupedSliderRow(
+                title = stringResource(R.string.controls_tone_volume),
+                valueLabel = "$localChime%",
+                value = localChime.toFloat(),
+                valueRange = 0f..100f,
+                onValueChange = { v ->
+                    isDraggingChime = true
+                    val level = v.roundToInt()
+                    localChime = level
+                    chimeCoalescer.onValueChanged(level)
+                },
+                onValueChangeFinished = {
+                    isDraggingChime = false
+                    chimeCoalescer.onValueChangeFinished(localChime)
+                },
+                shape = groupedRowShape(1, 2),
+            )
         }
     }
 }
@@ -575,7 +583,10 @@ internal data class ControlsVisibility(
     val showAncToggles: Boolean,
     val showCrownReverse: Boolean,
     val showPpeProtection: Boolean,
-)
+) {
+    val showNoiseAndHearingSection: Boolean
+        get() = showAncToggles || showPpeProtection
+}
 
 internal fun controlsVisibilityFor(model: AirPodsModelSpec): ControlsVisibility {
     val caps = model.capabilities

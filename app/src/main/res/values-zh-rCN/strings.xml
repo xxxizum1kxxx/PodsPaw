@@ -55,8 +55,8 @@
     <string name="toggle_personalized_volume">个性化音量</string>
 
     <!-- Feature entries -->
-    <string name="entry_controls">控制与手势</string>
-    <string name="entry_controls_sub">按压、手势、通话与设备</string>
+    <string name="entry_controls">控制与设备</string>
+    <string name="entry_controls_sub">按压、降噪、通话与设备</string>
     <string name="entry_hardware">设备信息与重命名</string>
     <string name="entry_hardware_sub">型号、固件、蓝牙名称</string>
 
@@ -167,8 +167,9 @@
     <string name="status_custom">自定义</string>
     <string name="status_tracking">追踪中</string>
     <string name="controls_head_section">头部</string>
-    <string name="controls_gestures_section">手势与交互</string>
-    <string name="controls_calls_audio_section">通话与音频</string>
+    <string name="controls_gestures_section">操控与手势</string>
+    <string name="controls_noise_hearing_section">降噪与听力</string>
+    <string name="controls_calls_tones_section">通话与提示音</string>
     <string name="controls_device_section">设备与电池</string>
     <string name="controls_stem_press_section">耳机柄按压</string>
     <string name="controls_volume_section">音量控制</string>
@@ -184,7 +185,6 @@
     <string name="controls_device_name">设备名称</string>
     <string name="controls_rhythm_section">节奏</string>
     <string name="controls_wear_section">佩戴</string>
-    <string name="controls_press_hold">按住操作</string>
     <string name="controls_press_speed">按压速度</string>
     <string name="controls_hold_duration">按住时长</string>
     <string name="controls_anc_one_bud">单耳降噪</string>
