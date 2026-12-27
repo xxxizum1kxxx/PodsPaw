@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.podspaw.feature.dashboard.listeningModeButtonWeight
 import com.podspaw.feature.dashboard.verticalModeButtonShapes
+import com.podspaw.feature.dashboard.verticalModeColumnWidth
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.ExpressiveColorSchemeFactory
 import com.podspaw.ui.theme.PageBackdrop
@@ -132,5 +133,15 @@ class UiContrastAndLayoutTest {
         assertNotEquals("Top and bottom vertical buttons should have distinct outer corners", four[0].shape, four[3].shape)
         assertEquals("Middle vertical buttons should share uniform inner corners", four[1].shape, four[2].shape)
         assertNotEquals("Top button should differ from middle buttons", four[0].shape, four[1].shape)
+    }
+
+    @Test
+    fun verticalModeColumnWidthStaysSleekForCjkAndExpandsForLongEnglish() {
+        val cjkStandard = verticalModeColumnWidth(maxLabelLength = 3, compact = false)
+        val enStandard = verticalModeColumnWidth(maxLabelLength = 12, compact = false)
+        val cjkCompact = verticalModeColumnWidth(maxLabelLength = 3, compact = true)
+        assertTrue("CJK mode column should be narrower than English column", cjkStandard < enStandard)
+        assertTrue("Compact mode column should stay narrower than standard", cjkCompact < cjkStandard)
+        assertTrue("CJK mode column should stay sleek (<= 110dp)", cjkStandard.value <= 110f)
     }
 }

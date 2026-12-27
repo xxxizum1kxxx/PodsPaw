@@ -12,6 +12,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -82,6 +83,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -310,6 +312,8 @@ fun DashboardScreen(
     } else {
         // Fixed non-scrolling phone layout when content fits the viewport (standard phones),
         // automatically unlocking vertical scroll only if an extreme split-screen or huge font overflows.
+        val config = LocalConfiguration.current
+        val tightPhone = config.screenHeightDp < 840 || config.screenWidthDp < 380
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -319,10 +323,10 @@ fun DashboardScreen(
                 .padding(
                     start = 16.dp,
                     end = 16.dp,
-                    top = 12.dp,
-                    bottom = bottomInset + 12.dp,
+                    top = if (tightPhone) 12.dp else 16.dp,
+                    bottom = bottomInset + if (tightPhone) 12.dp else 16.dp,
                 ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 18.dp),
         ) {
             CalmHomeHeader(compact = false)
             CalmModeStageSection(compact = false)
@@ -536,37 +540,66 @@ private fun CalmModeStageSection(compact: Boolean) {
         else -> HeroSlotPhase.DISCONNECTED
     }
 
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val stageSize = when {
-        compact -> 144.dp
-        screenWidthDp < 380 -> 152.dp
-        else -> 172.dp
+    val config = LocalConfiguration.current
+    val tightHero = compact || config.screenWidthDp < 380 || config.screenHeightDp < 840
+    val adaptiveSliderVisible = slotPhase == HeroSlotPhase.CONNECTED &&
+        supportsAdaptiveStrengthSlider(slice.model.capabilities, slice.listeningMode)
+    val targetStageSize = when {
+        compact -> 148.dp
+        slotPhase != HeroSlotPhase.CONNECTED -> if (tightHero) 156.dp else 184.dp
+        tightHero -> if (adaptiveSliderVisible) 164.dp else 186.dp
+        else -> if (adaptiveSliderVisible) 196.dp else 224.dp
     }
+    val stageSize by animateDpAsState(
+        targetValue = targetStageSize,
+        animationSpec = YoinMotion.defaultSpatialSpec(),
+        label = "heroStageSize",
+    )
+    val maxModeLabelLength = supportedModes.maxOfOrNull { mode ->
+        when (mode) {
+            ListeningMode.OFF -> stringResource(R.string.mode_off).length
+            ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short).length
+            ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive).length
+            ListeningMode.ANC -> stringResource(R.string.mode_anc_short).length
+        }
+    } ?: 4
+    val modeColWidth = verticalModeColumnWidth(maxLabelLength = maxModeLabelLength, compact = tightHero)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tightHero) 12.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BreathingModeStage(
-                mode = slice.listeningMode,
-                modeLabel = stageLabel,
-                connected = slice.isConnected,
-                connecting = isConnecting,
-                auraTintEnabled = auraTintEnabled,
-                availableModes = supportedModes,
-                onSelectMode = { PodsRepository.setListeningMode(it) },
-                size = stageSize,
-                modifier = Modifier.seamGraphic(),
-            )
+            Box(
+                modifier = if (slotPhase == HeroSlotPhase.CONNECTED) {
+                    Modifier.weight(1f).heightIn(min = stageSize)
+                } else {
+                    Modifier
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                BreathingModeStage(
+                    mode = slice.listeningMode,
+                    modeLabel = stageLabel,
+                    connected = slice.isConnected,
+                    connecting = isConnecting,
+                    auraTintEnabled = auraTintEnabled,
+                    availableModes = supportedModes,
+                    onSelectMode = { PodsRepository.setListeningMode(it) },
+                    size = stageSize,
+                    modifier = Modifier.seamGraphic(),
+                )
+            }
 
             Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = stageSize),
+                modifier = (if (slotPhase == HeroSlotPhase.CONNECTED) {
+                    Modifier.width(modeColWidth)
+                } else {
+                    Modifier.weight(1f)
+                }).heightIn(min = stageSize),
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(
@@ -584,7 +617,7 @@ private fun CalmModeStageSection(compact: Boolean) {
                 ) { phase ->
                     when (phase) {
                         HeroSlotPhase.CONNECTED -> {
-                            ModeControlStack(compact = compact || screenWidthDp < 380)
+                            ModeControlStack(compact = tightHero)
                         }
                         HeroSlotPhase.CONNECTING -> {
                             Column(
@@ -731,14 +764,14 @@ private fun ModeControlStack(compact: Boolean) {
     val inactiveBg = scheme.cardContainerColor(dark)
     val inactiveBorder = BorderStroke(1.dp, scheme.cardBorderColor(dark))
     val buttonHeight = when {
-        compact && supportedModes.size >= 4 -> 37.dp
-        supportedModes.size >= 4 -> 41.dp
-        compact -> 40.dp
-        else -> 44.dp
+        compact && supportedModes.size >= 4 -> 39.dp
+        supportedModes.size >= 4 -> 44.dp
+        compact -> 42.dp
+        else -> 46.dp
     }
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp, Alignment.CenterVertically),
     ) {
         supportedModes.forEachIndexed { index, mode ->
             val checked = slice.listeningMode == mode
@@ -762,7 +795,7 @@ private fun ModeControlStack(compact: Boolean) {
                     checkedContainerColor = activeBg,
                     checkedContentColor = activeFg,
                 ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 modifier = Modifier.fillMaxWidth().height(buttonHeight),
             ) {
                 Text(
@@ -844,6 +877,12 @@ private fun AdaptiveStrengthSliderStrip() {
     }
 }
 
+/** Sleek column width for the vertical listening-mode buttons beside the large mode emblem. */
+internal fun verticalModeColumnWidth(maxLabelLength: Int, compact: Boolean): Dp = when {
+    maxLabelLength <= 4 -> if (compact) 96.dp else 104.dp
+    else -> if (compact) 118.dp else 128.dp
+}
+
 /** Vertical connected button shapes matching Yoin/PodsPaw tonal groups; checked morphs into a pill. */
 internal fun verticalModeButtonShapes(index: Int, count: Int): ToggleButtonShapes {
     val restShape = when {
@@ -886,11 +925,11 @@ private fun QuietBatterySection() {
                 label = stringResource(R.string.section_battery),
                 reading = slice.leftBattery,
                 dark = dark,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
             )
         } else {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalAlignment = Alignment.Top,
             ) {
@@ -1009,7 +1048,7 @@ private fun QuickAutoEqRow(
         border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1108,7 +1147,7 @@ private fun SmartAudioSection(
                         checkedContentColor = scheme.onPrimary,
                     ),
                     contentPadding = PaddingValues(horizontal = 8.dp),
-                    modifier = Modifier.weight(1f).height(44.dp),
+                    modifier = Modifier.weight(1f).height(46.dp),
                 ) {
                     Text(
                         text = label,
@@ -1167,7 +1206,7 @@ private fun QuietEntryBlock(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
                 .seamText(),
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
