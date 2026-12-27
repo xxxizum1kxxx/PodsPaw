@@ -301,7 +301,15 @@
     <string name="settings_about">关于</string>
     <string name="settings_version">版本</string>
     <string name="settings_licenses">开源许可</string>
-    <string name="settings_licenses_body">PodsPaw 基于 GPL-3.0 协议开源。\n\nLibrePods（GPL-3.0）：蓝牙 AACP/BLE 协议\nYoin / PiliPaw（p2o51）：Material 3 Expressive 设计套件\nYoin Symbols（MIT）：统一 Compose 图标集\nAutoEq（MIT）：B&amp;K 5128 测量数据与 JM-1 / 哈曼目标曲线</string>
+    <string name="settings_licenses_podspaw_sub">本项目基于 GNU GPL-3.0 协议开源</string>
+    <string name="settings_licenses_upstream">致谢与上游项目</string>
+    <string name="settings_license_librepods_sub">蓝牙 AACP / BLE 协议与头部手势</string>
+    <string name="settings_license_yoin_sub">设计语言灵感、动效与色彩排版理念</string>
+    <string name="settings_license_pilipaw_sub">M3 Expressive 组件、接缝动效与色彩套件</string>
+    <string name="settings_license_yoin_symbols_sub">统一 24 dp 圆角线性 Compose 图标集</string>
+    <string name="settings_license_autoeq_sub">B&amp;K 5128 声学测量数据与 JM-1 / 哈曼目标曲线</string>
+    <string name="settings_open_link">打开项目链接</string>
+    <string name="settings_open_link_failed">无法打开链接</string>
     <string name="settings_onboarding">设置向导</string>
 
     <!-- Notifications & QS -->

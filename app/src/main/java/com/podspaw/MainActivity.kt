@@ -4,9 +4,20 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.podspaw.feature.settings.LicensesSheetContent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.podspaw.audio.engine.AutoEqEngineStatus
 import com.podspaw.audio.engine.AutoEqUiState
@@ -425,4 +436,44 @@ private fun AdvancedDiagnosticsPhoneDarkPreview() {
         tab = PodsTab.SETTINGS,
         stack = listOf(SubDestination.ADVANCED_DIAGNOSTICS),
     )
+}
+
+@Preview(name = "Licenses Sheet Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun LicensesSheetDarkZhPreview() {
+    LicensesSheetPreviewContainer(dark = true)
+}
+
+@Preview(name = "Licenses Sheet Light ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun LicensesSheetLightZhPreview() {
+    LicensesSheetPreviewContainer(dark = false)
+}
+
+@Composable
+private fun LicensesSheetPreviewContainer(dark: Boolean) {
+    PodsTheme(darkOverride = dark, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BottomSheetDefaults.DragHandle()
+                        LicensesSheetContent(
+                            onOpenUrl = { _ -> Unit },
+                            onClose = { Unit },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

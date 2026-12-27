@@ -83,6 +83,7 @@ class SheetFinisher internal constructor(
     var doneKey by mutableStateOf<String?>(null)
         private set
     private var label by mutableStateOf("")
+    private var closing = false
 
     /** True once a block is done: the rest of the sheet stops taking taps. */
     val finishing: Boolean get() = doneKey != null
@@ -104,6 +105,8 @@ class SheetFinisher internal constructor(
     }
 
     fun close(then: () -> Unit = {}) {
+        if (closing || doneKey != null) return
+        closing = true
         scope.launch { state.hide() }.invokeOnCompletion {
             dismiss()
             then()

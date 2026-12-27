@@ -2,7 +2,10 @@ package com.podspaw.feature.settings
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,15 +13,19 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -30,10 +37,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.BuildConfig
 import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
@@ -43,7 +56,6 @@ import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.GroupedActionRow
 import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.LocalBottomBarInset
-import com.podspaw.ui.components.SheetButtonLabel
 import com.podspaw.ui.components.SheetInsets
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.groupedRowShape
@@ -56,7 +68,13 @@ import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.rememberPodsSlice
+import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.LocalPageBackdrop
+import com.podspaw.ui.theme.cardBorderColor
+import com.podspaw.ui.theme.cardContainerColor
 import com.podspaw.ui.theme.localizedString
+import com.podspaw.ui.theme.nestedControlContainerColor
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
 
 @Immutable
@@ -287,7 +305,6 @@ private fun DiagnosticsAndAboutSection(
     var showLicenses by remember { mutableStateOf(false) }
     var showHardwareInfo by remember { mutableStateOf(false) }
     val copiedLabel = stringResource(R.string.eq_copied)
-    val doneLabel = stringResource(R.string.done)
 
     Column(verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp)) {
         Column {
@@ -343,59 +360,329 @@ private fun DiagnosticsAndAboutSection(
 
     if (showHardwareInfo) {
         HardwareInfoSheetHost(
-            doneLabel = doneLabel,
             onDismiss = { showHardwareInfo = false },
         )
     }
 
     if (showLicenses) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val finisher = rememberSheetFinisher(sheetState) { showLicenses = false }
-        ModalBottomSheet(
-            onDismissRequest = { showLicenses = false },
-            sheetState = sheetState,
-            contentWindowInsets = SheetInsets,
-            properties = rememberSheetProperties(),
+        LicensesSheetHost(
+            onDismiss = { showLicenses = false },
+        )
+    }
+}
+
+private const val PODSPAW_REPO_URL = "https://github.com/xxxizum1kxxx/PodsPaw"
+private const val PODSPAW_REPO_LABEL = "github.com/xxxizum1kxxx/PodsPaw"
+
+@Immutable
+private data class LicenseProjectItem(
+    val name: String,
+    val badge: String,
+    val summaryRes: Int,
+    val repoLabel: String,
+    val url: String,
+    val icon: ImageVector,
+    val accentRole: Int,
+)
+
+private val UpstreamLicenseProjects = listOf(
+    LicenseProjectItem(
+        name = "LibrePods",
+        badge = "GPL-3.0",
+        summaryRes = R.string.settings_license_librepods_sub,
+        repoLabel = "github.com/librepods-org/librepods",
+        url = "https://github.com/librepods-org/librepods",
+        icon = YoinSymbols.Headphones,
+        accentRole = 0,
+    ),
+    LicenseProjectItem(
+        name = "Yoin",
+        badge = "p2o51",
+        summaryRes = R.string.settings_license_yoin_sub,
+        repoLabel = "github.com/p2o51/Yoin",
+        url = "https://github.com/p2o51/Yoin",
+        icon = YoinSymbols.Sparkle,
+        accentRole = 1,
+    ),
+    LicenseProjectItem(
+        name = "PiliPaw",
+        badge = "p2o51",
+        summaryRes = R.string.settings_license_pilipaw_sub,
+        repoLabel = "github.com/p2o51/PiliPaw",
+        url = "https://github.com/p2o51/PiliPaw",
+        icon = YoinSymbols.Palette,
+        accentRole = 2,
+    ),
+    LicenseProjectItem(
+        name = "Yoin Symbols",
+        badge = "MIT",
+        summaryRes = R.string.settings_license_yoin_symbols_sub,
+        repoLabel = "github.com/p2o51/yoin-symbols",
+        url = "https://github.com/p2o51/yoin-symbols",
+        icon = YoinSymbols.Code,
+        accentRole = 0,
+    ),
+    LicenseProjectItem(
+        name = "AutoEq",
+        badge = "MIT",
+        summaryRes = R.string.settings_license_autoeq_sub,
+        repoLabel = "github.com/jaakkopasanen/AutoEq",
+        url = "https://github.com/jaakkopasanen/AutoEq",
+        icon = YoinSymbols.Equalizer,
+        accentRole = 1,
+    ),
+)
+
+@Composable
+private fun LicensesSheetHost(
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val finisher = rememberSheetFinisher(sheetState, onDismiss)
+    val uriHandler = LocalUriHandler.current
+    val toast = rememberToast()
+    val openFailedLabel = stringResource(R.string.settings_open_link_failed)
+    val openUrl: (String) -> Unit = { url ->
+        runCatching { uriHandler.openUri(url) }.onFailure { toast(openFailedLabel) }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        contentWindowInsets = SheetInsets,
+        properties = rememberSheetProperties(),
+    ) {
+        LicensesSheetContent(
+            onOpenUrl = openUrl,
+            onClose = { finisher.close() },
+        )
+    }
+}
+
+@Composable
+internal fun LicensesSheetContent(
+    onOpenUrl: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val heroShape = remember { ContinuousRoundedCornerShape(24.dp) }
+    val heroIconShape = remember { ContinuousRoundedCornerShape(14.dp) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = sheetBottomPadding(16.dp)),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_licenses),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(heroShape)
+                .clickable(role = Role.Button) { onOpenUrl(PODSPAW_REPO_URL) },
+            shape = heroShape,
+            color = scheme.primaryContainer,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = sheetBottomPadding(16.dp)),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(R.string.settings_licenses),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(R.string.settings_licenses_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FilledTonalButton(
-                    enabled = !finisher.finishing,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ),
-                    onClick = { finisher.finish("licenses", doneLabel) },
-                    modifier = Modifier.align(Alignment.End),
+                Surface(
+                    shape = heroIconShape,
+                    color = scheme.primary,
+                    modifier = Modifier.size(40.dp),
                 ) {
-                    SheetButtonLabel(
-                        text = stringResource(R.string.close),
-                        done = finisher.doneLabel("licenses"),
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = YoinSymbols.PawFilled,
+                            contentDescription = null,
+                            tint = scheme.onPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "PodsPaw",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onPrimaryContainer,
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.primary.copy(alpha = 0.16f),
+                        ) {
+                            Text(
+                                text = "GPL-3.0",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_licenses_podspaw_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
+                    )
+                    Text(
+                        text = PODSPAW_REPO_LABEL,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onPrimaryContainer.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = YoinSymbols.Launch,
+                    contentDescription = stringResource(R.string.settings_open_link),
+                    tint = scheme.onPrimaryContainer.copy(alpha = 0.82f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        Column {
+            CalmSectionLabel(stringResource(R.string.settings_licenses_upstream))
+            Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+                UpstreamLicenseProjects.forEachIndexed { idx, item ->
+                    LicenseProjectRow(
+                        item = item,
+                        shape = groupedRowShape(idx, UpstreamLicenseProjects.size),
+                        dark = dark,
+                        onOpenUrl = onOpenUrl,
                     )
                 }
             }
+        }
+
+        FilledTonalButton(
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
+            ),
+            onClick = onClose,
+            modifier = Modifier.align(Alignment.End),
+        ) {
+            Text(text = stringResource(R.string.close))
+        }
+    }
+}
+
+@Composable
+private fun LicenseProjectRow(
+    item: LicenseProjectItem,
+    shape: androidx.compose.ui.graphics.Shape,
+    dark: Boolean,
+    onOpenUrl: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val iconShape = remember { ContinuousRoundedCornerShape(12.dp) }
+    val (badgeContainer, badgeContent) = when (item.accentRole) {
+        1 -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        2 -> scheme.nestedControlContainerColor(dark) to scheme.primary
+        else -> scheme.primaryContainer to scheme.onPrimaryContainer
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(role = Role.Button) { onOpenUrl(item.url) },
+        shape = shape,
+        color = scheme.cardContainerColor(dark),
+        border = if (dark) null else BorderStroke(0.75.dp, scheme.cardBorderColor(dark = false).copy(alpha = 0.7f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = iconShape,
+                color = badgeContainer,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = item.icon,
+                        contentDescription = null,
+                        tint = badgeContent,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.nestedControlContainerColor(dark),
+                    ) {
+                        Text(
+                            text = item.badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(item.summaryRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                Text(
+                    text = item.repoLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                imageVector = YoinSymbols.Launch,
+                contentDescription = stringResource(R.string.settings_open_link),
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.75f),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
 
 @Composable
 private fun HardwareInfoSheetHost(
-    doneLabel: String,
     onDismiss: () -> Unit,
 ) {
     val info = rememberPodsSlice(PodsUiState::toHardwareInfoSlice)
@@ -463,18 +750,14 @@ private fun HardwareInfoSheetHost(
                 }
             }
             FilledTonalButton(
-                enabled = !finisher.finishing,
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
-                onClick = { finisher.finish("hw", doneLabel) },
+                onClick = { finisher.close() },
                 modifier = Modifier.align(Alignment.End),
             ) {
-                SheetButtonLabel(
-                    text = stringResource(R.string.close),
-                    done = finisher.doneLabel("hw"),
-                )
+                Text(text = stringResource(R.string.close))
             }
         }
     }
