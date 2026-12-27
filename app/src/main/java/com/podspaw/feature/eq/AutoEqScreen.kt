@@ -611,7 +611,7 @@ fun AutoEqScreen() {
                     .fillMaxWidth()
                     .seamViewport(singleListState),
                 contentPadding = PaddingValues(
-                    start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomInset + 24.dp,
+                    start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomInset + 4.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
@@ -654,41 +654,45 @@ fun AutoEqScreen() {
                         isProMode = isProMode,
                     )
                 }
-                if (isProMode) {
-                    item(key = "bands") {
-                        ParametricBandsSection(
-                            selectedBandIndex = selectedBandIndex,
-                            undoBannerAction = undoBannerAction,
-                            onUndo = performUndo,
-                            onDismissUndoBanner = { undoBannerAction = null },
-                            onClearUndoBanner = { undoBannerAction = null },
-                            onReset = performReset,
-                            onSelectBand = { selectedBandIndex = it },
-                            onOpenImport = {
-                                importErrorRes = null
-                                showImportSheet = true
-                            },
-                            onExport = onExportApo,
-                            onBandDeleted = {
-                                undoBannerAction = EqUndoAction.BAND_DELETED
-                                undoBannerToken++
-                                selectedBandIndex = null
-                            },
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = YoinMotion.fastEffectsSpec(),
-                                placementSpec = null,
-                                fadeOutSpec = YoinMotion.fastEffectsSpec(),
-                            ),
-                        )
-                    }
-                    item(key = "hardware_eq") {
-                        HardwareEqCard(
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = YoinMotion.fastEffectsSpec(),
-                                placementSpec = null,
-                                fadeOutSpec = YoinMotion.fastEffectsSpec(),
-                            ),
-                        )
+                item(key = "pro_extra") {
+                    AnimatedVisibility(
+                        visible = isProMode,
+                        enter = expandVertically(
+                            animationSpec = YoinMotion.defaultEffectsSpec(),
+                            expandFrom = Alignment.Top,
+                        ) + fadeIn(YoinMotion.fastEffectsSpec()),
+                        exit = shrinkVertically(
+                            animationSpec = YoinMotion.defaultEffectsSpec(),
+                            shrinkTowards = Alignment.Top,
+                        ) + fadeOut(YoinMotion.fastEffectsSpec()),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 20.dp),
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            ParametricBandsSection(
+                                selectedBandIndex = selectedBandIndex,
+                                undoBannerAction = undoBannerAction,
+                                onUndo = performUndo,
+                                onDismissUndoBanner = { undoBannerAction = null },
+                                onClearUndoBanner = { undoBannerAction = null },
+                                onReset = performReset,
+                                onSelectBand = { selectedBandIndex = it },
+                                onOpenImport = {
+                                    importErrorRes = null
+                                    showImportSheet = true
+                                },
+                                onExport = onExportApo,
+                                onBandDeleted = {
+                                    undoBannerAction = EqUndoAction.BAND_DELETED
+                                    undoBannerToken++
+                                    selectedBandIndex = null
+                                },
+                            )
+                            HardwareEqCard()
+                        }
                     }
                 }
             }
@@ -1050,7 +1054,10 @@ private fun EqHeroCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.heightIn(min = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         AnimatedVisibility(
                             visible = isProMode,
                             enter = fadeIn(YoinMotion.fastEffectsSpec()) + expandHorizontally(YoinMotion.fastEffectsSpec()),
@@ -1060,6 +1067,8 @@ private fun EqHeroCard(
                                 text = "${stringResource(R.string.eq_preamp)} ${String.format(Locale.US, "%.1f", eqSlice.projectedPreampDb)} dB",
                                 style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                                 color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier.padding(end = 10.dp),
                             )
                         }
@@ -1067,6 +1076,9 @@ private fun EqHeroCard(
                             text = statusLabel,
                             style = MaterialTheme.typography.bodySmall,
                             color = statusColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -1135,8 +1147,14 @@ private fun EqHeroCard(
 
             AnimatedVisibility(
                 visible = isProMode && (hasRaw || hasTarget),
-                enter = expandVertically(YoinMotion.defaultEffectsSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-                exit = shrinkVertically(YoinMotion.defaultEffectsSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+                enter = expandVertically(
+                    animationSpec = YoinMotion.defaultEffectsSpec(),
+                    expandFrom = Alignment.Top,
+                ) + fadeIn(YoinMotion.fastEffectsSpec()),
+                exit = shrinkVertically(
+                    animationSpec = YoinMotion.defaultEffectsSpec(),
+                    shrinkTowards = Alignment.Top,
+                ) + fadeOut(YoinMotion.fastEffectsSpec()),
             ) {
                 // Toggleable Raw & Target overlays sit below the X-axis so chart & ticks stay anchored
                 FlowRow(
@@ -1389,7 +1407,7 @@ private fun TargetCurveCarousel(
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp).heightIn(min = 28.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1423,6 +1441,7 @@ private fun TargetCurveCarousel(
                             fontWeight = FontWeight.Medium,
                             color = scheme.onPrimaryContainer,
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
                         )
@@ -1431,6 +1450,7 @@ private fun TargetCurveCarousel(
             }
         }
         LazyRow(
+            modifier = Modifier.heightIn(min = 42.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             contentPadding = PaddingValues(horizontal = 2.dp),
@@ -1632,8 +1652,14 @@ private fun IntensityAndEngineCard(
         )
         AnimatedVisibility(
             visible = isProMode,
-            enter = expandVertically(YoinMotion.defaultEffectsSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-            exit = shrinkVertically(YoinMotion.defaultEffectsSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+            enter = expandVertically(
+                animationSpec = YoinMotion.defaultEffectsSpec(),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(
+                animationSpec = YoinMotion.defaultEffectsSpec(),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
             Column(
                 modifier = Modifier.padding(top = GroupedRowGap),
