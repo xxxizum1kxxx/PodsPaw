@@ -278,6 +278,12 @@
     <string name="health_standby">待机</string>
     <string name="settings_logs_empty">暂无日志</string>
     <string name="settings_logs_cleared">已清空</string>
+    <string name="settings_diag_logging_title">日志记录</string>
+    <string name="settings_diag_logging_sub">记录蓝牙链路与自动 EQ 运行事件</string>
+    <string name="settings_diag_recording">记录中</string>
+    <string name="settings_diag_paused">已暂停</string>
+    <string name="settings_diag_line_count">%1$d 条</string>
+    <string name="settings_logs_disabled_hint">日志记录已关闭，开启后将记录运行事件</string>
     <string name="settings_auto_connect">自动连接</string>
     <string name="settings_ear_play_pause">入耳检测播放</string>
     <string name="settings_hardware_info">硬件信息</string>

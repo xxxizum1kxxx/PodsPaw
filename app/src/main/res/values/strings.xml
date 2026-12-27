@@ -278,6 +278,12 @@
     <string name="health_standby">Standby</string>
     <string name="settings_logs_empty">No logs yet</string>
     <string name="settings_logs_cleared">Cleared</string>
+    <string name="settings_diag_logging_title">Diagnostic logging</string>
+    <string name="settings_diag_logging_sub">Record Bluetooth link and Auto-EQ runtime events</string>
+    <string name="settings_diag_recording">Recording</string>
+    <string name="settings_diag_paused">Paused</string>
+    <string name="settings_diag_line_count">%1$d lines</string>
+    <string name="settings_logs_disabled_hint">Logging is off. Turn it on to capture runtime events.</string>
     <string name="settings_auto_connect">Auto-connect</string>
     <string name="settings_ear_play_pause">Ear detection playback</string>
     <string name="settings_hardware_info">Hardware info</string>

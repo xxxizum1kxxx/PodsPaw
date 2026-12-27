@@ -2,6 +2,7 @@ package com.podspaw.core.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.podspaw.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,6 +65,9 @@ object AppSettings {
     val lastDeviceModel: Key<String> = register("last_device_model", "")
     val deviceModelsByAddress: Key<String> = register("device_models_by_address", "")
     val widgetMobileBatteryEnabled: Key<Boolean> = register("widget_mobile_battery", false)
+
+    // Diagnostics
+    val diagnosticsLoggingEnabled: Key<Boolean> = register("diagnostics_logging_enabled", BuildConfig.DEBUG)
 
     @Synchronized
     fun init(context: Context) {

@@ -438,6 +438,28 @@ private fun AdvancedDiagnosticsPhoneDarkPreview() {
     )
 }
 
+@Preview(name = "Advanced Diagnostics Phone Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AdvancedDiagnosticsPhoneDarkZhPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.ADVANCED_DIAGNOSTICS),
+    )
+}
+
+@Preview(name = "Advanced Diagnostics Phone Light ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AdvancedDiagnosticsPhoneLightZhPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = false,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.ADVANCED_DIAGNOSTICS),
+    )
+}
+
 @Preview(name = "Licenses Sheet Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun LicensesSheetDarkZhPreview() {

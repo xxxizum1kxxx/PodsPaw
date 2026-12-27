@@ -13,6 +13,7 @@ class PodsPawApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppSettings.init(this)
+        DiagnosticsLog.setEnabled(AppSettings.diagnosticsLoggingEnabled.value)
 
         registerActivityLifecycleCallbacks(
             object : ActivityLifecycleCallbacks {

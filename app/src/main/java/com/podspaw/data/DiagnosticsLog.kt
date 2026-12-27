@@ -1,6 +1,7 @@
 package com.podspaw.data
 
 import android.util.Log
+import com.podspaw.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,8 +20,19 @@ object DiagnosticsLog {
     private val _lines = MutableStateFlow<List<String>>(emptyList())
     val lines: StateFlow<List<String>> = _lines.asStateFlow()
 
+    @Volatile
+    private var enabled: Boolean = BuildConfig.DEBUG
+
+    val isEnabled: Boolean get() = enabled
+
+    @Synchronized
+    fun setEnabled(value: Boolean) {
+        enabled = value
+    }
+
     @Synchronized
     fun log(tag: String, message: String) {
+        if (!enabled) return
         val stamp = timeFormat.format(Date())
         val line = "[$stamp] $tag: $message"
         if (entries.size >= MAX_ENTRIES) entries.removeFirst()
