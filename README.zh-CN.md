@@ -4,8 +4,8 @@
 
 > [!IMPORTANT]
 > **AI 生成内容说明。** 本仓库绝大部分代码、DSP 数学实现、图标矢量路径、测试与文档由 AI 编码代理在仓库所有者指导下完成。
-> - 核心逻辑、127 段 RBJ 双二阶滤波投影、AACP/ATT/BLE 编解码、头部手势引擎、通知状态机、配置持久化及 Yoin 设计守卫已通过 **43/43 JVM 单元测试**、**Android Lint（`minSdk = 31`，0 个 `NewApi` 错误）**、完整的 **Debug 与 R8 Release APK 构建**（含原生 `arm64-v8a` / `armeabi-v7a` C++ 库），以及 **7 张无头 Compose Preview 渲染图**验证。
-> - **尚未在真机或 AirPods 硬件上实测。** 蓝牙 L2CAP/AACP 实机握手、`DynamicsProcessing` 音频路由及 OEM HAL 兼容性、运行时权限与可选 Root/Xposed 钩子路径需在有 ADB 调试机后进一步验证。
+> - 核心逻辑、127 段 RBJ 双二阶滤波投影、AACP/BLE 编解码、头部手势引擎、通知状态机、配置持久化及 Yoin 设计守卫已通过 **173/173 JVM 单元测试**、**Android Lint（`minSdk = 31`，0 个 `NewApi` 错误）**，以及完整的 **Debug 与 R8 Release APK 构建**（仅含原生 `arm64-v8a` / `armeabi-v7a` `libbluetooth_socket.so`）。
+> - **尚未在真机或 AirPods 硬件上实测。** 蓝牙 L2CAP/AACP 实机握手、`DynamicsProcessing` 音频路由及 OEM HAL 兼容性与运行时权限需在有 ADB 调试机后进一步验证。
 
 > [!NOTE]
 > **许可证与致谢。** PodsPaw 基于 **GPL-3.0**（[LICENSE](LICENSE)）开源，与上游协议参考项目 [LibrePods](https://github.com/librepods-org/librepods) 保持一致。设计语言与 UI 组件适配自 [Yoin](https://github.com/p2o51/Yoin)、[PiliPaw](https://github.com/p2o51/PiliPaw) 及 [yoin-symbols](https://github.com/p2o51/yoin-symbols)（MIT），完整声明见 [NOTICE](NOTICE)。
@@ -39,7 +39,7 @@ PodsPaw 使用 Jetpack Compose（`minSdk = 31` / Android 12，`compileSdk / targ
    - 双种子 `ExpressiveColorSchemeFactory`（`SPEC_2025`）、纯弹簧 `YoinMotion`、`ContinuousRoundedCornerShape`、`SeamTide`（可选 `潮线` / `网点` / `曲奇`）、`PredictiveBackHandler` 边缘侧滑返回、弹性 `ModalBottomSheet`、`RichHaptics`、**Google Sans Flex** 字体与 `YoinSymbols`。
    - 扁平色调色块，零 `HorizontalDivider`、零 `material-icons`、功能页零 `AlertDialog`，完整**中英双语**字符串对齐（`values/strings.xml` + `values-zh-rCN/strings.xml`）。
    - 自适应 3 标签外壳（`耳机` / `自动 EQ` / `设置`）：手机使用形变悬浮胶囊底栏，横屏中等窗口与展开平板使用常驻侧栏（≥ 840dp 双栏布局）。
-   - **AirPods 主舞台**（`AirPodsArtwork.kt`）：随主题协调的矢量耳机插画、连接协议标签（`AACP` / `ATT` / `BLE 1%`）、非对称电量便当卡片及随聆听模式变形的 `MaterialShapes` 光晕。
+   - **呼吸感模式主舞台**：随聆听模式变形的 `MaterialShapes` 光晕、极简无边框电量列与清晰的导航层级。
    - Material You 桌面小组件（`BatteryWidget`、`NoiseControlWidget`）与半透明快捷面板 `QuickSettingsSheetActivity`。
 
 2. **内置 Auto-EQ 工坊（`audio/eq/`、`audio/engine/`）**
@@ -56,9 +56,10 @@ PodsPaw 使用 Jetpack Compose（`minSdk = 31` / Android 12，`compileSdk / targ
    - `podspaw_battery_alert`（`IMPORTANCE_DEFAULT`，可开关）：单次放电周期内低电量**最多提醒一次**（带回差重置）。
    - 零 socket 失败弹窗轰炸：连接失败采用静默指数退避重试，并写入 **设置 → 诊断**（支持一键复制）。
 
-4. **LibrePods 功能对齐（`protocol/`、`service/`、`xposed/`、`feature/`）**
-   - **Classic BR/EDR L2CAP**（`ClassicL2capSocketFactory`，PSM `0x1001` AACP 与 `0x001F` ATT）、流式分帧 `AacpStreamFramer`、精确 100/104 字节小端浮点 **`AttEngine` / `AttStructs`**、AES-128 **`BleProximityScanner` / `BluetoothCryptography`**、**`HeadGestureEngine`**（3D 俯仰/偏航/滚转 + 点头/摇头手势）、**`EarDetectionMediaController`**、**`RootlessCompatibility`** 及可选 Xposed 元数据（`META-INF/xposed/*` + `PodsXposedModule`）。
-   - 原生 C++ `libbluetooth_socket.so` 与 `libl2c_fcr_hook.so`（`arm64-v8a` / `armeabi-v7a`，JNI 已迁移至 `com.podspaw.protocol.NativeBridge`）、快捷设置降噪磁贴、控制与手势（实时头部姿态准星、按压循环模式、麦克风、重命名）、听力与通透调节（8 段左右耳听力图曲线）及诊断日志分享页。
+4. **无 Root 版 LibrePods 功能对齐（`protocol/`、`service/`、`feature/`）**
+   - **Classic BR/EDR L2CAP**（`ClassicL2capSocketFactory`，PSM `0x1001` AACP）、流式分帧 `AacpStreamFramer`、AES-128 **`BleProximityScanner` / `BluetoothCryptography`**、**`HeadGestureEngine`**（3D 俯仰/偏航/滚转 + 点头/摇头手势）、**`EarDetectionMediaController`** 与 **`RootlessCompatibility`**。
+   - **零 Xposed / 零 Root 依赖**：主动剔除了依赖 Apple VendorID 伪装或系统应用特权的功能（ATT 自定义通透、助听器与听力图、ATT 高音量降低、TiPi 多设备无缝切换及 `BLUETOOTH_PRIVILEGED`）。
+   - 原生 C++ `libbluetooth_socket.so`（`arm64-v8a` / `armeabi-v7a`，仅用于进程内隐藏 API 豁免）、快捷设置降噪磁贴、控制与手势（实时头部姿态准星、按压循环模式、麦克风、AirPods Pro 3 听力保护 PPE、重命名）及诊断日志分享页。
 
 ---
 
@@ -91,13 +92,13 @@ cd PodsPaw
 | 路径 | 类别 | 内容 |
 | --- | --- | --- |
 | [`app/src/main/java/com/podspaw/ui/`](app/src/main/java/com/podspaw/ui/) | UI 组件库 | Yoin/PiliPaw 主题、`YoinMotion`、`SeamTide`、`MainShell`、`AirPodsArtwork` |
-| [`app/src/main/java/com/podspaw/feature/`](app/src/main/java/com/podspaw/feature/) | 功能页面 | `dashboard`、`eq`（含 `FrCurveCanvas`）、`controls`、`hearing`、`settings`、`onboarding` |
+| [`app/src/main/java/com/podspaw/feature/`](app/src/main/java/com/podspaw/feature/) | 功能页面 | `dashboard`、`eq`（含 `FrCurveCanvas`）、`controls`、`settings`、`onboarding`、`widgets` |
 | [`app/src/main/java/com/podspaw/audio/`](app/src/main/java/com/podspaw/audio/) | Auto-EQ | RBJ `BiquadFilter`、`GraphicEqProjector`、`AutoEqParser`、`BuiltInEqCatalog`、`DynamicsEqEngine`、`AutoEqController` |
 | [`app/src/main/java/com/podspaw/notification/`](app/src/main/java/com/podspaw/notification/) | 通知系统 | 纯 Kotlin `NotificationStateMachine` 与双通道 `PodsNotificationManager` |
-| [`app/src/main/java/com/podspaw/protocol/`](app/src/main/java/com/podspaw/protocol/) | 协议层 | `AirPodsModels`、`Packets`、`BluetoothAacpClient`、`NativeBridge` |
+| [`app/src/main/java/com/podspaw/protocol/`](app/src/main/java/com/podspaw/protocol/) | 协议层 | `AirPodsModels`、`Packets`、`AacpStreamFramer`、`BleProximityScanner`、`HeadGestureEngine`、`BluetoothAacpClient` |
 | [`app/src/main/java/com/podspaw/service/`](app/src/main/java/com/podspaw/service/) | 系统服务 | `PodsService`、`PodsQuickSettingsService`、`BootReceiver` |
-| [`app/src/main/cpp/`](app/src/main/cpp/) | 原生 JNI | `bluetooth_socket.cpp`、`l2c_fcr_hook.cpp`、`xz/` 解码器 |
-| [`app/src/test/java/com/podspaw/`](app/src/test/java/com/podspaw/) | 测试 | 43 项单元测试与设计守卫 |
+| [`app/src/main/cpp/`](app/src/main/cpp/) | 原生 JNI | `bluetooth_socket.cpp`（进程内隐藏 API 豁免） |
+| [`app/src/test/java/com/podspaw/`](app/src/test/java/com/podspaw/) | 测试 | 173 项单元测试与设计/零 Xposed 守卫 |
 | [`third_party/yoin-symbols/`](third_party/yoin-symbols/) | 图标 | Yoin Symbols 源码构建引入（MIT） |
 | [`docs/`](docs/design.md) | 文档 | 仅英文设计文档（`design.md`）、`AGENT_BRIEF.md` 与预览图（`docs/media/`） |
 
@@ -109,20 +110,19 @@ cd PodsPaw
 
 | 检查项 | 结果 |
 | --- | --- |
-| JVM 单元测试与设计守卫 | **43 通过，0 失败**（`AacpFramerAndPacketsTest`、`AirPodsProtocolTest`、`AttStructsTest`、`AutoEqControllerTest`、`BiquadAndAutoEqTest`、`BleProximityAndHeadTest`、`EqProfileStoreAndTiltTest`、`NotificationStateMachineTest`、`PawGuardrailTest`、`PodsRepositoryWiringTest`） |
+| JVM 单元测试与设计守卫 | **173 通过，0 失败**（含 `PawGuardrailTest` 零 Xposed 守卫、`AacpFramerAndPacketsTest`、`AirPodsProtocolTest`、`AutoEqControllerTest`、`BiquadAndAutoEqTest`、`BleProximityAndHeadTest`、`CapabilityGatingTest`、`ConnectionLifecycleTest`、`EqProfileStoreAndTiltTest`、`NotificationStateMachineTest`、`PodsRepositoryWiringTest`、`StateSliceSelectorsTest`） |
 | Android Lint（`minSdk = 31`） | **0 错误**（无 `NewApi` 错误） |
-| Debug / Release 构建 | 均成功生成，含原生 `arm64-v8a` / `armeabi-v7a` 动态库（Release APK 约 6.2 MB，已开启 R8 与资源收缩） |
-| 视觉界面检查 | 自适应图标预览表 + 7 张 Compose Preview 渲染图已人工复核并完成多轮打磨 |
+| Debug / Release 构建 | 均成功生成，仅含原生 `arm64-v8a` / `armeabi-v7a` `libbluetooth_socket.so`（无 Xposed 元数据或 hook 库） |
+| 视觉界面检查 | 自适应图标预览表 + Compose Preview 渲染图已人工复核 |
 
 ### 待真机 ADB 验证项
-- 真实 AirPods Pro 2 / Pro 3 上的蓝牙 L2CAP/AACP 握手、电量/入耳检测上报与降噪切换。
+- 在支持的无 Root ROM（Android 17+ / Pixel 16 QPR3 / ColorOS 16+）与真实 AirPods Pro 2 / Pro 3 上的蓝牙 L2CAP/AACP 握手、电量/入耳检测上报与降噪切换。
 - `DynamicsProcessing` 实际音频路由与 OEM HAL 兼容性（全局 / 按会话模式、扬声器自动旁通）。
 - 通知栏渲染与快捷按钮（`模式` / `EQ`）、快捷设置磁贴及 Android 12–16 运行时权限。
-- 非 ColorOS/Pixel ROM 上的可选 Xposed/Root L2CAP 钩子路径。
 
 ## 相关项目与致谢
 
-- [librepods-org/librepods](https://github.com/librepods-org/librepods)（GPL-3.0）— AirPods 蓝牙协议与原生 L2CAP 钩子
+- [librepods-org/librepods](https://github.com/librepods-org/librepods)（GPL-3.0）— AirPods 蓝牙 AACP/BLE 协议与隐藏 API 豁免辅助库
 - [p2o51/Yoin](https://github.com/p2o51/Yoin) — 设计语言、动效与配色哲学
 - [p2o51/PiliPaw](https://github.com/p2o51/PiliPaw) — Material 3 Expressive Paw UI 组件库与 Google Sans Flex
 - [p2o51/yoin-symbols](https://github.com/p2o51/yoin-symbols)（MIT）— 统一 Compose 图标集

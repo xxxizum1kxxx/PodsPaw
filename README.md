@@ -4,8 +4,8 @@ English | [简体中文](README.zh-CN.md)
 
 > [!IMPORTANT]
 > **AI-generated content.** Almost all of the code, DSP math, icon geometry, tests, and documentation in this repository were produced by AI coding agents under the direction of the repository owner.
-> - Core logic, 127-band RBJ biquad DSP projection, AACP/ATT/BLE codecs, head-gesture engine, notification state machine, persistence store, and Yoin design guardrails are verified by **43/43 passing JVM unit tests**, **Android Lint (`minSdk = 31`, 0 `NewApi` errors)**, full **Debug & R8 Release APK builds** (including native `arm64-v8a` / `armeabi-v7a` C++ libraries), and **7 headless Compose Preview renders**.
-> - **Not yet tested on a physical Android device or AirPods.** Treat live Bluetooth L2CAP/AACP handshakes, `DynamicsProcessing` OEM HAL routing, runtime permissions, and optional root/Xposed hooks as pending hardware verification.
+> - Core logic, 127-band RBJ biquad DSP projection, AACP/BLE codecs, head-gesture engine, notification state machine, persistence store, and Yoin design guardrails are verified by **173/173 passing JVM unit tests**, **Android Lint (`minSdk = 31`, 0 `NewApi` errors)**, and full **Debug & R8 Release APK builds** (including native `arm64-v8a` / `armeabi-v7a` `libbluetooth_socket.so`).
+> - **Not yet tested on a physical Android device or AirPods.** Treat live Bluetooth L2CAP/AACP handshakes, `DynamicsProcessing` OEM HAL routing, and runtime permissions as pending hardware verification.
 
 > [!NOTE]
 > **License & attribution.** PodsPaw is licensed under **GPL-3.0** ([LICENSE](LICENSE)) matching its upstream protocol reference [LibrePods](https://github.com/librepods-org/librepods). Design language and UI kit components are adapted from [Yoin](https://github.com/p2o51/Yoin), [PiliPaw](https://github.com/p2o51/PiliPaw), and [yoin-symbols](https://github.com/p2o51/yoin-symbols) (MIT). See [NOTICE](NOTICE) for full attributions.
@@ -39,7 +39,7 @@ PodsPaw reimagines **LibrePods** from the ground up in Jetpack Compose (`minSdk 
    - Dual-seed `ExpressiveColorSchemeFactory` (`SPEC_2025`), spring-only `YoinMotion`, `ContinuousRoundedCornerShape`, `SeamTide` (`Tide` / `Dots` / `Cookie` selectable), `PredictiveBackHandler` edge-swipe reveal, animated `ModalBottomSheet`s, `RichHaptics`, **Google Sans Flex** typography, and `YoinSymbols`.
    - Flat tonal color blocks with zero `HorizontalDivider`, zero `material-icons`, zero `AlertDialog` in feature screens, and full **English / Simplified Chinese** string parity (`values/strings.xml` + `values-zh-rCN/strings.xml`).
    - Adaptive 3-tab shell (`Pods` / `Auto-EQ` / `Settings`): shape-morphing floating pill bar on Compact phones and persistent `SideRail` on Medium-landscape / Expanded tablets, with two-pane layouts at ≥ 840dp.
-   - Custom **AirPods Hero Stage** (`AirPodsArtwork.kt`) with theme-harmonized vector hardware silhouettes, transport/peer tags (`AACP`, `ATT`, `BLE 1%`), asymmetric battery bento, and a morphing `MaterialShapes` aura tied to listening mode (`Off`, `Clear`, `Adaptive`, `ANC`).
+   - Custom **AirPods Hero Stage** with a morphing `MaterialShapes` aura tied to listening mode (`Off`, `Transparency`, `Adaptive`, `ANC`), calm cardless battery columns, and clean navigation.
    - Material You Home Screen Widgets (`BatteryWidget`, `NoiseControlWidget`) and translucent `QuickSettingsSheetActivity`.
 
 2. **Built-in Auto-EQ Studio (`audio/eq/`, `audio/engine/`)**
@@ -56,9 +56,10 @@ PodsPaw reimagines **LibrePods** from the ground up in Jetpack Compose (`minSdk 
    - `podspaw_battery_alert` (`IMPORTANCE_DEFAULT`, toggleable): fires **at most once per discharge cycle** with hysteresis reset.
    - Zero socket-failure notification spam — retries silently with exponential backoff and logs to **Settings → Diagnostics** (copyable).
 
-4. **LibrePods Feature Parity (`protocol/`, `service/`, `xposed/`, `feature/`)**
-   - **Classic BR/EDR L2CAP** (`ClassicL2capSocketFactory`, PSM `0x1001` AACP & `0x001F` ATT), streaming `AacpStreamFramer`, exact 100/104-byte LE float **`AttEngine` / `AttStructs`**, AES-128 **`BleProximityScanner` / `BluetoothCryptography`**, **`HeadGestureEngine`** (3D pitch/yaw/roll + nod/shake detection), **`EarDetectionMediaController`**, **`RootlessCompatibility`**, and optional inert Xposed metadata (`META-INF/xposed/*` + `PodsXposedModule`).
-   - Native C++ `libbluetooth_socket.so` & `libl2c_fcr_hook.so` (`arm64-v8a` / `armeabi-v7a`, JNI bound to `com.podspaw.protocol.NativeBridge`), Quick Settings ANC tile, Controls & Gestures (live head-orientation reticle, listening-cycle mask, press & hold, mic side, rename), Hearing & Transparency (interactive 8-band L/R Audiogram chart, amplification, balance, tone, ambient reduction, hearing aid), and Diagnostics/Share viewer.
+4. **Rootless LibrePods Feature Parity (`protocol/`, `service/`, `feature/`)**
+   - **Classic BR/EDR L2CAP** (`ClassicL2capSocketFactory`, PSM `0x1001` AACP), streaming `AacpStreamFramer`, AES-128 **`BleProximityScanner` / `BluetoothCryptography`**, **`HeadGestureEngine`** (3D pitch/yaw/roll + nod/shake detection), **`EarDetectionMediaController`**, and **`RootlessCompatibility`**.
+   - Zero Xposed / root dependencies — features that require Apple VendorID spoofing or system-app privileges (ATT Custom Transparency, Hearing Aid/Audiogram, ATT Loud Sound Reduction, TiPi multi-device switching, `BLUETOOTH_PRIVILEGED`) are intentionally excluded.
+   - Native C++ `libbluetooth_socket.so` (`arm64-v8a` / `armeabi-v7a`, in-process hidden-API exemption only), Quick Settings ANC tile, Controls & Gestures (live head-orientation reticle, listening-cycle mask, press & hold, mic side, AirPods Pro 3 PPE toggle, rename), and Diagnostics/Share viewer.
 
 ---
 
@@ -91,13 +92,13 @@ For contributors and AI coding agents, see [`AGENTS.md`](AGENTS.md) and [`CONTRI
 | Path | Track | Contents |
 | --- | --- | --- |
 | [`app/src/main/java/com/podspaw/ui/`](app/src/main/java/com/podspaw/ui/) | UI Kit | Yoin/PiliPaw theme, `YoinMotion`, `SeamTide`, `MainShell`, `AirPodsArtwork` |
-| [`app/src/main/java/com/podspaw/feature/`](app/src/main/java/com/podspaw/feature/) | Features | `dashboard`, `eq` (+ `FrCurveCanvas`), `controls`, `hearing`, `settings`, `onboarding` |
+| [`app/src/main/java/com/podspaw/feature/`](app/src/main/java/com/podspaw/feature/) | Features | `dashboard`, `eq` (+ `FrCurveCanvas`), `controls`, `settings`, `onboarding`, `widgets` |
 | [`app/src/main/java/com/podspaw/audio/`](app/src/main/java/com/podspaw/audio/) | Auto-EQ | RBJ `BiquadFilter`, `GraphicEqProjector`, `AutoEqParser`, `BuiltInEqCatalog`, `DynamicsEqEngine`, `AutoEqController` |
 | [`app/src/main/java/com/podspaw/notification/`](app/src/main/java/com/podspaw/notification/) | Notifications | Pure-Kotlin `NotificationStateMachine` & 2-channel `PodsNotificationManager` |
-| [`app/src/main/java/com/podspaw/protocol/`](app/src/main/java/com/podspaw/protocol/) | Protocol | `AirPodsModels`, `Packets`, `BluetoothAacpClient`, `NativeBridge` |
+| [`app/src/main/java/com/podspaw/protocol/`](app/src/main/java/com/podspaw/protocol/) | Protocol | `AirPodsModels`, `Packets`, `AacpStreamFramer`, `BleProximityScanner`, `HeadGestureEngine`, `BluetoothAacpClient` |
 | [`app/src/main/java/com/podspaw/service/`](app/src/main/java/com/podspaw/service/) | Services | `PodsService`, `PodsQuickSettingsService`, `BootReceiver` |
-| [`app/src/main/cpp/`](app/src/main/cpp/) | Native JNI | `bluetooth_socket.cpp`, `l2c_fcr_hook.cpp`, `xz/` decoder |
-| [`app/src/test/java/com/podspaw/`](app/src/test/java/com/podspaw/) | Tests | 43 unit & design guardrail tests |
+| [`app/src/main/cpp/`](app/src/main/cpp/) | Native JNI | `bluetooth_socket.cpp` (in-process hidden-API exemption) |
+| [`app/src/test/java/com/podspaw/`](app/src/test/java/com/podspaw/) | Tests | 173 unit & design/zero-Xposed guardrail tests |
 | [`third_party/yoin-symbols/`](third_party/yoin-symbols/) | Icons | Composite-build source checkout of Yoin Symbols (MIT) |
 | [`docs/`](docs/design.md) | Docs | English-only design specification (`design.md`), `AGENT_BRIEF.md`, and preview media (`docs/media/`) |
 
@@ -109,20 +110,19 @@ Only `README.md` / `README.zh-CN.md` are bilingual; all other documentation unde
 
 | Check | Result |
 | --- | --- |
-| JVM unit & guardrail tests | **43 passed, 0 failed** (`AacpFramerAndPacketsTest`, `AirPodsProtocolTest`, `AttStructsTest`, `AutoEqControllerTest`, `BiquadAndAutoEqTest`, `BleProximityAndHeadTest`, `EqProfileStoreAndTiltTest`, `NotificationStateMachineTest`, `PawGuardrailTest`, `PodsRepositoryWiringTest`) |
+| JVM unit & guardrail tests | **173 passed, 0 failed** (including `PawGuardrailTest` zero-Xposed check, `AacpFramerAndPacketsTest`, `AirPodsProtocolTest`, `AutoEqControllerTest`, `BiquadAndAutoEqTest`, `BleProximityAndHeadTest`, `CapabilityGatingTest`, `ConnectionLifecycleTest`, `EqProfileStoreAndTiltTest`, `NotificationStateMachineTest`, `PodsRepositoryWiringTest`, `StateSliceSelectorsTest`) |
 | Android Lint (`minSdk = 31`) | **0 errors** (zero `NewApi` errors) |
-| Debug / Release builds | Both succeed cleanly with native `arm64-v8a` & `armeabi-v7a` libs (Release APK ~6.2 MB with R8 + resource shrinking) |
-| Visual UI inspection | Adaptive icon sheet + 7 Compose Preview renders inspected and iterated |
+| Debug / Release builds | Both succeed cleanly with native `arm64-v8a` & `armeabi-v7a` `libbluetooth_socket.so` only (no Xposed metadata or hook libs) |
+| Visual UI inspection | Adaptive icon sheet + Compose Preview renders visually inspected |
 
 ### Pending Hardware Verification (ADB Device Needed)
-- Live Bluetooth L2CAP/AACP handshake, battery/ear-detection packets, and ANC switching on real AirPods Pro 2 / Pro 3.
+- Live Bluetooth L2CAP/AACP handshake, battery/ear-detection packets, and ANC switching on real AirPods Pro 2 / Pro 3 on supported rootless ROMs (Android 17+ / Pixel 16 QPR3 / ColorOS 16+).
 - Live `DynamicsProcessing` audio routing & OEM HAL compatibility (global vs. per-session mode, speaker auto-bypass).
 - Notification shade rendering & inline `Mode` / `EQ` actions, Quick Settings tile, and Android 12–16 runtime permissions.
-- Optional Xposed/root L2CAP hook path on non-ColorOS/Pixel ROMs.
 
 ## Related Work & Credits
 
-- [librepods-org/librepods](https://github.com/librepods-org/librepods) (GPL-3.0) — AirPods Bluetooth protocol & native L2CAP hook
+- [librepods-org/librepods](https://github.com/librepods-org/librepods) (GPL-3.0) — AirPods Bluetooth AACP/BLE protocol & hidden-API helper
 - [p2o51/Yoin](https://github.com/p2o51/Yoin) — Design language & motion/color/typography philosophy
 - [p2o51/PiliPaw](https://github.com/p2o51/PiliPaw) — Material 3 Expressive Paw UI kit & Google Sans Flex
 - [p2o51/yoin-symbols](https://github.com/p2o51/yoin-symbols) (MIT) — Unified Compose icon set

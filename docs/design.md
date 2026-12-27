@@ -21,7 +21,7 @@
 3. **Calm section labels**: One line of small `primary`-colored text (`CalmSectionLabel`), never ALL-CAPS and never with manual `letterSpacing`.
 4. **Connected tonal groups**: Rows inside a group use `groupedRowShape(index, count)` (`24.dp` outer, `6.dp` inner) separated by `GroupedRowGap` (`2.dp`). Groups are separated by generous vertical space.
 5. **Standard controls only**: Single/multi choices use connected text-only `ToggleButton` groups; toggles use M3 `Switch`; numeric controls use `GroupedSliderRow`. No invented 2D pads, lenses, pillars, matrices, or arc knobs.
-6. **One accent block per screen, zero engineering strings**: Keep telemetry (`AACP`, `ATT`, `BLE 1%`, firmware, serial numbers, peers, ROM/Xposed state) out of Home/Controls/Hearing/Auto-EQ; place it in **Settings › Hardware info** (`ModalBottomSheet`) and **Advanced & diagnostics**.
+6. **One accent block per screen, zero engineering strings**: Keep telemetry (`AACP`, `BLE 1%`, firmware, serial numbers, ROM state) out of Home/Controls/Auto-EQ; place it in **Settings › Hardware info** (`ModalBottomSheet`) and **Advanced & diagnostics**.
 
 ## 3. Core Surfaces & Feature Parity
 
@@ -34,26 +34,19 @@
   - **ANC**: `Cookie9Sided` (9-lobe, slow spin)
 - **Mode Control & Adaptive Strength**: One connected text-only `ToggleButton` group beneath the stage; inline **Adaptive strength** slider expands smoothly only when `Adaptive` is active (coalesced with `SliderWriteCoalescer`).
 - **Quiet Battery Columns**: Three cardless, iconless columns for Left, Right, and Case (single column for AirPods Max): small label, tabular percentage, and thin progress bar.
-- **Lower Sections**: Calm **Auto-EQ** quick row (profile name, mini curve, toggle), **Smart Audio** connected text-only toggle group (`Conversational Awareness`, `Personalized Volume`, `Loud Sound Reduction`), and two text-only entry blocks (**Controls & Gestures**, **Hearing & Transparency**) without icons or arrows.
+- **Lower Sections**: Calm **Auto-EQ** quick row (profile name, mini curve, toggle), **Smart Audio** connected text-only toggle group (`Conversational Awareness`, `Personalized Volume`), and one full-width text-only entry block (**Controls & Gestures**) without icons or arrows.
 
 ### Sub-page: Controls & Gestures (`feature/controls`)
 Organized as a calm 4-group hub with dedicated Level-2 sub-pages (pushed via the multi-level `SubDestination` navigation stack with parent-revealing predictive back):
-- **Press & hold**: Left/Right stem actions and listening-mode cycle mask.
+- **Press & hold**: Left/Right stem actions (`Noise control` / `Assistant`) and listening-mode cycle mask.
 - **Gestures & interaction**:
   - **Head tracking & gestures** (Level-2 `HeadTrackingScreen`): concentric live head-tracking dome reticle with tabular Pitch / Yaw / Roll readouts, calibration status, `Head tracking` switch (auto-stopped on exit), and `Head gestures` switch with nested `Head gesture sound cues` toggle.
   - **Press timing & touch** (Level-2 `StemTimingScreen`): `Press speed`, `Hold duration`, and model-gated `Volume swipe` with nested `Volume swipe speed`.
-  - Model-gated `Camera control` and `Reverse Digital Crown` switches.
+  - Model-gated `Reverse Digital Crown` switch (AirPods Max).
 - **Calls & audio**:
   - **Calls & microphone** (Level-2 `CallsAndMicScreen`): call actions (answer/mute/end) and microphone side (`Automatic` / `Right` / `Left`).
-  - Coalesced `Tone volume` slider, `One-bud ANC`, and `Allow Off mode` switches.
-- **Device & battery**: `Pause on sleep`, `Optimized battery charging`, `Device name` (opens `ModalBottomSheet` rename editor), and `Disconnect AirPods`.
-
-### Sub-page: Hearing & Transparency (`feature/hearing`)
-Split into a scannable overview plus two focused Level-2 sub-pages:
-- **Overview (`HearingScreen`)**: ATT status notice (when unavailable or blocked), **Listening assistance** entries (**Custom transparency**, **Hearing aid** with live On/Off values), **Hearing protection** (`Loud sound reduction`, model-gated `Hearing Protection (PPE)`), and calm text-only safety notice.
-- **Custom transparency** (Level-2 `CustomTransparencyScreen`): master toggle collapsing **Sound tuning** (coalesced Amplification, Balance, Tone, Ambient noise reduction sliders) and **Speech & reset** (`Conversation boost` switch, Reset row).
-- **Hearing aid** (Level-2 `HearingAidScreen`): master toggle collapsing **Audiogram** (draggable 8-band L/R editor, `250 Hz – 8 kHz`, `0–60 dB HL`, connected ear selector, accessible `-5` / `+5` dB steppers), **Sound tuning** (Amplification, Balance, Tone, Ambient reduction, Own voice), and **Assistance & controls** (`Conversation boost`, `Swipe to control amplification`, `Media assist`, `Phone assist`, Reset confirmation `ModalBottomSheet`).
-- Continuous slider and audiogram drags coalesce outbound writes via `SliderWriteCoalescer` and commit immediately on release.
+  - Coalesced `Tone volume` slider, `One-bud ANC`, `Allow Off mode`, and AirPods Pro 3 `Hearing Protection (PPE)` switches.
+- **Device & battery**: `Pause on sleep`, `Optimized battery charging`, `Device name` (opens `ModalBottomSheet` rename editor), and `Disconnect AirPods` (shows a toast directing users to Bluetooth settings to disconnect audio).
 
 ### Tab 2: Auto-EQ (`feature/eq`)
 - **Signature Visual**: Interactive logarithmic **FR Curve Canvas** (`20 Hz – 20 kHz`, `-15 dB` to `+15 dB`) with 4 toggleable curve layers (Raw, Target, Delta, Result) and draggable PEQ nodes in Pro mode.
@@ -63,12 +56,12 @@ Split into a scannable overview plus two focused Level-2 sub-pages:
 ### Tab 3: Settings (`feature/settings`)
 Pure grouped tonal lists with zero hero graphics, organized as a 3-group hub routing to focused Level-2 sub-pages:
 - **Preferences**:
-  - **Playback & connection** (Level-2 `PlaybackSettingsScreen`): **Connection & wear** (`Auto-connect`, `Ear detection playback`), **Conversation awareness** (`Pause media while speaking`, nested `Relative volume ducking` and `Duck target volume` slider), and **Audio coexistence** (`Pause Auto-EQ for Hearing Assist`).
+  - **Playback & connection** (Level-2 `PlaybackSettingsScreen`): **Connection & wear** (`Auto-connect`, `Ear detection playback`) and **Conversation awareness** (`Pause media while speaking`, nested `Relative volume ducking` and `Duck target volume` slider).
   - **Notifications & system** (Level-2 `SystemSettingsScreen`): **Status notifications** (`Live status`, `Inline controls`, `Silent standby`), **Battery alerts** (`Low battery alert`, nested `Low battery threshold` slider), and **Quick Settings & widgets** (`Quick Settings tile tap`, `Show phone battery in widget`).
   - **Appearance** (Level-2 `AppearanceSettingsScreen`): **Theme & color** (`Theme`, `Dynamic color`, `Color style`, morphing `Seed palette` swatches) and **Effects & layout** (`Mode aura tint`, `Top-bar seam`, tablet `Side rail on right`).
 - **Diagnostics**:
-  - **Hardware info** (`ModalBottomSheet` backed by isolated `HardwareInfoSlice`): model name, model number, firmware versions, hardware revision, serial numbers (case, left, right), link status (`AACP`, `ATT`, `BLE 1%`), ATT channel state, connected peers, and ROM / Hidden API / Xposed summary.
-  - **Advanced & diagnostics** (`AdvancedDiagnosticsScreen`): **Compatibility & hooks** (ROM, Hidden API, Xposed, Apple VendorID hook), **Testing** (single home for `Preview mode`), and **Diagnostics** live log console (copy, share, clear).
+  - **Hardware info** (`ModalBottomSheet` backed by isolated `HardwareInfoSlice`): model name, model number, firmware versions, hardware revision, serial numbers (case, left, right), link status (`AACP`, `BLE 1%`), and ROM / Hidden API summary.
+  - **Advanced & diagnostics** (`AdvancedDiagnosticsScreen`): **Compatibility** (ROM, Hidden API), **Testing** (single home for `Preview mode`), and **Diagnostics** live log console (copy, share, clear).
 - **About**: Version (tap to copy), Open source licenses (`ModalBottomSheet`), Setup guide (`OnboardingScreen`).
 
 ## 4. Adaptive Layout Breakpoints
@@ -77,7 +70,7 @@ Priority order:
 1. **Height < 480dp** (landscape phone): compact spacing, two-column scrolling panes where helpful, keep bottom `PodsFloatingNavBar`.
 2. **Compact (< 600dp)**: single-column scrolling layout + `PodsFloatingNavBar`.
 3. **Medium (600–840dp)**: `PodsSideRail` in landscape; centered reading width in portrait.
-4. **Expanded (>= 840dp)**: persistent `PodsSideRail` + balanced two-pane layouts on Pods, Controls, Hearing, Auto-EQ, Settings, and Advanced Diagnostics.
+4. **Expanded (>= 840dp)**: persistent `PodsSideRail` + balanced two-pane layouts on Pods, Controls, Auto-EQ, Settings, and Advanced Diagnostics.
 
 ## 5. Notification Architecture
 

@@ -9,9 +9,9 @@ Upstream References & Derived Components
 
 1. LibrePods (https://github.com/librepods-org/librepods)
    License: GNU General Public License v3.0 (GPL-3.0)
-   Used for: AirPods Bluetooth AACP/ATT/BLE protocol implementation, native
-   L2CAP/FCR hook (C++), xz decompression, model definitions, control commands,
-   hearing aid/transparency models, head gesture detection, and Xposed helpers.
+   Used for: AirPods Bluetooth AACP/BLE protocol implementation,
+   bluetooth_socket hidden-API exemption helper (C++), model definitions,
+   control commands, and head gesture detection.
 
 2. Yoin (https://github.com/p2o51/Yoin)
    Author: p2o51
