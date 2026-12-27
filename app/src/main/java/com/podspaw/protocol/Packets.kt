@@ -515,6 +515,17 @@ object AacpPacketCodec {
         )
     }
 
+    /**
+     * Returns `true` when at least one bud is out of the case (`0x01`) or in-ear (`0x00`).
+     * Excludes closed-case housekeeping (`0x02, 0x02`) and disconnected/missing buds (`0x03`).
+     */
+    fun hasBudOutOfCaseOrInEar(payload: ByteArray): Boolean {
+        if (payload.size < 2) return false
+        val b0 = payload[0].toInt() and 0xFF
+        val b1 = payload[1].toInt() and 0xFF
+        return b0 == 0x00 || b0 == 0x01 || b1 == 0x00 || b1 == 0x01
+    }
+
     fun decodeListeningMode(payload: ByteArray): ListeningMode? {
         if (payload.isEmpty()) return null
         return ListeningMode.fromCode(payload[0])

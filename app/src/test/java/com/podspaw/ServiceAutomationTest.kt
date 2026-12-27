@@ -1,10 +1,13 @@
 package com.podspaw
 
+import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.service.EarDetectionTransitionEngine
 import com.podspaw.service.EarMediaAction
 import com.podspaw.service.calculateConversationDuckTarget
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ServiceAutomationTest {
@@ -30,6 +33,26 @@ class ServiceAutomationTest {
 
         // 0 -> 1 resumes playback when paused by pods
         assertEquals(EarMediaAction.RESUME, engine.onEarStateChanged(one, isMusicActive = false, nowMs = 5000L))
+    }
+
+    @Test
+    fun initialBudInsertionDoesNotSpuriouslyAutoStartUnpausedMedia() {
+        val engine = EarDetectionTransitionEngine(selfActionIgnoreMs = 800L)
+        val one = EarDetectionState(leftInEar = false, rightInEar = true)
+        val both = EarDetectionState(leftInEar = true, rightInEar = true)
+
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(one, isMusicActive = false, nowMs = 1000L))
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(both, isMusicActive = false, nowMs = 2500L))
+    }
+
+    @Test
+    fun hasBudOutOfCaseOrInEarDistinguishesActiveUseFromClosedCase() {
+        assertTrue(AacpPacketCodec.hasBudOutOfCaseOrInEar(byteArrayOf(0x00, 0x02))) // in-ear + in-case
+        assertTrue(AacpPacketCodec.hasBudOutOfCaseOrInEar(byteArrayOf(0x01, 0x02))) // lifted out of case
+        assertTrue(AacpPacketCodec.hasBudOutOfCaseOrInEar(byteArrayOf(0x02, 0x01))) // secondary out of case
+        assertFalse(AacpPacketCodec.hasBudOutOfCaseOrInEar(byteArrayOf(0x02, 0x02))) // closed case housekeeping
+        assertFalse(AacpPacketCodec.hasBudOutOfCaseOrInEar(byteArrayOf(0x02, 0x03))) // in-case + disconnected
+        assertFalse(AacpPacketCodec.hasBudOutOfCaseOrInEar(byteArrayOf(0x03, 0x03))) // both disconnected
     }
 
     @Test

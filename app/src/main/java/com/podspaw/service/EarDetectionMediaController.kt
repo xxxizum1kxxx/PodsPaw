@@ -96,13 +96,13 @@ class EarDetectionTransitionEngine(
                     EarMediaAction.NONE
                 }
             }
-            // 1 -> 2: second bud reinserted
+            // 1 -> 2: second bud reinserted — only resume playback that ear detection paused,
+            // never spuriously auto-start music when freshly putting AirPods on while HFP negotiates.
             prev == 1 && count == 2 -> {
-                val wasPausedByPods = pausedByPods
-                if (wasPausedByPods || !isMusicActive) {
+                if (pausedByPods && !isMusicActive) {
                     pausedByPods = false
                     lastSelfActionMs = nowMs
-                    if (wasPausedByPods || !userPlayedManually) EarMediaAction.RESUME else EarMediaAction.NONE
+                    EarMediaAction.RESUME
                 } else {
                     EarMediaAction.NONE
                 }

@@ -583,12 +583,12 @@ class BluetoothAacpClient(
                         PodsRepository.updateEarDetection(ear)
                     } else {
                         synchronized(connectLock) { stashedEar = ear }
-                        if (ear.leftInEar || ear.rightInEar) {
+                        if (AacpPacketCodec.hasBudOutOfCaseOrInEar(payload)) {
                             val dev = currentDevice
                             if (dev != null) {
                                 DiagnosticsLog.log(
                                     "AACP",
-                                    "In-ear detected on silent ACL link (${dev.address}); requesting A2DP audio connect",
+                                    "Bud out-of-case/in-ear detected on silent ACL link (${dev.address}); requesting A2DP audio connect",
                                 )
                                 onInEarWhileAudioDisconnected?.invoke(dev)
                             }
