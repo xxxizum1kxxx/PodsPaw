@@ -65,7 +65,7 @@
     <string name="eq_active">已生效</string>
     <string name="eq_bypassed">已旁通</string>
     <string name="eq_standby">待机</string>
-    <string name="eq_status_active_127">%1$d 段动态处理</string>
+    <string name="eq_status_active_127">Power by AutoEq</string>
     <string name="eq_status_degraded_legacy">降级（5 段均衡）</string>
     <string name="eq_status_standby_other_output">待机（其他输出）</string>
     <string name="eq_status_waiting_player">等待播放器</string>

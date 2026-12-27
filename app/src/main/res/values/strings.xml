@@ -65,7 +65,7 @@
     <string name="eq_active">Active</string>
     <string name="eq_bypassed">Bypassed</string>
     <string name="eq_standby">Standby</string>
-    <string name="eq_status_active_127">%1$d-band DynamicsProcessing</string>
+    <string name="eq_status_active_127">Power by AutoEq</string>
     <string name="eq_status_degraded_legacy">Degraded (5-band)</string>
     <string name="eq_status_standby_other_output">Standby (other output)</string>
     <string name="eq_status_waiting_player">Waiting for player</string>

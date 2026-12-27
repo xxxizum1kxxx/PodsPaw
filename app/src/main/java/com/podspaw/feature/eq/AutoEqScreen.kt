@@ -934,7 +934,7 @@ private fun EqHeroCard(
     }
 
     val statusLabel = when (status) {
-        is AutoEqEngineStatus.Active -> stringResource(R.string.eq_status_active_127, status.bandCount)
+        is AutoEqEngineStatus.Active -> stringResource(R.string.eq_status_active_127)
         AutoEqEngineStatus.DegradedLegacyFallback -> stringResource(R.string.eq_status_degraded_legacy)
         is AutoEqEngineStatus.Standby -> if (status.otherOutput) {
             stringResource(R.string.eq_status_standby_other_output)
