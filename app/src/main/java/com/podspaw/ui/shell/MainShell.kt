@@ -1,10 +1,8 @@
 package com.podspaw.ui.shell
 
-import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandHorizontally
@@ -50,7 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,17 +59,27 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.graphics.shapes.Morph
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
@@ -103,7 +111,6 @@ import com.podspaw.ui.components.seam.ProvideSeamBarField
 import com.podspaw.ui.components.seam.SeamBarFieldShown
 import com.podspaw.ui.components.seam.seamBarSource
 import com.podspaw.ui.components.useSideRail
-import com.podspaw.ui.theme.BackMotionTokens
 import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.MorphShape
 import com.podspaw.ui.theme.PageBackdrop
@@ -215,11 +222,6 @@ private val SubDestinationStackSaver = listSaver<List<SubDestination>, String>(
     },
 )
 
-private class NavTransitionState(
-    var lastSize: Int,
-    var lastNonEmptySub: SubDestination,
-)
-
 @Composable
 fun MainShell(
     initialTab: PodsTab = PodsTab.PODS,
@@ -239,29 +241,24 @@ fun MainShell(
     var navStack by rememberSaveable(stateSaver = SubDestinationStackSaver) {
         mutableStateOf(seedStack)
     }
-    val navTransition = remember {
-        NavTransitionState(
-            lastSize = seedStack.size,
-            lastNonEmptySub = seedStack.lastOrNull() ?: SubDestination.NONE,
-        )
-    }
+    val subTransition = rememberSubNavTransitionState()
+    val richHaptics = rememberRichHaptics()
     val topSub = navStack.lastOrNull() ?: SubDestination.NONE
-    if (topSub != SubDestination.NONE) {
-        navTransition.lastNonEmptySub = topSub
-    }
-    val isPopping = navStack.size < navTransition.lastSize
-    navTransition.lastSize = navStack.size
-    val displayedSub = if (topSub != SubDestination.NONE) topSub else navTransition.lastNonEmptySub
 
     val pushSub: (SubDestination) -> Unit = { dest ->
         val next = pushSubDestination(navStack, dest)
         if (next != navStack) {
+            subTransition.beginPush()
             navStack = next
         }
     }
-    val popSub: () -> Unit = {
-        if (navStack.isNotEmpty()) {
-            navStack = popSubDestination(navStack)
+    val popSubWithTransition: (Boolean) -> Unit = { playHaptic ->
+        val currentTop = navStack.lastOrNull()
+        if (currentTop != null) {
+            subTransition.triggerButtonBack(currentTop) {
+                navStack = popSubDestination(navStack)
+                if (playHaptic) richHaptics.pageExit()
+            }
         }
     }
 
@@ -270,7 +267,6 @@ fun MainShell(
     val railRight by SideRailRight.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val toastScope = rememberCoroutineScope()
-    val richHaptics = rememberRichHaptics()
     val onboardingCompleted by AppSettings.onboardingCompleted.state.collectAsState()
     val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
     val modeAuraState = rememberPodsSlice { it.isConnected to it.listeningMode }
@@ -301,29 +297,47 @@ fun MainShell(
         )
     }
 
-    // Real AOSP-grade edge-swipe predictive back state for pushed sub-destinations
-    var backProgress by remember { mutableFloatStateOf(0f) }
-    var backEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
-    val backSettle = remember { Animatable(0f) }
+    // Single-owner opaque-card predictive back handler for pushed sub-destinations.
     val canDismissSub = navStack.isNotEmpty() &&
         (topSub != SubDestination.ONBOARDING || onboardingCompleted)
 
     PredictiveBackHandler(enabled = canDismissSub) { progressFlow ->
+        val targetToPop = navStack.lastOrNull()
+        var receivedEvent = false
         try {
             progressFlow.collect { event ->
-                backEdge = event.swipeEdge
-                backProgress = YoinMotion.backGestureEasing.transform(event.progress)
+                receivedEvent = true
+                subTransition.onGestureProgress(event.progress, event.swipeEdge)
             }
-            backProgress = 0f
-            popSub()
-            richHaptics.pageExit()
+            if (targetToPop != null && navStack.lastOrNull() == targetToPop) {
+                if (receivedEvent) {
+                    subTransition.commitGestureBack(targetToPop) {
+                        navStack = popSubDestination(navStack)
+                        richHaptics.pageExit()
+                    }
+                } else {
+                    subTransition.triggerButtonBack(targetToPop) {
+                        navStack = popSubDestination(navStack)
+                        richHaptics.pageExit()
+                    }
+                }
+            }
         } catch (_: CancellationException) {
-            backSettle.snapTo(backProgress)
-            backSettle.animateTo(0f, YoinMotion.predictiveBackSettleSpring()) {
-                backProgress = value
+            if (receivedEvent) {
+                subTransition.cancelGestureBack()
             }
         }
     }
+
+    val exitingDest = subTransition.exitingDestination
+    val renderStack = remember(navStack, exitingDest) {
+        if (exitingDest != null && navStack.lastOrNull() != exitingDest) {
+            navStack + exitingDest
+        } else {
+            navStack
+        }
+    }
+    val mainTabIsBeneath = renderStack.size == 1
 
     CompositionLocalProvider(
         LocalSnackbarHost provides snackbarHostState,
@@ -391,21 +405,18 @@ fun MainShell(
                         }
                     }
 
-                    val beneathParallaxMod: Modifier = Modifier.graphicsLayer {
-                        val dir = if (backEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
-                        translationX = dir * (1f - backProgress) * 48.dp.toPx()
-                        alpha = 0.72f + 0.28f * backProgress
-                    }
-
-                    // Beneath layer (main tabs) with gentle parallax reveal during predictive back from depth 1
-                    val beneathMod = if (navStack.size == 1 && backProgress > 0f) {
-                        beneathParallaxMod
-                    } else {
-                        Modifier
+                    // Main tabs keep full alpha=1f and a permanently mounted graphicsLayer to prevent
+                    // ghost bleed-through and layer teardown flickers during predictive back.
+                    val mainTabParallaxMod = Modifier.graphicsLayer {
+                        translationX = if (mainTabIsBeneath && subTransition.phase != SubNavPhase.IDLE) {
+                            subTransition.beneathPose(dark, density).translationX
+                        } else {
+                            0f
+                        }
                     }
 
                     if (showSideRail) {
-                        Row(modifier = Modifier.fillMaxSize().then(beneathMod)) {
+                        Row(modifier = Modifier.fillMaxSize().then(mainTabParallaxMod)) {
                             if (!railRight) {
                                 PodsSideRail(currentTab = currentTab, onSelect = { currentTab = it })
                             }
@@ -415,8 +426,8 @@ fun MainShell(
                             }
                         }
                     } else {
-                        Box(modifier = Modifier.fillMaxSize().then(beneathMod)) {
-                            contentBlock(Modifier.fillMaxSize())
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            contentBlock(Modifier.fillMaxSize().then(mainTabParallaxMod))
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -438,6 +449,7 @@ fun MainShell(
                                 onSelect = { currentTab = it },
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
+                                    .then(mainTabParallaxMod)
                                     .navigationBarsPadding()
                                     .padding(
                                         horizontal = 24.dp,
@@ -447,77 +459,123 @@ fun MainShell(
                         }
                     }
 
-                    // Pushed sub-destination layer with animated enter/exit AND live predictive-back transform
-                    AnimatedVisibility(
-                        visible = navStack.isNotEmpty(),
-                        enter = YoinMotion.fadeIn(YoinMotionRole.Expressive) +
-                            YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 4 },
-                        exit = YoinMotion.fadeOut(YoinMotionRole.Expressive) +
-                            YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { it / 3 },
-                    ) {
-                        // Show the real parent sub-page beneath during multi-level predictive back
-                        if (navStack.size >= 2 && backProgress > 0f) {
-                            val parentSub = navStack[navStack.size - 2]
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .then(beneathParallaxMod)
-                                    .background(MaterialTheme.colorScheme.subPageBackgroundColor(dark)),
-                            ) {
-                                SubDestinationContent(
-                                    destination = parentSub,
-                                    onBack = {},
-                                    onPush = {},
-                                    onOnboardingDone = {},
-                                )
-                            }
-                        }
+                    val subBg = MaterialTheme.colorScheme.subPageBackgroundColor(dark)
+                    val borderColor = MaterialTheme.colorScheme.outlineVariant
 
-                        val scale = 1f - backProgress * (1f - BackMotionTokens.PopPageScaleTarget)
-                        val corner = BackMotionTokens.PopPageCornerRadius * backProgress
-                        val shiftDir = if (backEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
+                    // Opaque gap filler beneath parent sub-pages during Depth 2 parallax.
+                    if (renderStack.size >= 2) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer {
-                                    scaleX = scale
-                                    scaleY = scale
-                                    translationX = shiftDir * backProgress * 42.dp.toPx()
-                                    clip = backProgress > 0.005f
-                                    shape = RoundedCornerShape(corner)
-                                }
-                                .background(MaterialTheme.colorScheme.subPageBackgroundColor(dark)),
-                        ) {
-                            AnimatedContent(
-                                targetState = displayedSub,
-                                transitionSpec = {
-                                    if (isPopping) {
-                                        (YoinMotion.fadeIn(YoinMotionRole.Standard) +
-                                            YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { -it / 5 }) togetherWith
-                                            (YoinMotion.fadeOut(YoinMotionRole.Expressive) +
-                                                YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { it / 4 })
-                                    } else {
-                                        (YoinMotion.fadeIn(YoinMotionRole.Expressive) +
-                                            YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 4 }) togetherWith
-                                            (YoinMotion.fadeOut(YoinMotionRole.Standard) +
-                                                YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { -it / 6 })
+                                .zIndex(0.25f)
+                                .background(subBg),
+                        )
+                    }
+
+                    // Dedicated full-screen scrim separating the active beneath layer from the
+                    // opaque foreground sub-page card. Never shifts horizontally with parallax.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(1f)
+                            .drawBehind {
+                                if (renderStack.isNotEmpty() && subTransition.phase != SubNavPhase.IDLE) {
+                                    val alpha = subTransition.beneathPose(dark, density).scrimAlpha
+                                    if (alpha > 0.001f) {
+                                        drawRect(Color.Black.copy(alpha = alpha))
                                     }
-                                },
-                                label = "subDestinationContent",
-                            ) { dest ->
+                                }
+                            },
+                    )
+
+                    // Keyed, opaque sub-destination layers so Depth 2->1 keeps parent state and
+                    // scroll position alive and hands off gesture->commit with exact C0 continuity.
+                    renderStack.forEachIndexed { index, dest ->
+                        key(dest) {
+                            val isTopLayer = index == renderStack.lastIndex
+                            val isDirectBeneathSub = index == renderStack.lastIndex - 1
+                            val isExitingLayer = dest == exitingDest
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .zIndex(if (isTopLayer) 2f else 0.5f)
+                                    .graphicsLayer {
+                                        if (isTopLayer) {
+                                            val pose = subTransition.foregroundPose(size.width, density)
+                                            scaleX = pose.scale
+                                            scaleY = pose.scale
+                                            translationX = pose.translationX
+                                            shadowElevation = pose.shadowElevationDp * density
+                                            clip = pose.clip
+                                            shape = if (pose.clip) {
+                                                RoundedCornerShape(pose.cornerRadiusDp.dp)
+                                            } else {
+                                                RectangleShape
+                                            }
+                                        } else {
+                                            scaleX = 1f
+                                            scaleY = 1f
+                                            translationX = if (isDirectBeneathSub && subTransition.phase != SubNavPhase.IDLE) {
+                                                subTransition.beneathPose(dark, density).translationX
+                                            } else {
+                                                0f
+                                            }
+                                            shadowElevation = 0f
+                                            clip = false
+                                            shape = RectangleShape
+                                        }
+                                    }
+                                    .background(subBg)
+                                    .drawWithContent {
+                                        drawContent()
+                                        if (isTopLayer) {
+                                            val pose = subTransition.foregroundPose(size.width, density)
+                                            if (pose.borderAlpha > 0.01f && pose.cornerRadiusDp > 0.5f) {
+                                                val strokePx = 1.dp.toPx()
+                                                val half = strokePx / 2f
+                                                val r = (pose.cornerRadiusDp * density - half).coerceAtLeast(0f)
+                                                drawRoundRect(
+                                                    color = borderColor.copy(alpha = pose.borderAlpha),
+                                                    topLeft = Offset(half, half),
+                                                    size = Size(size.width - strokePx, size.height - strokePx),
+                                                    cornerRadius = CornerRadius(r, r),
+                                                    style = Stroke(width = strokePx),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    .pointerInput(isTopLayer, isExitingLayer) {
+                                        val pass = if (isExitingLayer || !isTopLayer) {
+                                            PointerEventPass.Initial
+                                        } else {
+                                            PointerEventPass.Main
+                                        }
+                                        awaitPointerEventScope {
+                                            while (true) {
+                                                val event = awaitPointerEvent(pass = pass)
+                                                event.changes.forEach { it.consume() }
+                                            }
+                                        }
+                                    },
+                            ) {
                                 SubDestinationContent(
                                     destination = dest,
                                     onBack = {
-                                        richHaptics.pageExit()
-                                        popSub()
+                                        if (!isExitingLayer) {
+                                            popSubWithTransition(true)
+                                        }
                                     },
                                     onPush = { next ->
-                                        richHaptics.pageEnter()
-                                        pushSub(next)
+                                        if (!isExitingLayer) {
+                                            richHaptics.pageEnter()
+                                            pushSub(next)
+                                        }
                                     },
                                     onOnboardingDone = {
-                                        richHaptics.celebrate()
-                                        popSub()
+                                        if (!isExitingLayer) {
+                                            richHaptics.celebrate()
+                                            popSubWithTransition(false)
+                                        }
                                     },
                                 )
                             }
@@ -529,6 +587,7 @@ fun MainShell(
                         hostState = snackbarHostState,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .zIndex(3f)
                             .navigationBarsPadding()
                             .padding(
                                 bottom = when {

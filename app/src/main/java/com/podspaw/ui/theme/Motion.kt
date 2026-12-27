@@ -101,6 +101,10 @@ object YoinMotion {
     internal const val SheetSlowSpatialStiffness = 300f
     internal const val SmoothRevealDamping = Spring.DampingRatioNoBouncy
     internal const val SmoothRevealStiffness = 700f
+    internal const val PageTransitionDamping = Spring.DampingRatioNoBouncy
+    internal const val PageTransitionStiffness = 500f
+    internal const val PredictiveBackCancelDamping = 0.95f
+    internal const val PredictiveBackCancelStiffness = 650f
 
     val expressiveMotionScheme: MotionScheme = MotionScheme.expressive()
     val standardMotionScheme: MotionScheme = MotionScheme.standard()
@@ -306,6 +310,14 @@ object YoinMotion {
     /** Critically damped spatial spring (`1.0f / 700f`) for large panel expand/collapse reveals. */
     fun <T> smoothSpatialNoBounceSpec(): FiniteAnimationSpec<T> =
         spring(dampingRatio = SmoothRevealDamping, stiffness = SmoothRevealStiffness)
+
+    /** Critically damped spatial spring (`1.0f / 500f`) for opaque page push and commit-pop slides. */
+    fun <T> pageTransitionSpring(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = PageTransitionDamping, stiffness = PageTransitionStiffness)
+
+    /** Near-critical spring (`0.95f / 650f`) for cancelling an in-flight predictive-back drag. */
+    fun <T> predictiveBackCancelSpring(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = PredictiveBackCancelDamping, stiffness = PredictiveBackCancelStiffness)
 
     /**
      * Single spring that drives the Now Playing stage reshape (Compact↔Expanded
