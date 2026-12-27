@@ -277,6 +277,7 @@ private fun ControlsAndGesturesGroup(
     }
 
     val headValue = when {
+        head.trackingEnabled && !head.calibrated -> stringResource(R.string.status_calibrating)
         head.trackingEnabled -> stringResource(R.string.status_tracking)
         head.headGesturesEnabled -> stringResource(R.string.status_on)
         else -> stringResource(R.string.status_off)
@@ -456,12 +457,24 @@ private fun DeviceAndBatteryGroup() {
     val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
     val deviceName = rememberPodsSlice(PodsUiState::toDeviceNameSlice).deviceName
     val visibility = controlsVisibilityFor(switches.model)
-    var showSheet by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    var showRenameSheet by remember { mutableStateOf(false) }
+    var showDisconnectSheet by remember { mutableStateOf(false) }
     val toast = rememberToast()
     val savedLabel = stringResource(R.string.controls_saved)
     val disconnectedToast = stringResource(R.string.controls_disconnected_toast)
 
     val rows = buildList<@Composable (Int, Int) -> Unit> {
+        add { idx, count ->
+            GroupedActionRow(
+                title = stringResource(R.string.controls_device_name),
+                value = deviceName,
+                actionText = stringResource(R.string.controls_rename),
+                minHeight = 76.dp,
+                onClick = { showRenameSheet = true },
+                shape = groupedRowShape(idx, count),
+            )
+        }
         if (visibility.showPauseOnSleep) {
             add { idx, count ->
                 GroupedSwitchRow(
@@ -482,20 +495,11 @@ private fun DeviceAndBatteryGroup() {
         }
         add { idx, count ->
             GroupedActionRow(
-                title = stringResource(R.string.controls_device_name),
-                value = deviceName,
-                actionText = stringResource(R.string.controls_rename),
-                onClick = { showSheet = true },
-                shape = groupedRowShape(idx, count),
-            )
-        }
-        add { idx, count ->
-            GroupedActionRow(
                 title = stringResource(R.string.controls_disconnect),
-                onClick = {
-                    PodsRepository.requestDisconnect()
-                    toast(disconnectedToast)
-                },
+                containerColor = scheme.errorContainer,
+                titleColor = scheme.onErrorContainer,
+                titleFontWeight = FontWeight.Medium,
+                onClick = { showDisconnectSheet = true },
                 shape = groupedRowShape(idx, count),
             )
         }
@@ -508,12 +512,12 @@ private fun DeviceAndBatteryGroup() {
         }
     }
 
-    if (showSheet) {
+    if (showRenameSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val finisher = rememberSheetFinisher(sheetState) { showSheet = false }
+        val finisher = rememberSheetFinisher(sheetState) { showRenameSheet = false }
         var draft by remember(deviceName) { mutableStateOf(deviceName) }
         ModalBottomSheet(
-            onDismissRequest = { showSheet = false },
+            onDismissRequest = { showRenameSheet = false },
             sheetState = sheetState,
             contentWindowInsets = SheetInsets,
             properties = rememberSheetProperties(),
@@ -567,6 +571,61 @@ private fun DeviceAndBatteryGroup() {
                             text = stringResource(R.string.controls_save),
                             done = finisher.doneLabel("rename"),
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDisconnectSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val finisher = rememberSheetFinisher(sheetState) { showDisconnectSheet = false }
+        ModalBottomSheet(
+            onDismissRequest = { showDisconnectSheet = false },
+            sheetState = sheetState,
+            contentWindowInsets = SheetInsets,
+            properties = rememberSheetProperties(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = sheetBottomPadding(16.dp)),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.controls_disconnect_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.controls_disconnect_confirm_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        enabled = !finisher.finishing,
+                        onClick = { finisher.close() },
+                    ) { Text(stringResource(R.string.eq_cancel)) }
+                    FilledTonalButton(
+                        enabled = !finisher.finishing,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.errorContainer,
+                            contentColor = scheme.onErrorContainer,
+                        ),
+                        onClick = {
+                            PodsRepository.requestDisconnect()
+                            finisher.close()
+                            toast(disconnectedToast)
+                        },
+                    ) {
+                        Text(stringResource(R.string.controls_disconnect_confirm_action))
                     }
                 }
             }

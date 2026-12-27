@@ -254,7 +254,7 @@ private fun ControlsPhoneDarkPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
 }
 
-@Preview(name = "Controls Phone Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Preview(name = "Controls Phone Dark ZH", widthDp = 412, heightDp = 1240, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun ControlsPhoneDarkZhPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
@@ -271,6 +271,26 @@ private fun SettingsPhoneZhPreview() {
 private fun HeadTrackingPhoneDarkPreview() {
     PreviewShell(
         sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.CONTROLS, SubDestination.HEAD_TRACKING),
+    )
+}
+
+@Preview(name = "Head Tracking Calibrating Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun HeadTrackingCalibratingDarkZhPreview() {
+    val base = sampleConnectedState()
+    PreviewShell(
+        base.copy(
+            controls = base.controls.copy(
+                headTrackingEnabled = true,
+                headCalibrated = false,
+                headPitchDeg = 0f,
+                headYawDeg = 0f,
+                headRollDeg = 0f,
+            ),
+        ),
         dark = true,
         tab = PodsTab.PODS,
         stack = listOf(SubDestination.CONTROLS, SubDestination.HEAD_TRACKING),

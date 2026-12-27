@@ -3,12 +3,14 @@ package com.podspaw.feature.controls
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,8 +25,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,7 +69,10 @@ import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.YoinMotion
+import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.YoinMotionSpeed
 import com.podspaw.ui.theme.cardContainerColor
+import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.withTabularFigures
 import java.util.Locale
@@ -150,7 +158,14 @@ fun HeadTrackingScreen(onBack: () -> Unit) {
     }
 }
 
+private enum class HeadTrackingStatus {
+    IDLE,
+    CALIBRATING,
+    CALIBRATED,
+}
+
 /** Concentric head-tracking dome reticle with tabular Pitch, Yaw, and Roll readouts. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun HeadTrackingDomeSection() {
     val slice = rememberPodsSlice(PodsUiState::toHeadOrientationSlice)
@@ -158,6 +173,11 @@ private fun HeadTrackingDomeSection() {
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val animPitch by animateFloatAsState(slice.pitchDeg, YoinMotion.fastSpatialSpec(), label = "domePitch")
     val animYaw by animateFloatAsState(slice.yawDeg, YoinMotion.fastSpatialSpec(), label = "domeYaw")
+    val trackingStatus = when {
+        slice.calibrated -> HeadTrackingStatus.CALIBRATED
+        slice.trackingEnabled -> HeadTrackingStatus.CALIBRATING
+        else -> HeadTrackingStatus.IDLE
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth().seamGraphic(),
@@ -190,13 +210,23 @@ private fun HeadTrackingDomeSection() {
                 val maxTravel = outerR * 0.72f
                 val dx = (animYaw / 45f).coerceIn(-1f, 1f) * maxTravel
                 val dy = (-animPitch / 45f).coerceIn(-1f, 1f) * maxTravel
+                val haloColor = when (trackingStatus) {
+                    HeadTrackingStatus.CALIBRATED -> scheme.primaryContainer
+                    HeadTrackingStatus.CALIBRATING -> scheme.tertiary.copy(alpha = 0.24f)
+                    HeadTrackingStatus.IDLE -> scheme.surfaceContainerHigh
+                }
+                val dotColor = when (trackingStatus) {
+                    HeadTrackingStatus.CALIBRATED -> scheme.primary
+                    HeadTrackingStatus.CALIBRATING -> scheme.tertiary
+                    HeadTrackingStatus.IDLE -> scheme.outline
+                }
                 drawCircle(
-                    color = if (slice.trackingEnabled) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                    color = haloColor,
                     radius = 16.dp.toPx(),
                     center = Offset(cx + dx, cy + dy),
                 )
                 drawCircle(
-                    color = if (slice.trackingEnabled) scheme.primary else scheme.outline,
+                    color = dotColor,
                     radius = 6.dp.toPx(),
                     center = Offset(cx + dx, cy + dy),
                 )
@@ -209,12 +239,41 @@ private fun HeadTrackingDomeSection() {
                 AngleReadout(label = stringResource(R.string.controls_head_yaw), deg = animYaw)
                 AngleReadout(label = stringResource(R.string.controls_head_roll), deg = slice.rollDeg)
             }
-            if (slice.calibrated) {
-                Text(
-                    text = stringResource(R.string.controls_head_calibrated),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = scheme.primary,
-                )
+            AnimatedContent(
+                targetState = trackingStatus,
+                transitionSpec = {
+                    YoinMotion.fadeIn(YoinMotionRole.Expressive, YoinMotionSpeed.Fast)
+                        .togetherWith(YoinMotion.fadeOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast))
+                },
+                label = "headTrackingCalibrationStatus",
+            ) { status ->
+                when (status) {
+                    HeadTrackingStatus.CALIBRATING -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LinearWavyProgressIndicator(
+                                modifier = Modifier.width(128.dp),
+                                color = scheme.tertiary,
+                                trackColor = scheme.nestedControlContainerColor(dark),
+                            )
+                            Text(
+                                text = stringResource(R.string.controls_head_calibrating),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.tertiary,
+                            )
+                        }
+                    }
+                    HeadTrackingStatus.CALIBRATED -> {
+                        Text(
+                            text = stringResource(R.string.controls_head_calibrated),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.primary,
+                        )
+                    }
+                    HeadTrackingStatus.IDLE -> Unit
+                }
             }
         }
     }
@@ -241,11 +300,16 @@ private fun AngleReadout(label: String, deg: Float) {
 @Composable
 private fun HeadTrackingToggleGroup() {
     val slice = rememberPodsSlice(PodsUiState::toHeadOrientationSlice)
+    val subtitle = if (slice.trackingEnabled && !slice.calibrated) {
+        stringResource(R.string.status_calibrating)
+    } else {
+        stringResource(R.string.controls_head_tracking_sub)
+    }
     Column {
         CalmSectionLabel(stringResource(R.string.controls_head_tracking))
         GroupedSwitchRow(
             title = stringResource(R.string.controls_head_tracking),
-            subtitle = stringResource(R.string.controls_head_tracking_sub),
+            subtitle = subtitle,
             checked = slice.trackingEnabled,
             onCheckedChange = { v -> PodsRepository.updateControls { it.copy(headTrackingEnabled = v) } },
             shape = groupedRowShape(0, 1),

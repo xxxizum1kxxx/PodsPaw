@@ -166,6 +166,7 @@
     <string name="status_off">Off</string>
     <string name="status_custom">Custom</string>
     <string name="status_tracking">Tracking</string>
+    <string name="status_calibrating">Calibrating</string>
     <string name="controls_head_section">Head</string>
     <string name="controls_gestures_section">Controls &amp; gestures</string>
     <string name="controls_noise_hearing_section">Noise control &amp; hearing</string>
@@ -206,6 +207,7 @@
     <string name="controls_head_yaw">Yaw</string>
     <string name="controls_head_roll">Roll</string>
     <string name="controls_head_calibrated">Calibrated</string>
+    <string name="controls_head_calibrating">Calibrating, hold head steady…</string>
     <string name="gesture_nod_yes">Nod (Yes)</string>
     <string name="gesture_shake_no">Shake (No)</string>
     <string name="controls_saved">Saved</string>
@@ -339,6 +341,9 @@
     <string name="controls_tone_volume">Tone volume</string>
     <string name="controls_optimized_charging">Optimized battery charging</string>
     <string name="controls_disconnect">Disconnect AirPods</string>
+    <string name="controls_disconnect_confirm_title">Disconnect AirPods?</string>
+    <string name="controls_disconnect_confirm_body">This disconnects PodsPaw from your AirPods. To also disconnect Bluetooth audio, use system Bluetooth settings.</string>
+    <string name="controls_disconnect_confirm_action">Disconnect</string>
     <string name="eq_hardware_stack_warning">AirPods 3-band hardware EQ is active and stacking with Auto-EQ.</string>
     <string name="eq_hardware_flatten">Flatten</string>
     <string name="settings_ca_pause_music">Pause media while speaking</string>

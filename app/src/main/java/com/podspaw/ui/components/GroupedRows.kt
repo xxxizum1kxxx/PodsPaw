@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -31,12 +32,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
@@ -313,25 +317,42 @@ fun GroupedActionRow(
     subtitle: String? = null,
     value: String? = null,
     actionText: String? = null,
+    minHeight: Dp = Dp.Unspecified,
+    containerColor: Color = Color.Unspecified,
+    titleColor: Color = Color.Unspecified,
+    titleFontWeight: FontWeight = FontWeight.Normal,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val resolvedContainer = if (containerColor.isSpecified) containerColor else scheme.cardContainerColor(dark)
+    val resolvedTitleColor = if (titleColor.isSpecified) titleColor else scheme.onSurface
+    val rowBorder = if (dark || containerColor.isSpecified) {
+        null
+    } else {
+        BorderStroke(0.75.dp, scheme.cardBorderColor(dark = false).copy(alpha = 0.7f))
+    }
     val clickMod = if (onClick != null) {
         Modifier.clickable(enabled = enabled, onClick = onClick)
+    } else {
+        Modifier
+    }
+    val heightMod = if (minHeight != Dp.Unspecified) {
+        Modifier.heightIn(min = minHeight)
     } else {
         Modifier
     }
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .then(heightMod)
             .alpha(if (enabled) 1f else 0.45f)
             .clip(shape)
             .then(clickMod),
         shape = shape,
-        color = scheme.cardContainerColor(dark),
-        border = if (dark) null else BorderStroke(0.75.dp, scheme.cardBorderColor(dark = false).copy(alpha = 0.7f)),
+        color = resolvedContainer,
+        border = rowBorder,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
@@ -342,7 +363,8 @@ fun GroupedActionRow(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = scheme.onSurface,
+                    fontWeight = titleFontWeight,
+                    color = resolvedTitleColor,
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Spacer(Modifier.height(2.dp))

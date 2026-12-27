@@ -166,6 +166,7 @@
     <string name="status_off">关闭</string>
     <string name="status_custom">自定义</string>
     <string name="status_tracking">追踪中</string>
+    <string name="status_calibrating">校准中</string>
     <string name="controls_head_section">头部</string>
     <string name="controls_gestures_section">操控与手势</string>
     <string name="controls_noise_hearing_section">降噪与听力</string>
@@ -206,6 +207,7 @@
     <string name="controls_head_yaw">偏航</string>
     <string name="controls_head_roll">横滚</string>
     <string name="controls_head_calibrated">已校准</string>
+    <string name="controls_head_calibrating">校准中，请保持头部自然静止…</string>
     <string name="gesture_nod_yes">点头确认</string>
     <string name="gesture_shake_no">摇头拒绝</string>
     <string name="controls_saved">已保存</string>
@@ -339,6 +341,9 @@
     <string name="controls_tone_volume">提示音音量</string>
     <string name="controls_optimized_charging">优化电池充电</string>
     <string name="controls_disconnect">断开 AirPods 连接</string>
+    <string name="controls_disconnect_confirm_title">断开 AirPods 连接？</string>
+    <string name="controls_disconnect_confirm_body">将断开 PodsPaw 与耳机的数据连接。如需同时断开蓝牙音频，请在系统蓝牙设置中操作。</string>
+    <string name="controls_disconnect_confirm_action">断开连接</string>
     <string name="eq_hardware_stack_warning">AirPods 硬件 3 段均衡已开启，可能与 Auto-EQ 叠加。</string>
     <string name="eq_hardware_flatten">拉平</string>
     <string name="settings_ca_pause_music">说话时暂停媒体</string>
