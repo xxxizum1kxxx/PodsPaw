@@ -816,13 +816,11 @@ object PodsRepository {
         onEarDetectionEvent?.invoke(ear)
     }
 
-    fun updateCompatibilityState(rootless: Boolean, hiddenApi: Boolean, xposed: Boolean, vendorHook: Boolean) {
+    fun updateCompatibilityState(rootless: Boolean, hiddenApi: Boolean) {
         _state.update {
             it.copy(
                 rootlessSupported = rootless,
                 hiddenApiExempted = hiddenApi,
-                xposedActive = xposed,
-                vendorIdHookEnabled = vendorHook,
             )
         }
     }

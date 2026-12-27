@@ -65,16 +65,12 @@ import com.podspaw.ui.theme.rememberRichHaptics
 internal data class ConnectionHealthSlice(
     val rootlessSupported: Boolean,
     val hiddenApiExempted: Boolean,
-    val xposedActive: Boolean,
-    val vendorIdHookEnabled: Boolean = false,
     val previewDemoMode: Boolean,
 )
 
 internal fun PodsUiState.toConnectionHealthSlice(): ConnectionHealthSlice = ConnectionHealthSlice(
     rootlessSupported = rootlessSupported,
     hiddenApiExempted = hiddenApiExempted,
-    xposedActive = xposedActive,
-    vendorIdHookEnabled = vendorIdHookEnabled,
     previewDemoMode = previewDemoMode,
 )
 
@@ -391,7 +387,7 @@ private fun HardwareInfoSheetHost(
 ) {
     val info = rememberPodsSlice(PodsUiState::toHardwareInfoSlice)
     val health = rememberPodsSlice(PodsUiState::toConnectionHealthSlice)
-    val compat = remember(health.rootlessSupported, health.hiddenApiExempted, health.xposedActive) {
+    val compat = remember(health.rootlessSupported, health.hiddenApiExempted) {
         RootlessCompatibility.evaluate()
     }
     val none = stringResource(R.string.settings_hardware_none)
@@ -432,7 +428,6 @@ private fun HardwareInfoSheetHost(
         add(stringResource(R.string.settings_hardware_peers) to peersText)
         add(stringResource(R.string.health_rom) to compat.reason.localizedString())
         add(stringResource(R.string.health_hidden_api) to (if (health.hiddenApiExempted || compat.hiddenApiExempted) activeLabel else blockedLabel))
-        add(stringResource(R.string.health_xposed) to (if (health.xposedActive || compat.xposedActive) activeLabel else standbyLabel))
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)

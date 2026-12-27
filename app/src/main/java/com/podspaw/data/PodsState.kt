@@ -108,8 +108,6 @@ data class PodsUiState(
     val controls: ControlsConfig = ControlsConfig(),
     val rootlessSupported: Boolean = false,
     val hiddenApiExempted: Boolean = false,
-    val xposedActive: Boolean = false,
-    val vendorIdHookEnabled: Boolean = false,
     val previewDemoMode: Boolean = false,
 ) {
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED

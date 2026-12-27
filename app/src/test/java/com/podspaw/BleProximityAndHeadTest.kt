@@ -197,6 +197,6 @@ class BleProximityAndHeadTest {
 
         val legacy = RootlessCompatibility.evaluate(manufacturer = "Samsung", sdkInt = 34, buildId = "UP1A")
         assertFalse(legacy.rootlessSupported)
-        assertEquals(RomCompatibilityReason.REQUIRES_XPOSED_HOOK, legacy.reason)
+        assertEquals(RomCompatibilityReason.UNSUPPORTED_ROM, legacy.reason)
     }
 }

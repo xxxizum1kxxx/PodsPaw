@@ -38,7 +38,7 @@ fun RomCompatibilityReason.labelRes(): Int = when (this) {
     RomCompatibilityReason.ANDROID_17_NATIVE -> R.string.rom_compat_android_17
     RomCompatibilityReason.PIXEL_ANDROID_16_QPR3 -> R.string.rom_compat_pixel_16_qpr3
     RomCompatibilityReason.COLOROS_OXYGENOS_16 -> R.string.rom_compat_coloros_16
-    RomCompatibilityReason.REQUIRES_XPOSED_HOOK -> R.string.rom_compat_requires_xposed
+    RomCompatibilityReason.UNSUPPORTED_ROM -> R.string.rom_compat_unsupported
 }
 
 @Composable

@@ -278,7 +278,7 @@
     <string name="settings_qs_widgets">快捷磁贴与小组件</string>
     <string name="settings_theme_color">主题与配色</string>
     <string name="settings_effects_layout">效果与布局</string>
-    <string name="settings_compatibility">兼容性与钩子</string>
+    <string name="settings_compatibility">兼容性</string>
     <string name="settings_testing">测试</string>
     <string name="settings_hardware_firmware_v2">固件 v2</string>
     <string name="settings_hardware_firmware_v3">固件 v3</string>
@@ -310,9 +310,8 @@
     <string name="rom_compat_android_17">Android 17+ 原生 L2CAP</string>
     <string name="rom_compat_pixel_16_qpr3">Pixel Android 16 QPR3</string>
     <string name="rom_compat_coloros_16">ColorOS / OxygenOS 16+</string>
-    <string name="rom_compat_requires_xposed">需要 LSPosed / Vector 钩子</string>
+    <string name="rom_compat_unsupported">蓝牙栈暂不支持（需 Android 17+ / Pixel 16 QPR3 / ColorOS 16+）</string>
     <string name="health_hidden_api">L2CAP 隐藏接口</string>
-    <string name="health_xposed">Xposed 钩子</string>
     <string name="health_active">已生效</string>
     <string name="health_blocked">受限</string>
     <string name="health_standby">待机</string>
@@ -342,7 +341,7 @@
     <string name="settings_about">关于</string>
     <string name="settings_version">版本</string>
     <string name="settings_licenses">开源许可</string>
-    <string name="settings_licenses_body">PodsPaw 基于 GPL-3.0 协议开源。\n\nLibrePods（GPL-3.0）：蓝牙 AACP/ATT/BLE 协议与原生钩子\nYoin / PiliPaw（p2o51）：Material 3 Expressive 设计套件\nYoin Symbols（MIT）：统一 Compose 图标集\nAutoEq（MIT）：B&amp;K 5128 测量数据与 JM-1 / 哈曼目标曲线</string>
+    <string name="settings_licenses_body">PodsPaw 基于 GPL-3.0 协议开源。\n\nLibrePods（GPL-3.0）：蓝牙 AACP/BLE 协议\nYoin / PiliPaw（p2o51）：Material 3 Expressive 设计套件\nYoin Symbols（MIT）：统一 Compose 图标集\nAutoEq（MIT）：B&amp;K 5128 测量数据与 JM-1 / 哈曼目标曲线</string>
     <string name="settings_onboarding">设置向导</string>
 
     <!-- Notifications & QS -->
@@ -408,7 +407,4 @@
     <string name="settings_qs_sheet">打开控制面板</string>
     <string name="settings_yield_hearing_assist">听力辅助时暂停 Auto-EQ</string>
     <string name="settings_widget_phone_battery">小组件显示手机电量</string>
-    <string name="settings_vendor_id_hook">伪装为 Apple 设备（VendorID）</string>
-    <string name="settings_vendor_id_hook_sub">解锁 ATT 听力调节与智能切换，修改后需开关蓝牙生效。</string>
-    <string name="settings_vendor_id_hook_needs_xposed">需要 LSPosed 蓝牙作用域</string>
 </resources>

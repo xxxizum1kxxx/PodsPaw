@@ -278,7 +278,7 @@
     <string name="settings_qs_widgets">Quick Settings &amp; widgets</string>
     <string name="settings_theme_color">Theme &amp; color</string>
     <string name="settings_effects_layout">Effects &amp; layout</string>
-    <string name="settings_compatibility">Compatibility &amp; hooks</string>
+    <string name="settings_compatibility">Compatibility</string>
     <string name="settings_testing">Testing</string>
     <string name="settings_hardware_firmware_v2">Firmware v2</string>
     <string name="settings_hardware_firmware_v3">Firmware v3</string>
@@ -310,9 +310,8 @@
     <string name="rom_compat_android_17">Android 17+ native L2CAP</string>
     <string name="rom_compat_pixel_16_qpr3">Pixel Android 16 QPR3</string>
     <string name="rom_compat_coloros_16">ColorOS / OxygenOS 16+</string>
-    <string name="rom_compat_requires_xposed">Requires LSPosed / Vector hook</string>
+    <string name="rom_compat_unsupported">Unsupported Bluetooth stack (Android 17+ / Pixel 16 QPR3 / ColorOS 16+)</string>
     <string name="health_hidden_api">L2CAP hidden API</string>
-    <string name="health_xposed">Xposed hook</string>
     <string name="health_active">Active</string>
     <string name="health_blocked">Blocked</string>
     <string name="health_standby">Standby</string>
@@ -342,7 +341,7 @@
     <string name="settings_about">About</string>
     <string name="settings_version">Version</string>
     <string name="settings_licenses">Licenses</string>
-    <string name="settings_licenses_body">PodsPaw is licensed under GPL-3.0.\n\nLibrePods (GPL-3.0): Bluetooth AACP/ATT/BLE protocol &amp; native hook\nYoin / PiliPaw (p2o51): Material 3 Expressive design kit\nYoin Symbols (MIT): Unified Compose icon set\nAutoEq (MIT): B&amp;K 5128 measurements &amp; JM-1 / Harman targets</string>
+    <string name="settings_licenses_body">PodsPaw is licensed under GPL-3.0.\n\nLibrePods (GPL-3.0): Bluetooth AACP/BLE protocol\nYoin / PiliPaw (p2o51): Material 3 Expressive design kit\nYoin Symbols (MIT): Unified Compose icon set\nAutoEq (MIT): B&amp;K 5128 measurements &amp; JM-1 / Harman targets</string>
     <string name="settings_onboarding">Setup guide</string>
 
     <!-- Notifications & QS -->
@@ -408,7 +407,4 @@
     <string name="settings_qs_sheet">Control sheet</string>
     <string name="settings_yield_hearing_assist">Pause Auto-EQ for Hearing Assist</string>
     <string name="settings_widget_phone_battery">Show phone battery in widget</string>
-    <string name="settings_vendor_id_hook">Act as Apple device (VendorID)</string>
-    <string name="settings_vendor_id_hook_sub">Unlocks ATT hearing controls and Smart Routing. Toggle Bluetooth after changing.</string>
-    <string name="settings_vendor_id_hook_needs_xposed">Requires LSPosed Bluetooth scope</string>
 </resources>

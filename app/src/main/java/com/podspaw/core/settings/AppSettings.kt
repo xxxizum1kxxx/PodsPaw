@@ -53,7 +53,6 @@ object AppSettings {
     val caTargetVolumePercent: Key<Int> = register("ca_target_volume_percent", 43)
     val qsClickBehavior: Key<String> = register("qs_click_behavior", "cycle") // cycle | sheet
     val headGestureSoundFeedback: Key<Boolean> = register("head_gesture_sound_feedback", true)
-    val disconnectWhenNotWearing: Key<Boolean> = register("disconnect_when_not_wearing", false)
 
     // Device & onboarding
     val onboardingCompleted: Key<Boolean> = register("onboarding_completed", false)
@@ -61,7 +60,6 @@ object AppSettings {
     val earDetectionAutoPlayPause: Key<Boolean> = register("ear_detection_play_pause", true)
     val headGesturesEnabled: Key<Boolean> = register("head_gestures_enabled", true)
     val cameraControlEnabled: Key<Boolean> = register("camera_control_enabled", false)
-    val vendorIdHookEnabled: Key<Boolean> = register("vendor_id_hook", false)
     val lastDeviceName: Key<String> = register("last_device_name", "")
     val lastDeviceAddress: Key<String> = register("last_device_address", "")
     val lastDeviceModel: Key<String> = register("last_device_model", "")

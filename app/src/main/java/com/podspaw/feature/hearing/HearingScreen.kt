@@ -188,7 +188,6 @@ internal data class TransparencySlice(
 internal data class AttStatusSlice(
     val attConnected: Boolean,
     val attReadBlocked: Boolean,
-    val xposedActive: Boolean,
 )
 
 @Immutable
@@ -208,7 +207,6 @@ internal fun PodsUiState.toAttStatusSlice(): AttStatusSlice =
     AttStatusSlice(
         attConnected = attConnected,
         attReadBlocked = attReadBlocked,
-        xposedActive = xposedActive,
     )
 
 internal fun PodsUiState.toTransparencySlice(): TransparencySlice =

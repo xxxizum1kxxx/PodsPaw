@@ -140,7 +140,6 @@ class PawGuardrailTest {
             "PodsWidgets.kt",
             "BootReceiver.kt",
             "PodsQuickSettingsService.kt",
-            "PodsXposedModule.kt",
         )
         val visited = allKt.filter { it.name in entryNames }.toMutableSet()
         val queue = ArrayDeque(visited)
@@ -180,6 +179,30 @@ class PawGuardrailTest {
         if (delegatedAnimRegex.containsMatchIn(code)) {
             violations += "BreathingModeStage.kt must hold State references instead of delegating animated states in composition"
         }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun zeroXposedReferencesInMainSources() {
+        val root = projectRoot()
+        val mainDir = File(root, "app/src/main")
+        assertTrue(
+            "app/src/main/resources/META-INF/xposed must not exist",
+            !File(mainDir, "resources/META-INF/xposed").exists(),
+        )
+        val forbidden = listOf("io.github.libxposed", "l2c_fcr_hook")
+        val exts = setOf("kt", "xml", "cpp", "h", "txt")
+        val violations = mutableListOf<String>()
+        mainDir.walkTopDown()
+            .filter { it.isFile && it.extension in exts }
+            .forEach { file ->
+                val text = file.readText()
+                for (token in forbidden) {
+                    if (text.contains(token)) {
+                        violations += "${file.relativeTo(root)}: contains forbidden Xposed reference '$token'"
+                    }
+                }
+            }
         assertTrue(violations.joinToString("\n"), violations.isEmpty())
     }
 

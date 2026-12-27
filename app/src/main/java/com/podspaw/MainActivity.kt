@@ -106,8 +106,6 @@ private fun sampleConnectedState(): PodsUiState = PodsUiState(
     connectedPeers = listOf(ConnectedPeerDevice("AA:BB:CC:11:22:33", 0x01, 0x00, "Mac")),
     rootlessSupported = true,
     hiddenApiExempted = true,
-    xposedActive = true,
-    vendorIdHookEnabled = true,
 )
 
 private fun sampleDisconnectedState(): PodsUiState = PodsUiState(

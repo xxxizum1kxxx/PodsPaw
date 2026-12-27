@@ -508,36 +508,6 @@ class PodsService : Service() {
         if (!PodsRepository.state.value.previewDemoMode) {
             PodsRepository.onDisconnected(DisconnectReason.NONE)
         }
-        if (address != null &&
-            ContextCompat.checkSelfPermission(this, "android.permission.BLUETOOTH_PRIVILEGED") ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            val adapter = getSystemService(BluetoothManager::class.java)?.adapter
-            val device = resolveDevice(address)
-            if (adapter != null && device != null) {
-                for (profile in listOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)) {
-                    runCatching {
-                        adapter.getProfileProxy(
-                            applicationContext,
-                            object : BluetoothProfile.ServiceListener {
-                                override fun onServiceConnected(p: Int, proxy: BluetoothProfile) {
-                                    try {
-                                        proxy.javaClass.getMethod("disconnect", BluetoothDevice::class.java)
-                                            .invoke(proxy, device)
-                                    } catch (t: Throwable) {
-                                        DiagnosticsLog.log("Service", "Profile($p) disconnect failed: ${t.message}")
-                                    } finally {
-                                        runCatching { adapter.closeProfileProxy(p, proxy) }
-                                    }
-                                }
-                                override fun onServiceDisconnected(p: Int) = Unit
-                            },
-                            profile,
-                        )
-                    }
-                }
-            }
-        }
         syncSurface()
     }
 
