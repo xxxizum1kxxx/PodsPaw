@@ -108,6 +108,7 @@ import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
 import com.podspaw.ui.components.BreathingModeStage
 import com.podspaw.ui.components.CalmSectionLabel
+import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.centered
@@ -323,10 +324,10 @@ fun DashboardScreen(
                 .padding(
                     start = 16.dp,
                     end = 16.dp,
-                    top = if (tightPhone) 12.dp else 16.dp,
-                    bottom = bottomInset + if (tightPhone) 12.dp else 16.dp,
+                    top = if (tightPhone) 12.dp else 14.dp,
+                    bottom = bottomInset + if (tightPhone) 12.dp else 14.dp,
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
         ) {
             CalmHomeHeader(compact = false)
             CalmModeStageSection(compact = false)
@@ -546,39 +547,47 @@ private fun CalmModeStageSection(compact: Boolean) {
         supportsAdaptiveStrengthSlider(slice.model.capabilities, slice.listeningMode)
     val targetStageSize = when {
         compact -> 148.dp
-        slotPhase != HeroSlotPhase.CONNECTED -> if (tightHero) 156.dp else 184.dp
-        tightHero -> if (adaptiveSliderVisible) 164.dp else 186.dp
-        else -> if (adaptiveSliderVisible) 196.dp else 224.dp
+        tightHero -> if (adaptiveSliderVisible) 164.dp else 184.dp
+        else -> if (adaptiveSliderVisible) 192.dp else 216.dp
     }
     val stageSize by animateDpAsState(
         targetValue = targetStageSize,
         animationSpec = YoinMotion.defaultSpatialSpec(),
         label = "heroStageSize",
     )
-    val maxModeLabelLength = supportedModes.maxOfOrNull { mode ->
-        when (mode) {
-            ListeningMode.OFF -> stringResource(R.string.mode_off).length
-            ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short).length
-            ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive).length
-            ListeningMode.ANC -> stringResource(R.string.mode_anc_short).length
-        }
-    } ?: 4
+    val maxModeLabelLength = listOf(
+        stringResource(R.string.mode_off),
+        stringResource(R.string.mode_transparency_short),
+        stringResource(R.string.mode_adaptive),
+        stringResource(R.string.mode_anc_short),
+    ).maxOf { it.length }
     val modeColWidth = verticalModeColumnWidth(maxLabelLength = maxModeLabelLength, compact = tightHero)
+
+    val guidanceText = when (disconnectReason) {
+        DisconnectReason.MISSING_PERMISSION ->
+            stringResource(R.string.disconnect_missing_permission_desc)
+        DisconnectReason.BLUETOOTH_OFF ->
+            stringResource(R.string.disconnect_bluetooth_off_desc)
+        DisconnectReason.NO_PAIRED_DEVICE ->
+            stringResource(R.string.disconnect_no_paired_desc)
+        DisconnectReason.CONNECTION_FAILED ->
+            stringResource(R.string.disconnect_connection_failed_desc)
+        DisconnectReason.NONE ->
+            stringResource(R.string.disconnect_ready_desc)
+    }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(if (tightHero) 12.dp else 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (tightHero) 12.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = if (slotPhase == HeroSlotPhase.CONNECTED) {
-                    Modifier.weight(1f).heightIn(min = stageSize)
-                } else {
-                    Modifier
-                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = stageSize),
                 contentAlignment = Alignment.Center,
             ) {
                 BreathingModeStage(
@@ -595,11 +604,9 @@ private fun CalmModeStageSection(compact: Boolean) {
             }
 
             Box(
-                modifier = (if (slotPhase == HeroSlotPhase.CONNECTED) {
-                    Modifier.width(modeColWidth)
-                } else {
-                    Modifier.weight(1f)
-                }).heightIn(min = stageSize),
+                modifier = Modifier
+                    .width(modeColWidth)
+                    .heightIn(min = stageSize),
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(
@@ -620,98 +627,63 @@ private fun CalmModeStageSection(compact: Boolean) {
                             ModeControlStack(compact = tightHero)
                         }
                         HeroSlotPhase.CONNECTING -> {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.Start,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.connecting_desc),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = scheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Start,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                ConnectingWavyIndicator()
-                            }
+                            ConnectingWavyIndicator()
                         }
                         HeroSlotPhase.DISCONNECTED -> {
+                            val (ctaLabel, ctaAction) = when (disconnectReason) {
+                                DisconnectReason.MISSING_PERMISSION -> if (btDenied) {
+                                    stringResource(R.string.action_open_app_settings) to { openDashboardAppSettings(context) }
+                                } else {
+                                    stringResource(R.string.action_grant_permission) to {
+                                        btLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.BLUETOOTH_CONNECT,
+                                                Manifest.permission.BLUETOOTH_SCAN,
+                                            ),
+                                        )
+                                    }
+                                }
+                                DisconnectReason.BLUETOOTH_OFF,
+                                DisconnectReason.NO_PAIRED_DEVICE,
+                                -> stringResource(R.string.action_open_bt_settings) to { openDashboardBluetoothSettings(context) }
+                                DisconnectReason.CONNECTION_FAILED,
+                                DisconnectReason.NONE,
+                                -> stringResource(R.string.action_reconnect) to { PodsService.requestReconnect(context) }
+                            }
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.Start,
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                val guidanceText = when (disconnectReason) {
-                                    DisconnectReason.MISSING_PERMISSION ->
-                                        stringResource(R.string.disconnect_missing_permission_desc)
-                                    DisconnectReason.BLUETOOTH_OFF ->
-                                        stringResource(R.string.disconnect_bluetooth_off_desc)
-                                    DisconnectReason.NO_PAIRED_DEVICE ->
-                                        stringResource(R.string.disconnect_no_paired_desc)
-                                    DisconnectReason.CONNECTION_FAILED ->
-                                        stringResource(R.string.disconnect_connection_failed_desc)
-                                    DisconnectReason.NONE ->
-                                        stringResource(R.string.disconnect_ready_desc)
-                                }
-                                Text(
-                                    text = guidanceText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = scheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Start,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val (ctaLabel, ctaAction) = when (disconnectReason) {
-                                    DisconnectReason.MISSING_PERMISSION -> if (btDenied) {
-                                        stringResource(R.string.action_open_app_settings) to { openDashboardAppSettings(context) }
-                                    } else {
-                                        stringResource(R.string.action_grant_permission) to {
-                                            btLauncher.launch(
-                                                arrayOf(
-                                                    Manifest.permission.BLUETOOTH_CONNECT,
-                                                    Manifest.permission.BLUETOOTH_SCAN,
-                                                ),
-                                            )
-                                        }
-                                    }
-                                    DisconnectReason.BLUETOOTH_OFF,
-                                    DisconnectReason.NO_PAIRED_DEVICE,
-                                    -> stringResource(R.string.action_open_bt_settings) to { openDashboardBluetoothSettings(context) }
-                                    DisconnectReason.CONNECTION_FAILED,
-                                    DisconnectReason.NONE,
-                                    -> stringResource(R.string.action_reconnect) to { PodsService.requestReconnect(context) }
-                                }
-                                Column(
+                                FilledTonalButton(
+                                    onClick = {
+                                        richHaptics.liftOff()
+                                        ctaAction()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    FilledTonalButton(
-                                        onClick = {
-                                            richHaptics.liftOff()
-                                            ctaAction()
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            text = ctaLabel,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            richHaptics.liftOff()
-                                            PodsRepository.toggleDemoPreview()
-                                        },
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.action_preview_demo),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                    Text(
+                                        text = ctaLabel,
+                                        style = MaterialTheme.typography.labelMedium.centered(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        richHaptics.liftOff()
+                                        PodsRepository.toggleDemoPreview()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_preview_demo),
+                                        style = MaterialTheme.typography.labelMedium.centered(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
@@ -720,8 +692,34 @@ private fun CalmModeStageSection(compact: Boolean) {
             }
         }
 
-        if (slotPhase == HeroSlotPhase.CONNECTED) {
-            AdaptiveStrengthSliderStrip()
+        when (slotPhase) {
+            HeroSlotPhase.CONNECTED -> AdaptiveStrengthSliderStrip(compact = tightHero)
+            HeroSlotPhase.CONNECTING -> {
+                Text(
+                    text = stringResource(R.string.connecting_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, start = 8.dp, end = 8.dp),
+                )
+            }
+            HeroSlotPhase.DISCONNECTED -> {
+                Text(
+                    text = guidanceText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, start = 8.dp, end = 8.dp),
+                )
+            }
         }
     }
 }
@@ -764,14 +762,14 @@ private fun ModeControlStack(compact: Boolean) {
     val inactiveBg = scheme.cardContainerColor(dark)
     val inactiveBorder = BorderStroke(1.dp, scheme.cardBorderColor(dark))
     val buttonHeight = when {
-        compact && supportedModes.size >= 4 -> 39.dp
+        compact && supportedModes.size >= 4 -> 40.dp
         supportedModes.size >= 4 -> 44.dp
         compact -> 42.dp
         else -> 46.dp
     }
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(GroupedRowGap, Alignment.CenterVertically),
     ) {
         supportedModes.forEachIndexed { index, mode ->
             val checked = slice.listeningMode == mode
@@ -810,13 +808,13 @@ private fun ModeControlStack(compact: Boolean) {
     }
 }
 
-/** Inline Adaptive strength slider isolated in its own slice below the side-by-side mode hero. */
+/** Inline Adaptive strength slider card isolated in its own slice below the side-by-side mode hero. */
 @Composable
-private fun AdaptiveStrengthSliderStrip() {
+private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
     val slice = rememberPodsSlice(PodsUiState::toListeningModeSlice)
     val scheme = MaterialTheme.colorScheme
-    // Critically damped effects spring + internal top padding prevents both bouncy overshoot
-    // and spacing pops when the slider enters or exits composition.
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    // Critically damped effects spring + symmetric top padding matches section spacing cleanly.
     AnimatedVisibility(
         visible = supportsAdaptiveStrengthSlider(slice.capabilities, slice.listeningMode),
         enter = expandVertically(
@@ -839,48 +837,57 @@ private fun AdaptiveStrengthSliderStrip() {
                 PodsRepository.setAdaptiveStrength(strength)
             }
         }
-        Row(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 6.dp, end = 6.dp, top = 8.dp)
+                .padding(top = if (compact) 14.dp else 16.dp)
                 .graphicsLayer(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            shape = ContinuousRoundedCornerShape(22.dp),
+            color = scheme.cardContainerColor(dark),
+            border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
         ) {
-            Text(
-                text = stringResource(R.string.adaptive_strength),
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurfaceVariant,
-            )
-            Slider(
-                value = localStrength.toFloat(),
-                onValueChange = { raw ->
-                    val next = raw.toInt()
-                    isDragging = true
-                    localStrength = next
-                    coalescer.onValueChanged(next)
-                },
-                onValueChangeFinished = {
-                    isDragging = false
-                    coalescer.onValueChangeFinished(localStrength)
-                },
-                valueRange = 0f..100f,
-                colors = SliderDefaults.colors(inactiveTrackColor = scheme.surfaceContainerHigh),
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "$localStrength",
-                style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-                color = scheme.onSurface,
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.adaptive_strength),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = localStrength.toFloat(),
+                    onValueChange = { raw ->
+                        val next = raw.toInt()
+                        isDragging = true
+                        localStrength = next
+                        coalescer.onValueChanged(next)
+                    },
+                    onValueChangeFinished = {
+                        isDragging = false
+                        coalescer.onValueChangeFinished(localStrength)
+                    },
+                    valueRange = 0f..100f,
+                    colors = SliderDefaults.colors(inactiveTrackColor = scheme.nestedControlContainerColor(dark)),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "$localStrength",
+                    style = MaterialTheme.typography.labelLarge.withTabularFigures(),
+                    color = scheme.onSurface,
+                )
+            }
         }
     }
 }
 
 /** Sleek column width for the vertical listening-mode buttons beside the large mode emblem. */
 internal fun verticalModeColumnWidth(maxLabelLength: Int, compact: Boolean): Dp = when {
-    maxLabelLength <= 4 -> if (compact) 96.dp else 104.dp
-    else -> if (compact) 118.dp else 128.dp
+    maxLabelLength <= 4 -> if (compact) 98.dp else 108.dp
+    else -> if (compact) 122.dp else 132.dp
 }
 
 /** Vertical connected button shapes matching Yoin/PodsPaw tonal groups; checked morphs into a pill. */
