@@ -386,11 +386,11 @@ internal object AssistantIntentResolver {
         val pkg = defaultPackage?.trim()?.takeIf { it.isNotEmpty() }
         return buildList {
             if (pkg != null) {
-                add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, pkg))
                 add(AssistantLaunchSpec(ACTION_ASSIST, pkg))
+                add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, pkg))
             }
-            add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
             add(AssistantLaunchSpec(ACTION_ASSIST, null))
+            add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
             add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
         }
     }

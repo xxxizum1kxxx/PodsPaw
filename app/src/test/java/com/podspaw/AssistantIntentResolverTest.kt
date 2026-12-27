@@ -32,20 +32,20 @@ class AssistantIntentResolverTest {
     }
 
     @Test
-    fun candidateSpecsPrioritizeTargetedVoiceAssistAndAssistBeforeFallback() {
+    fun candidateSpecsPrioritizeTargetedAssistBeforeVoiceAssistAndFallback() {
         val specs = AssistantIntentResolver.candidateSpecs("com.google.android.googlequicksearchbox")
         assertEquals(
             listOf(
                 AssistantLaunchSpec(
-                    AssistantIntentResolver.ACTION_VOICE_ASSIST,
-                    "com.google.android.googlequicksearchbox",
-                ),
-                AssistantLaunchSpec(
                     AssistantIntentResolver.ACTION_ASSIST,
                     "com.google.android.googlequicksearchbox",
                 ),
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_ASSIST, null),
+                AssistantLaunchSpec(
+                    AssistantIntentResolver.ACTION_VOICE_ASSIST,
+                    "com.google.android.googlequicksearchbox",
+                ),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_ASSIST, null),
+                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_ASSIST, null),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_COMMAND, null),
             ),
             specs,
@@ -53,12 +53,12 @@ class AssistantIntentResolverTest {
     }
 
     @Test
-    fun candidateSpecsWithoutDefaultPackageStartWithUntargetedVoiceAssist() {
+    fun candidateSpecsWithoutDefaultPackageStartWithUntargetedAssist() {
         val specs = AssistantIntentResolver.candidateSpecs(null)
         assertEquals(
             listOf(
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_ASSIST, null),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_ASSIST, null),
+                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_ASSIST, null),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_COMMAND, null),
             ),
             specs,
