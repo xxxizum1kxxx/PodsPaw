@@ -435,12 +435,12 @@ internal data class AssistantLaunchSpec(
 /**
  * Pure-Kotlin assistant launch ordering:
  * - On Google App / Gemini setups (or when `Settings.Secure` is unset/unreadable), prioritizes
- *   `ACTION_VOICE_COMMAND` (which hands off via `HandsFreeActivity` to Gemini's floating voice
- *   overlay `robin.ui.floaty.activity.FloatyActivity` when background launch / overlay permission
- *   is granted, matching LibrePods), followed by standalone Gemini (`com.google.android.apps.bard`),
- *   then `VOICE_ASSIST` / `ASSIST`.
+ *   standalone Gemini (`com.google.android.apps.bard`, resolved via `getLaunchIntentForPackage`
+ *   -> `BardEntryPointActivity` -> `robin.main.MainActivity`). On Android 16/17, Google App
+ *   explicitly rejects third-party callers on `ACTION_VOICE_COMMAND` (`THIRD_PARTY is not
+ *   authorized`) and redirects external `ACTION_ASSIST` / `ACTION_VOICE_ASSIST` to legacy Search.
  * - On non-Google third-party assistants (e.g. ChatGPT, Claude, Perplexity), targets that assistant's
- *   `ACTION_VOICE_COMMAND`, `ACTION_ASSIST`, and `ACTION_VOICE_ASSIST` first.
+ *   `ACTION_ASSIST`, `ACTION_VOICE_ASSIST`, and `ACTION_VOICE_COMMAND` first.
  */
 internal object AssistantIntentResolver {
     const val ACTION_MAIN = "android.intent.action.MAIN"
@@ -469,20 +469,20 @@ internal object AssistantIntentResolver {
         val isGoogleOrUnset = pkg == null || pkg == GOOGLE_QSB_PKG || pkg == GOOGLE_BARD_PKG
         return buildList {
             if (isGoogleOrUnset) {
-                if (pkg == GOOGLE_QSB_PKG) {
-                    add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, GOOGLE_QSB_PKG))
-                }
-                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
                 add(AssistantLaunchSpec(ACTION_MAIN, GOOGLE_BARD_PKG, addLauncherCategory = true))
-                add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
+                if (pkg == GOOGLE_QSB_PKG) {
+                    add(AssistantLaunchSpec(ACTION_ASSIST, GOOGLE_QSB_PKG))
+                }
                 add(AssistantLaunchSpec(ACTION_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
             } else {
-                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, pkg))
                 add(AssistantLaunchSpec(ACTION_ASSIST, pkg))
                 add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, pkg))
-                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
+                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, pkg))
                 add(AssistantLaunchSpec(ACTION_ASSIST, null))
                 add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
             }
         }
     }
