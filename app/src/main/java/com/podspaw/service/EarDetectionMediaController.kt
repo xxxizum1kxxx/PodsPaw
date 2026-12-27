@@ -290,7 +290,7 @@ class EarDetectionMediaController(private val context: Context) {
             runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
 
         specs.forEachIndexed { index, spec ->
-            val intent = buildAssistantIntent(spec)
+            val intent = buildAssistantIntent(spec, pm) ?: return@forEachIndexed
             val isLast = index == specs.lastIndex
             val canResolve = runCatching { intent.resolveActivity(pm) != null }.getOrDefault(false)
             if (!canResolve && !isLast) return@forEachIndexed
@@ -312,8 +312,14 @@ class EarDetectionMediaController(private val context: Context) {
         DiagnosticsLog.log("Stem", "Assistant launch failed: ${lastError?.message ?: "no matching activity"}")
     }
 
-    private fun buildAssistantIntent(spec: AssistantLaunchSpec): Intent =
-        Intent(spec.action).apply {
+    private fun buildAssistantIntent(spec: AssistantLaunchSpec, pm: PackageManager): Intent? {
+        if (spec.addLauncherCategory && !spec.packageName.isNullOrBlank()) {
+            val launch = runCatching { pm.getLaunchIntentForPackage(spec.packageName) }.getOrNull()
+            if (launch != null) {
+                return launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        return Intent(spec.action).apply {
             if (spec.addLauncherCategory) {
                 addCategory(Intent.CATEGORY_LAUNCHER)
             }
@@ -322,6 +328,7 @@ class EarDetectionMediaController(private val context: Context) {
             }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+    }
 
     @SuppressLint("MissingPermission")
     private fun postAssistantFallbackNotification(assistantIntent: Intent) {
@@ -427,15 +434,15 @@ internal data class AssistantLaunchSpec(
 
 /**
  * Pure-Kotlin assistant launch ordering:
- * - On Google App / Gemini setups (or when `Settings.Secure` is unset/unreadable), targets Google App's
- *   exported `GeminiGatewayActivity` (`com.samsung.android.intent.action.AI_ASSIST`) and standalone
- *   Gemini (`com.google.android.apps.bard`) first, because external `ACTION_ASSIST` and
- *   `ACTION_VOICE_ASSIST` intents are redirected by Google App to legacy `GoogleAppActivity` search.
+ * - On Google App / Gemini setups (or when `Settings.Secure` is unset/unreadable), prioritizes
+ *   `ACTION_VOICE_COMMAND` (which hands off via `HandsFreeActivity` to Gemini's floating voice
+ *   overlay `robin.ui.floaty.activity.FloatyActivity` when background launch / overlay permission
+ *   is granted, matching LibrePods), followed by standalone Gemini (`com.google.android.apps.bard`),
+ *   then `VOICE_ASSIST` / `ASSIST`.
  * - On non-Google third-party assistants (e.g. ChatGPT, Claude, Perplexity), targets that assistant's
- *   `ACTION_ASSIST` / `ACTION_VOICE_ASSIST` first before falling back to system gateways.
+ *   `ACTION_VOICE_COMMAND`, `ACTION_ASSIST`, and `ACTION_VOICE_ASSIST` first.
  */
 internal object AssistantIntentResolver {
-    const val ACTION_AI_ASSIST = "com.samsung.android.intent.action.AI_ASSIST"
     const val ACTION_MAIN = "android.intent.action.MAIN"
     const val ACTION_VOICE_ASSIST = "android.intent.action.VOICE_ASSIST"
     const val ACTION_ASSIST = "android.intent.action.ASSIST"
@@ -462,22 +469,20 @@ internal object AssistantIntentResolver {
         val isGoogleOrUnset = pkg == null || pkg == GOOGLE_QSB_PKG || pkg == GOOGLE_BARD_PKG
         return buildList {
             if (isGoogleOrUnset) {
-                add(AssistantLaunchSpec(ACTION_AI_ASSIST, GOOGLE_QSB_PKG))
-                add(AssistantLaunchSpec(ACTION_MAIN, GOOGLE_BARD_PKG, addLauncherCategory = true))
-                add(AssistantLaunchSpec(ACTION_AI_ASSIST, null))
-                if (pkg != null) {
-                    add(AssistantLaunchSpec(ACTION_ASSIST, pkg))
+                if (pkg == GOOGLE_QSB_PKG) {
+                    add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, GOOGLE_QSB_PKG))
                 }
-                add(AssistantLaunchSpec(ACTION_ASSIST, null))
-                add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
                 add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
+                add(AssistantLaunchSpec(ACTION_MAIN, GOOGLE_BARD_PKG, addLauncherCategory = true))
+                add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_ASSIST, null))
             } else {
+                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, pkg))
                 add(AssistantLaunchSpec(ACTION_ASSIST, pkg))
                 add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, pkg))
-                add(AssistantLaunchSpec(ACTION_AI_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
                 add(AssistantLaunchSpec(ACTION_ASSIST, null))
                 add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
-                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
             }
         }
     }

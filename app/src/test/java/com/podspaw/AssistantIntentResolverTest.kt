@@ -37,66 +37,56 @@ class AssistantIntentResolverTest {
     }
 
     @Test
-    fun candidateSpecsForGoogleAppPrioritizeGeminiGatewayAndBardBeforeLegacyAssist() {
+    fun candidateSpecsForGoogleAppPrioritizeVoiceCommandOverlayThenBardFallback() {
         val specs = AssistantIntentResolver.candidateSpecs("com.google.android.googlequicksearchbox")
         assertEquals(
             listOf(
                 AssistantLaunchSpec(
-                    AssistantIntentResolver.ACTION_AI_ASSIST,
+                    AssistantIntentResolver.ACTION_VOICE_COMMAND,
                     AssistantIntentResolver.GOOGLE_QSB_PKG,
                 ),
+                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_COMMAND, null),
                 AssistantLaunchSpec(
                     AssistantIntentResolver.ACTION_MAIN,
                     AssistantIntentResolver.GOOGLE_BARD_PKG,
                     addLauncherCategory = true,
                 ),
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_AI_ASSIST, null),
-                AssistantLaunchSpec(
-                    AssistantIntentResolver.ACTION_ASSIST,
-                    AssistantIntentResolver.GOOGLE_QSB_PKG,
-                ),
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_ASSIST, null),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_ASSIST, null),
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_COMMAND, null),
+                AssistantLaunchSpec(AssistantIntentResolver.ACTION_ASSIST, null),
             ),
             specs,
         )
     }
 
     @Test
-    fun candidateSpecsWithoutDefaultPackagePrioritizeGeminiGatewayBeforeUntargetedAssist() {
+    fun candidateSpecsWithoutDefaultPackagePrioritizeVoiceCommandThenBard() {
         val specs = AssistantIntentResolver.candidateSpecs(null)
         assertEquals(
             listOf(
-                AssistantLaunchSpec(
-                    AssistantIntentResolver.ACTION_AI_ASSIST,
-                    AssistantIntentResolver.GOOGLE_QSB_PKG,
-                ),
+                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_COMMAND, null),
                 AssistantLaunchSpec(
                     AssistantIntentResolver.ACTION_MAIN,
                     AssistantIntentResolver.GOOGLE_BARD_PKG,
                     addLauncherCategory = true,
                 ),
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_AI_ASSIST, null),
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_ASSIST, null),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_ASSIST, null),
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_COMMAND, null),
+                AssistantLaunchSpec(AssistantIntentResolver.ACTION_ASSIST, null),
             ),
             specs,
         )
     }
 
     @Test
-    fun candidateSpecsForThirdPartyAssistantKeepPackageTargetedAssistFirst() {
+    fun candidateSpecsForThirdPartyAssistantKeepPackageTargetedActionsFirst() {
         val specs = AssistantIntentResolver.candidateSpecs("com.openai.chatgpt")
         assertEquals(
             listOf(
+                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_COMMAND, "com.openai.chatgpt"),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_ASSIST, "com.openai.chatgpt"),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_ASSIST, "com.openai.chatgpt"),
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_AI_ASSIST, null),
+                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_COMMAND, null),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_ASSIST, null),
                 AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_ASSIST, null),
-                AssistantLaunchSpec(AssistantIntentResolver.ACTION_VOICE_COMMAND, null),
             ),
             specs,
         )
