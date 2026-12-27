@@ -56,7 +56,6 @@ object PodsRepository {
     var onLaunchAssistant: (() -> Unit)? = null
     var onDisconnectRequested: (() -> Unit)? = null
     var onRenameAlias: ((String) -> Unit)? = null
-    var onHearingAssistMediaChanged: ((Boolean) -> Unit)? = null
     var onHeadGestureDetected: ((HeadGesture) -> Unit)? = null
     var onStateUpdatedForNotification: ((PodsUiState) -> Unit)? = null
     var onPersistEqState: (() -> Unit)? = null
@@ -66,7 +65,6 @@ object PodsRepository {
     private var lastTransparencyLoaded: Boolean = false
     private var hearingAidHardwareEnabled: Boolean = false
     private var hearingAssistSeen: Boolean = false
-    private var lastEffectiveHearingMediaAssist: Boolean = false
     private val accommodationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val accommodationLock = Any()
     private var pendingAccommodationJob: Job? = null
@@ -169,7 +167,6 @@ object PodsRepository {
         val prevEnabled = prev.hearingAidConfig.enabled
         val prevConfig = prev.hearingAidConfig
         _state.update { it.copy(hearingAidConfig = config) }
-        notifyHearingAssistMediaIfChanged()
         if (fromRemote) {
             resetHeadphoneAccommodationDebounce()
             return
@@ -271,17 +268,6 @@ object PodsRepository {
                     mediaAssist = ha.mediaEnabled,
                 ),
             )
-        }
-        notifyHearingAssistMediaIfChanged()
-    }
-
-    private fun notifyHearingAssistMediaIfChanged() {
-        val s = _state.value
-        val active = (s.hearingAidConfig.enabled && s.hearingAidConfig.mediaAssist) ||
-            (s.headphoneAccommodation?.mediaEnabled == true)
-        if (active != lastEffectiveHearingMediaAssist) {
-            lastEffectiveHearingMediaAssist = active
-            onHearingAssistMediaChanged?.invoke(active)
         }
     }
 
@@ -518,7 +504,6 @@ object PodsRepository {
                         hearingAidConfig = it.hearingAidConfig.copy(enabled = effective),
                     )
                 }
-                notifyHearingAssistMediaIfChanged()
             }
             ControlCommandId.HEARING_ASSIST_CONFIG -> {
                 hearingAssistSeen = true
@@ -529,7 +514,6 @@ object PodsRepository {
                         hearingAidConfig = it.hearingAidConfig.copy(enabled = effective),
                     )
                 }
-                notifyHearingAssistMediaIfChanged()
             }
             else -> Unit
         }
@@ -754,9 +738,7 @@ object PodsRepository {
         lastTransparencyLoaded = false
         hearingAidHardwareEnabled = false
         hearingAssistSeen = false
-        lastEffectiveHearingMediaAssist = false
         resetHeadphoneAccommodationDebounce()
-        onHearingAssistMediaChanged?.invoke(false)
         val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
         _state.update {
             it.copy(

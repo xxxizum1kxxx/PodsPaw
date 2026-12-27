@@ -38,7 +38,6 @@ sealed interface AutoEqEngineStatus {
     data class Standby(val otherOutput: Boolean = false) : AutoEqEngineStatus
     data object WaitingForPlayer : AutoEqEngineStatus
     data object YieldedForCall : AutoEqEngineStatus
-    data object YieldedForHearingAssist : AutoEqEngineStatus
     data object Bypassed : AutoEqEngineStatus
     data object Disabled : AutoEqEngineStatus
     data class EngineFailed(val reason: String? = null) : AutoEqEngineStatus
@@ -50,8 +49,6 @@ data class AutoEqUiState(
     val autoMatch: Boolean = true,
     val bypassed: Boolean = false,
     val inCallBypass: Boolean = false,
-    val hearingAssistMediaActive: Boolean = false,
-    val yieldForHearingAssist: Boolean = true,
     val systemBypassReasons: Set<String> = emptySet(),
     val activeBandCount: Int = GraphicEqProjector.BAND_COUNT,
     val mediaPlaying: Boolean = false,
@@ -94,7 +91,6 @@ data class AutoEqUiState(
         get() = shouldAttachBackend &&
             !bypassed &&
             !inCallBypass &&
-            !(yieldForHearingAssist && hearingAssistMediaActive) &&
             systemBypassReasons.isEmpty()
 }
 
@@ -161,7 +157,6 @@ class AutoEqController(
         rawJson: String? = null,
         enabled: Boolean? = null,
         bypassed: Boolean? = null,
-        yieldForHearingAssist: Boolean? = null,
         autoMatch: Boolean? = null,
         intensityPercent: Int? = null,
         engineMode: EqEngineMode? = null,
@@ -190,7 +185,6 @@ class AutoEqController(
             val nextBase = current.copy(
                 enabled = enabled ?: current.enabled,
                 bypassed = bypassed ?: current.bypassed,
-                yieldForHearingAssist = yieldForHearingAssist ?: current.yieldForHearingAssist,
                 autoMatch = autoMatch ?: current.autoMatch,
                 intensityPercent = intensityPercent?.coerceIn(0, 150) ?: current.intensityPercent,
                 engineMode = engineMode ?: current.engineMode,
@@ -687,24 +681,6 @@ class AutoEqController(
         }
     }
 
-    fun setHearingAssistMediaActive(active: Boolean) {
-        val changed = synchronized(lock) {
-            if (_state.value.hearingAssistMediaActive == active) return
-            _state.update { it.copy(hearingAssistMediaActive = active) }
-            true
-        }
-        if (changed) scheduleReconcile(immediateDisable = active)
-    }
-
-    fun setYieldForHearingAssist(enabled: Boolean) {
-        val changed = synchronized(lock) {
-            if (_state.value.yieldForHearingAssist == enabled) return
-            _state.update { it.copy(yieldForHearingAssist = enabled) }
-            true
-        }
-        if (changed) scheduleReconcile(immediateDisable = enabled && _state.value.hearingAssistMediaActive)
-    }
-
     fun setSystemBypass(reason: String, active: Boolean) {
         val changed = synchronized(lock) {
             val prev = _state.value.systemBypassReasons
@@ -868,7 +844,6 @@ class AutoEqController(
     private fun computeEngineStatus(s: AutoEqUiState, targetSessions: Set<Int>): AutoEqEngineStatus = when {
         !s.enabled -> AutoEqEngineStatus.Disabled
         s.inCallBypass -> AutoEqEngineStatus.YieldedForCall
-        s.yieldForHearingAssist && s.hearingAssistMediaActive -> AutoEqEngineStatus.YieldedForHearingAssist
         s.systemBypassReasons.isNotEmpty() -> AutoEqEngineStatus.Bypassed
         s.bypassed -> AutoEqEngineStatus.Bypassed
         s.connectionStateKnown && !s.airPodsConnected -> AutoEqEngineStatus.Standby(otherOutput = false)

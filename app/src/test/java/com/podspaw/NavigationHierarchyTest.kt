@@ -25,19 +25,19 @@ class NavigationHierarchyTest {
     fun multiLevelPushAndPopPreserveParentOrder() {
         var stack = emptyList<SubDestination>()
         stack = pushSubDestination(stack, SubDestination.CONTROLS)
-        stack = pushSubDestination(stack, SubDestination.HEARING)
+        stack = pushSubDestination(stack, SubDestination.HEAD_TRACKING)
         stack = pushSubDestination(stack, SubDestination.ADVANCED_DIAGNOSTICS)
         assertEquals(
             listOf(
                 SubDestination.CONTROLS,
-                SubDestination.HEARING,
+                SubDestination.HEAD_TRACKING,
                 SubDestination.ADVANCED_DIAGNOSTICS,
             ),
             stack,
         )
 
         stack = popSubDestination(stack)
-        assertEquals(listOf(SubDestination.CONTROLS, SubDestination.HEARING), stack)
+        assertEquals(listOf(SubDestination.CONTROLS, SubDestination.HEAD_TRACKING), stack)
 
         stack = popSubDestination(stack)
         assertEquals(listOf(SubDestination.CONTROLS), stack)
@@ -55,8 +55,6 @@ class NavigationHierarchyTest {
             SubDestination.CONTROLS to SubDestination.HEAD_TRACKING,
             SubDestination.CONTROLS to SubDestination.STEM_TIMING,
             SubDestination.CONTROLS to SubDestination.CALLS_AND_MIC,
-            SubDestination.HEARING to SubDestination.CUSTOM_TRANSPARENCY,
-            SubDestination.HEARING to SubDestination.HEARING_AID,
         )
         for ((parent, child) in paths) {
             val stack = pushSubDestination(pushSubDestination(emptyList(), parent), child)

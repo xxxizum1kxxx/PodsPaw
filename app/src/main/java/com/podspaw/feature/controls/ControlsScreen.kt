@@ -108,6 +108,7 @@ internal data class AccessibilitySwitchesSlice(
     val allowOffListeningMode: Boolean,
     val cameraControlEnabled: Boolean,
     val optimizedBatteryCharging: Boolean = true,
+    val ppeWorkspaceProtection: Boolean = false,
     val model: AirPodsModelSpec,
 )
 
@@ -147,6 +148,7 @@ internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSl
     allowOffListeningMode = controls.allowOffListeningMode,
     cameraControlEnabled = controls.cameraControlEnabled,
     optimizedBatteryCharging = controls.optimizedBatteryCharging,
+    ppeWorkspaceProtection = controls.ppeWorkspaceProtection,
     model = model,
 )
 
@@ -397,18 +399,17 @@ private fun CallsAndAudioGroup(
         2 -> stringResource(R.string.mic_left)
         else -> stringResource(R.string.mic_auto)
     }
-    val totalRows = if (visibility.showAncToggles) 4 else 2
-
-    Column {
-        CalmSectionLabel(stringResource(R.string.controls_calls_audio_section))
-        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+    val rows = buildList<@Composable (Int, Int) -> Unit> {
+        add { idx, count ->
             GroupedActionRow(
                 title = stringResource(R.string.controls_calls_entry),
                 subtitle = stringResource(R.string.controls_calls_entry_sub),
                 value = micLabel,
                 onClick = onOpenCallsAndMic,
-                shape = groupedRowShape(0, totalRows),
+                shape = groupedRowShape(idx, count),
             )
+        }
+        add { idx, count ->
             GroupedSliderRow(
                 title = stringResource(R.string.controls_tone_volume),
                 valueLabel = "$localChime%",
@@ -424,22 +425,44 @@ private fun CallsAndAudioGroup(
                     isDraggingChime = false
                     chimeCoalescer.onValueChangeFinished(localChime)
                 },
-                shape = groupedRowShape(1, totalRows),
+                shape = groupedRowShape(idx, count),
             )
-            if (visibility.showAncToggles) {
+        }
+        if (visibility.showAncToggles) {
+            add { idx, count ->
                 GroupedSwitchRow(
                     title = stringResource(R.string.controls_anc_one_bud),
                     checked = switches.ancWithOneBud,
                     onCheckedChange = { v -> PodsRepository.updateControls { it.copy(ancWithOneBud = v) } },
-                    shape = groupedRowShape(2, totalRows),
+                    shape = groupedRowShape(idx, count),
                 )
+            }
+            add { idx, count ->
                 GroupedSwitchRow(
                     title = stringResource(R.string.controls_allow_off),
                     checked = switches.allowOffListeningMode,
                     onCheckedChange = { v -> PodsRepository.updateControls { it.copy(allowOffListeningMode = v) } },
-                    shape = groupedRowShape(3, totalRows),
+                    shape = groupedRowShape(idx, count),
                 )
             }
+        }
+        if (visibility.showPpeProtection) {
+            add { idx, count ->
+                GroupedSwitchRow(
+                    title = stringResource(R.string.hearing_ppe_protection),
+                    subtitle = stringResource(R.string.hearing_ppe_protection_sub),
+                    checked = switches.ppeWorkspaceProtection,
+                    onCheckedChange = { v -> PodsRepository.setPpeWorkspaceProtection(v) },
+                    shape = groupedRowShape(idx, count),
+                )
+            }
+        }
+    }
+
+    Column {
+        CalmSectionLabel(stringResource(R.string.controls_calls_audio_section))
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            rows.forEachIndexed { idx, row -> row(idx, rows.size) }
         }
     }
 }
@@ -571,6 +594,7 @@ internal data class ControlsVisibility(
     val showAncToggles: Boolean,
     val showCrownReverse: Boolean,
     val showCameraControl: Boolean,
+    val showPpeProtection: Boolean,
 )
 
 internal fun controlsVisibilityFor(model: AirPodsModelSpec): ControlsVisibility {
@@ -584,5 +608,6 @@ internal fun controlsVisibilityFor(model: AirPodsModelSpec): ControlsVisibility 
         showAncToggles = Capability.LISTENING_MODE in caps,
         showCrownReverse = model.formFactor == AirPodsFormFactor.MAX,
         showCameraControl = Capability.STEM_CONFIG in caps,
+        showPpeProtection = Capability.PPE in caps,
     )
 }

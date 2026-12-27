@@ -159,15 +159,12 @@ internal data class SmartAudioSlice(
     val isConnected: Boolean,
     val conversationalAwareness: Boolean,
     val personalizedVolume: Boolean,
-    val loudSoundReduction: Boolean,
 )
 
 @Immutable
 internal data class EntryPortalSlice(
     val isConnected: Boolean,
     val headTrackingEnabled: Boolean,
-    val customTransparencyEnabled: Boolean,
-    val hearingAidEnabled: Boolean,
 )
 
 internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice = HeroStageSlice(
@@ -210,21 +207,17 @@ internal fun PodsUiState.toSmartAudioSlice(): SmartAudioSlice = SmartAudioSlice(
     isConnected = isConnected,
     conversationalAwareness = conversationalAwareness,
     personalizedVolume = personalizedVolume,
-    loudSoundReduction = loudSoundReduction,
 )
 
 internal fun PodsUiState.toEntryPortalSlice(): EntryPortalSlice = EntryPortalSlice(
     isConnected = isConnected,
     headTrackingEnabled = controls.headTrackingEnabled,
-    customTransparencyEnabled = transparencyConfig.enabled,
-    hearingAidEnabled = hearingAidConfig.enabled,
 )
 
 @Composable
 fun DashboardScreen(
     onOpenEq: () -> Unit,
     onOpenControls: () -> Unit,
-    onOpenHearing: () -> Unit,
 ) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
@@ -281,10 +274,7 @@ fun DashboardScreen(
                     item(key = "smart_audio") { SmartAudioSection(supportedCapabilities = smartAudioCaps) }
                 }
                 item(key = "features") {
-                    FeatureEntrySection(
-                        onOpenControls = onOpenControls,
-                        onOpenHearing = onOpenHearing,
-                    )
+                    FeatureEntrySection(onOpenControls = onOpenControls)
                 }
             }
         }
@@ -314,10 +304,7 @@ fun DashboardScreen(
                 item(key = "smart_audio") { SmartAudioSection(supportedCapabilities = smartAudioCaps) }
             }
             item(key = "features") {
-                FeatureEntrySection(
-                    onOpenControls = onOpenControls,
-                    onOpenHearing = onOpenHearing,
-                )
+                FeatureEntrySection(onOpenControls = onOpenControls)
             }
         }
     }
@@ -907,11 +894,6 @@ private fun SmartAudioSection(
                         slice.personalizedVolume,
                         { next -> PodsRepository.setPersonalizedVolume(next) },
                     )
-                    Capability.LOUD_SOUND_REDUCTION -> Triple<String, Boolean, (Boolean) -> Unit>(
-                        stringResource(R.string.toggle_loud_sound),
-                        slice.loudSoundReduction,
-                        { next -> PodsRepository.setLoudSoundReduction(next) },
-                    )
                     else -> return@forEachIndexed
                 }
                 val shapes = when (index) {
@@ -950,11 +932,10 @@ private fun SmartAudioSection(
     }
 }
 
-/** Two quiet text-only entry blocks (zero icons, zero arrows/chevrons). */
+/** Quiet full-width text-only entry block (zero icons, zero arrows/chevrons). */
 @Composable
 private fun FeatureEntrySection(
     onOpenControls: () -> Unit,
-    onOpenHearing: () -> Unit,
 ) {
     val slice = rememberPodsSlice(PodsUiState::toEntryPortalSlice)
     val enabled = slice.isConnected
@@ -963,33 +944,15 @@ private fun FeatureEntrySection(
     } else {
         stringResource(R.string.entry_controls_sub)
     }
-    val hearingSub = when {
-        slice.hearingAidEnabled -> stringResource(R.string.hearing_aid)
-        slice.customTransparencyEnabled -> stringResource(R.string.hearing_transparency_custom)
-        else -> stringResource(R.string.entry_hearing_sub)
-    }
-    Row(
+    QuietEntryBlock(
+        title = stringResource(R.string.entry_controls),
+        subtitle = controlsSub,
+        enabled = enabled,
+        onClick = onOpenControls,
         modifier = Modifier
             .fillMaxWidth()
-            .height(IntrinsicSize.Max)
             .alpha(if (enabled) 1f else 0.45f),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        QuietEntryBlock(
-            title = stringResource(R.string.entry_controls),
-            subtitle = controlsSub,
-            enabled = enabled,
-            onClick = onOpenControls,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
-        QuietEntryBlock(
-            title = stringResource(R.string.entry_hearing),
-            subtitle = hearingSub,
-            enabled = enabled,
-            onClick = onOpenHearing,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
-        )
-    }
+    )
 }
 
 @Composable
@@ -1060,5 +1023,4 @@ internal fun supportedSmartAudioCapabilities(capabilities: Set<Capability>): Lis
     listOf(
         Capability.CONVERSATION_AWARENESS,
         Capability.ADAPTIVE_VOLUME,
-        Capability.LOUD_SOUND_REDUCTION,
     ).filter { it in capabilities }

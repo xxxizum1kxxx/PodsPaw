@@ -180,12 +180,6 @@ private fun ControlsTabletDarkPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
 }
 
-@Preview(name = "Tablet Hearing Light", widthDp = 1280, heightDp = 800, showBackground = true)
-@Composable
-private fun HearingTabletLightPreview() {
-    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.PODS, sub = SubDestination.HEARING)
-}
-
 @Preview(name = "Tablet Settings ZH", widthDp = 1280, heightDp = 800, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun SettingsTabletZhPreview() {
@@ -196,12 +190,6 @@ private fun SettingsTabletZhPreview() {
 @Composable
 private fun ControlsPhoneDarkPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
-}
-
-@Preview(name = "Hearing Phone Light", widthDp = 412, heightDp = 915, showBackground = true)
-@Composable
-private fun HearingPhoneLightPreview() {
-    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.PODS, sub = SubDestination.HEARING)
 }
 
 @Preview(name = "Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
@@ -240,39 +228,6 @@ private fun CallsAndMicPhoneDarkPreview() {
         dark = true,
         tab = PodsTab.PODS,
         stack = listOf(SubDestination.CONTROLS, SubDestination.CALLS_AND_MIC),
-    )
-}
-
-@Preview(name = "Custom Transparency Phone Light", widthDp = 412, heightDp = 915, showBackground = true)
-@Composable
-private fun CustomTransparencyPhoneLightPreview() {
-    PreviewShell(
-        sampleConnectedState(),
-        dark = false,
-        tab = PodsTab.PODS,
-        stack = listOf(SubDestination.HEARING, SubDestination.CUSTOM_TRANSPARENCY),
-    )
-}
-
-@Preview(name = "Hearing Aid Phone Light", widthDp = 412, heightDp = 915, showBackground = true)
-@Composable
-private fun HearingAidPhoneLightPreview() {
-    PreviewShell(
-        sampleConnectedState(),
-        dark = false,
-        tab = PodsTab.PODS,
-        stack = listOf(SubDestination.HEARING, SubDestination.HEARING_AID),
-    )
-}
-
-@Preview(name = "Hearing Aid Tablet Light", widthDp = 1280, heightDp = 800, showBackground = true)
-@Composable
-private fun HearingAidTabletLightPreview() {
-    PreviewShell(
-        sampleConnectedState(),
-        dark = false,
-        tab = PodsTab.PODS,
-        stack = listOf(SubDestination.HEARING, SubDestination.HEARING_AID),
     )
 }
 

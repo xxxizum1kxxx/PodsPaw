@@ -30,7 +30,6 @@ class PodsPawApplication : Application() {
             rawJson = AppSettings.autoEqCustomProfilesJson.value,
             enabled = AppSettings.autoEqEnabled.value,
             bypassed = AppSettings.autoEqBypassed.value,
-            yieldForHearingAssist = AppSettings.autoEqYieldForHearingAssist.value,
             autoMatch = AppSettings.autoEqAutoMatch.value,
             intensityPercent = AppSettings.autoEqIntensityPercent.value,
             engineMode = mode,

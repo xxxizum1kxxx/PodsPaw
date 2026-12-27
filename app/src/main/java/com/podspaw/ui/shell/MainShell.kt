@@ -81,9 +81,6 @@ import com.podspaw.feature.controls.HeadTrackingScreen
 import com.podspaw.feature.controls.StemTimingScreen
 import com.podspaw.feature.dashboard.DashboardScreen
 import com.podspaw.feature.eq.AutoEqScreen
-import com.podspaw.feature.hearing.CustomTransparencyScreen
-import com.podspaw.feature.hearing.HearingAidScreen
-import com.podspaw.feature.hearing.HearingScreen
 import com.podspaw.feature.onboarding.OnboardingScreen
 import com.podspaw.feature.settings.AdvancedDiagnosticsScreen
 import com.podspaw.feature.settings.AppearanceSettingsScreen
@@ -170,9 +167,6 @@ enum class SubDestination {
     HEAD_TRACKING,
     STEM_TIMING,
     CALLS_AND_MIC,
-    HEARING,
-    CUSTOM_TRANSPARENCY,
-    HEARING_AID,
     ONBOARDING,
     SETTINGS_PLAYBACK,
     SETTINGS_SYSTEM,
@@ -346,10 +340,6 @@ fun MainShell(
                                             onOpenControls = {
                                                 richHaptics.liftOff()
                                                 pushSub(SubDestination.CONTROLS)
-                                            },
-                                            onOpenHearing = {
-                                                richHaptics.liftOff()
-                                                pushSub(SubDestination.HEARING)
                                             },
                                         )
                                         PodsTab.EQ -> AutoEqScreen()
@@ -582,13 +572,6 @@ private fun SubDestinationContent(
         SubDestination.HEAD_TRACKING -> HeadTrackingScreen(onBack = onBack)
         SubDestination.STEM_TIMING -> StemTimingScreen(onBack = onBack)
         SubDestination.CALLS_AND_MIC -> CallsAndMicScreen(onBack = onBack)
-        SubDestination.HEARING -> HearingScreen(
-            onBack = onBack,
-            onOpenCustomTransparency = { onPush(SubDestination.CUSTOM_TRANSPARENCY) },
-            onOpenHearingAid = { onPush(SubDestination.HEARING_AID) },
-        )
-        SubDestination.CUSTOM_TRANSPARENCY -> CustomTransparencyScreen(onBack = onBack)
-        SubDestination.HEARING_AID -> HearingAidScreen(onBack = onBack)
         SubDestination.ONBOARDING -> OnboardingScreen(onDone = onOnboardingDone)
         SubDestination.SETTINGS_PLAYBACK -> PlaybackSettingsScreen(onBack = onBack)
         SubDestination.SETTINGS_SYSTEM -> SystemSettingsScreen(onBack = onBack)

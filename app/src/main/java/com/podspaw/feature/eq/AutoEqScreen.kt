@@ -845,7 +845,6 @@ private fun EqHeroCard(
         }
         AutoEqEngineStatus.WaitingForPlayer -> stringResource(R.string.eq_status_waiting_player)
         AutoEqEngineStatus.YieldedForCall -> stringResource(R.string.eq_status_yielded_call)
-        AutoEqEngineStatus.YieldedForHearingAssist -> stringResource(R.string.eq_status_yielded_hearing)
         AutoEqEngineStatus.Bypassed -> stringResource(R.string.eq_bypassed)
         AutoEqEngineStatus.Disabled -> stringResource(R.string.eq_status_disabled)
         is AutoEqEngineStatus.EngineFailed -> stringResource(R.string.eq_status_failed)
@@ -858,7 +857,6 @@ private fun EqHeroCard(
         AutoEqEngineStatus.WaitingForPlayer -> scheme.secondary
         is AutoEqEngineStatus.Standby,
         AutoEqEngineStatus.YieldedForCall,
-        AutoEqEngineStatus.YieldedForHearingAssist,
         AutoEqEngineStatus.Bypassed,
         AutoEqEngineStatus.Disabled,
         -> scheme.onSurfaceVariant
@@ -873,7 +871,6 @@ private fun EqHeroCard(
         status is AutoEqEngineStatus.WaitingForPlayer -> stringResource(R.string.eq_badge_waiting)
         status is AutoEqEngineStatus.Standby -> stringResource(R.string.eq_standby)
         status is AutoEqEngineStatus.YieldedForCall -> stringResource(R.string.eq_status_yielded_call)
-        status is AutoEqEngineStatus.YieldedForHearingAssist -> stringResource(R.string.eq_status_yielded_hearing)
         status is AutoEqEngineStatus.Disabled -> stringResource(R.string.eq_status_disabled)
         else -> stringResource(R.string.eq_bypassed)
     }
@@ -1077,38 +1074,6 @@ private fun EqInlineStatusBanner(
 ) {
     val scheme = MaterialTheme.colorScheme
     when (status) {
-        is AutoEqEngineStatus.YieldedForHearingAssist -> {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = ContinuousRoundedCornerShape(16.dp),
-                color = scheme.tertiaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.eq_banner_yielded_hearing),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onTertiaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = {
-                            PodsRepository.autoEq.setYieldForHearingAssist(false)
-                            AppSettings.set(AppSettings.autoEqYieldForHearingAssist, false)
-                        },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.eq_action_keep_active),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                }
-            }
-        }
         is AutoEqEngineStatus.EngineFailed -> {
             Surface(
                 modifier = Modifier.fillMaxWidth(),

@@ -329,9 +329,6 @@ class PodsService : Service() {
         PodsRepository.onHeadGestureDetected = { gesture -> headGestureCallController.onGestureDetected(gesture) }
         PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
-        PodsRepository.onHearingAssistMediaChanged = { active ->
-            PodsRepository.autoEq.setHearingAssistMediaActive(active)
-        }
         PodsRepository.onStateUpdatedForNotification = { syncSurface() }
         aacpClient.evaluateInitialConnectionState()
 
@@ -532,7 +529,6 @@ class PodsService : Service() {
         PodsRepository.onHeadGestureDetected = null
         PodsRepository.onDisconnectRequested = null
         PodsRepository.onRenameAlias = null
-        PodsRepository.onHearingAssistMediaChanged = null
         PodsRepository.onStateUpdatedForNotification = null
         PodsRepository.autoEq.releaseAllBackends()
         super.onDestroy()

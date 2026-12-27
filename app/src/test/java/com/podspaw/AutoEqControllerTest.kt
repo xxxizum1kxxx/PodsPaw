@@ -304,7 +304,7 @@ class AutoEqControllerTest {
     }
 
     @Test
-    fun reportsNegotiatedBandCountYieldsForHearingAssistAndResistsStaleFailedSession() {
+    fun reportsNegotiatedBandCountAndResistsStaleFailedSession() {
         var sessionCounter = 0
         val created = mutableMapOf<Int, FakeBackend>()
         val controller = AutoEqController(
@@ -325,15 +325,6 @@ class AutoEqControllerTest {
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_3")
         assertEquals(AutoEqEngineStatus.Active(32), controller.state.value.engineStatus)
         assertEquals(32, controller.state.value.activeBandCount)
-
-        // Hearing Assist media override yields Auto-EQ automatically when enabled
-        controller.setHearingAssistMediaActive(true)
-        assertFalse(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.YieldedForHearingAssist, controller.state.value.engineStatus)
-
-        controller.setYieldForHearingAssist(false)
-        assertTrue(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.Active(32), controller.state.value.engineStatus)
 
         // Reference-counted system bypass (e.g. Find My chime)
         controller.setSystemBypass("find_my", true)

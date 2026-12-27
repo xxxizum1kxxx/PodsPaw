@@ -109,7 +109,6 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item(key = "connection_wear") { ConnectionAndWearGroup() }
-                    item(key = "coexistence") { AudioCoexistenceGroup() }
                 }
                 LazyColumn(
                     state = rightState,
@@ -141,7 +140,6 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             }
             item(key = "connection_wear") { ConnectionAndWearGroup() }
             item(key = "ca") { ConversationAwarenessGroup() }
-            item(key = "coexistence") { AudioCoexistenceGroup() }
         }
     }
 }
@@ -226,25 +224,6 @@ private fun ConversationAwarenessGroup() {
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun AudioCoexistenceGroup() {
-    val yieldForHearingAssist by AppSettings.autoEqYieldForHearingAssist.state.collectAsState()
-
-    Column {
-        CalmSectionLabel(stringResource(R.string.settings_audio_coexistence))
-        GroupedSwitchRow(
-            title = stringResource(R.string.settings_yield_hearing_assist),
-            subtitle = stringResource(R.string.settings_yield_hearing_assist_sub),
-            checked = yieldForHearingAssist,
-            onCheckedChange = { enabled ->
-                AppSettings.set(AppSettings.autoEqYieldForHearingAssist, enabled)
-                PodsRepository.autoEq.setYieldForHearingAssist(enabled)
-            },
-            shape = groupedRowShape(0, 1),
-        )
     }
 }
 
