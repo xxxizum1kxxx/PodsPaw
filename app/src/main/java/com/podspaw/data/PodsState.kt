@@ -25,15 +25,8 @@ enum class DisconnectReason {
     CONNECTION_FAILED,
 }
 
-enum class StemPressAction {
-    NOISE_CONTROL,
-    DIGITAL_ASSISTANT,
-}
-
 @Immutable
 data class ControlsConfig(
-    val leftPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
-    val rightPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
     val listeningCycleMask: Int = 0b1110, // bit 0=Off, 1=ANC, 2=Transparency, 3=Adaptive
     val pressSpeed: Int = 0, // 0 default, 1 slower, 2 slowest
     val holdDuration: Int = 0, // 0 default, 1 shorter, 2 shortest

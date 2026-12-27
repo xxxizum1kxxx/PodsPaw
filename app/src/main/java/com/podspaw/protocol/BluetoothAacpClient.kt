@@ -14,7 +14,6 @@ import androidx.core.content.ContextCompat
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
-import com.podspaw.data.StemPressAction
 import com.podspaw.service.PodsService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -27,19 +26,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
-
-object StemPressActionWire {
-    fun toCode(action: StemPressAction): Int = when (action) {
-        StemPressAction.NOISE_CONTROL -> 0x01
-        StemPressAction.DIGITAL_ASSISTANT -> 0x05
-    }
-
-    fun fromCode(code: Int): StemPressAction? = when (code) {
-        1 -> StemPressAction.NOISE_CONTROL
-        2, 5 -> StemPressAction.DIGITAL_ASSISTANT
-        else -> null
-    }
-}
 
 /**
  * Classic BR/EDR L2CAP AirPods client:
@@ -452,22 +438,13 @@ class BluetoothAacpClient(
                             send(AacpPacketCodec.encodeAllowOffOption(true))
                             delay(100L)
                         }
-                        val longCust = c.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
-                            c.rightPressAndHold != StemPressAction.NOISE_CONTROL
-                        if (longCust && activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
-                            Log.d(
-                                "PodsPawAACP",
-                                "TX stem customization (L=${c.leftPressAndHold}, R=${c.rightPressAndHold})",
-                            )
-                            send(
-                                AacpPacketCodec.encodeClickHoldMode(
-                                    rightMode = StemPressActionWire.toCode(c.rightPressAndHold),
-                                    leftMode = StemPressActionWire.toCode(c.leftPressAndHold),
-                                ),
-                            )
+                        if (activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
+                            // Ensure press-and-hold stays on native noise-control cycling rather than
+                            // leaving buds stuck on a previously customized assistant override.
+                            send(AacpPacketCodec.encodeClickHoldMode(rightMode = 0x01, leftMode = 0x01))
                             delay(100L)
                             if (activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
-                                send(AacpPacketCodec.encodeStemConfig(longCustomized = true))
+                                send(AacpPacketCodec.encodeStemConfig(longCustomized = false))
                             }
                         }
                     }

@@ -322,8 +322,6 @@
     <string name="mic_auto">Automatic</string>
     <string name="mic_left">Left</string>
     <string name="mic_right">Right</string>
-    <string name="stem_nc">Noise control</string>
-    <string name="stem_assistant">Assistant</string>
 
     <!-- Onboarding -->
     <string name="onboarding_title">PodsPaw</string>
@@ -349,11 +347,6 @@
     <string name="settings_qs_cycle">Cycle modes</string>
     <string name="settings_qs_sheet">Control sheet</string>
     <string name="settings_widget_phone_battery">Show phone battery in widget</string>
-    <string name="controls_assistant_bg_perm_title">Background assistant launch</string>
-    <string name="controls_assistant_bg_perm_sub">Allow display over other apps so stem press opens Gemini while using other apps</string>
-    <string name="controls_assistant_bg_perm_action">Allow</string>
-    <string name="notif_assistant_tap_title">Open digital assistant</string>
-    <string name="notif_assistant_tap_body">Tap to launch assistant (enable overlay permission in Controls for instant launch)</string>
     <string name="settings_companion_wakeup_title">Background auto-wakeup</string>
     <string name="settings_companion_wakeup_sub_linked">System wakes PodsPaw and connects audio when AirPods appear</string>
     <string name="settings_companion_wakeup_sub_unlinked">Associate AirPods so Android wakes PodsPaw and connects audio even when closed</string>

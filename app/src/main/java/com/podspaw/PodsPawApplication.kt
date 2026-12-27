@@ -7,7 +7,6 @@ import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
-import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.RootlessCompatibility
 
 class PodsPawApplication : Application() {
@@ -65,16 +64,9 @@ class PodsPawApplication : Application() {
             selectedProfileId = AppSettings.autoEqSelectedProfileId.value,
         )
 
-        // Hydrate persisted local controls (including stem press-and-hold actions since AirPods
-        // connect dumps do not push 0x16 CLICK_HOLD_MODE back to Android).
-        val leftHold = StemPressAction.entries.find { it.name == AppSettings.leftPressAndHold.value }
-            ?: StemPressAction.NOISE_CONTROL
-        val rightHold = StemPressAction.entries.find { it.name == AppSettings.rightPressAndHold.value }
-            ?: StemPressAction.NOISE_CONTROL
+        // Hydrate persisted local controls
         PodsRepository.hydrateLocalControls(
             headGestures = AppSettings.headGesturesEnabled.value,
-            leftPressAndHold = leftHold,
-            rightPressAndHold = rightHold,
             allowOffListeningMode = AppSettings.allowOffListeningMode.value,
         )
 

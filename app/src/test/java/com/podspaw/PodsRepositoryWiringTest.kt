@@ -8,7 +8,6 @@ import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.ControlsConfig
 import com.podspaw.data.PodsRepository
-import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
@@ -92,8 +91,6 @@ class PodsRepositoryWiringTest {
 
         PodsRepository.updateControls {
             it.copy(
-                leftPressAndHold = StemPressAction.DIGITAL_ASSISTANT,
-                rightPressAndHold = StemPressAction.NOISE_CONTROL,
                 listeningCycleMask = nextCycleMask,
                 ancWithOneBud = !prevOneBud,
                 pauseOnSleep = !prevSleep,
@@ -111,7 +108,6 @@ class PodsRepositoryWiringTest {
         assertTrue(ControlCommandId.ADAPTIVE_VOLUME_CONFIG in controlIds)
         assertTrue(ControlCommandId.CONVERSATION_DETECT_CONFIG in controlIds)
         assertTrue(ControlCommandId.PPE_TOGGLE_CONFIG in controlIds)
-        assertTrue(ControlCommandId.CLICK_HOLD_MODE in controlIds)
         assertTrue(ControlCommandId.LISTENING_MODE_CONFIGS in controlIds)
         assertTrue(ControlCommandId.ONE_BUD_ANC_MODE in controlIds)
         assertTrue(ControlCommandId.SLEEP_DETECTION_CONFIG in controlIds)
@@ -119,7 +115,6 @@ class PodsRepositoryWiringTest {
         assertTrue(ControlCommandId.CROWN_ROTATION_DIRECTION in controlIds)
         assertTrue(ControlCommandId.CALL_MANAGEMENT_CONFIG in controlIds)
         assertTrue(ControlCommandId.CHIME_VOLUME in controlIds)
-        assertTrue(ControlCommandId.STEM_CONFIG in controlIds)
         assertTrue(sentAacp.any { it[4] == AacpOpcodes.HEAD_TRACKING })
 
         // Verify volumeSwipeSpeed + 1 wire alignment
@@ -137,15 +132,6 @@ class PodsRepositoryWiringTest {
         val chimePayload = cmds.last { it.first == ControlCommandId.CHIME_VOLUME }.second
         assertEquals(65.toByte(), chimePayload[0])
         assertEquals(0x50.toByte(), chimePayload[1])
-
-        // Verify STEM_CONFIG includes longCustomized (0x08) for DIGITAL_ASSISTANT press-and-hold
-        val stemPayloads = cmds.filter { it.first == ControlCommandId.STEM_CONFIG }.map { it.second[0].toInt() }
-        assertTrue("Expected longCustomized bit (0x08) in STEM_CONFIG", stemPayloads.any { (it and 0x08) != 0 })
-
-        // Verify 2-byte CLICK_HOLD_MODE (byte 0 = right, byte 1 = left)
-        val clickHoldPayload = cmds.last { it.first == ControlCommandId.CLICK_HOLD_MODE }.second
-        assertEquals(1.toByte(), clickHoldPayload[0]) // right = NOISE_CONTROL
-        assertEquals(5.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT
     }
 
     @Test
@@ -228,8 +214,6 @@ class PodsRepositoryWiringTest {
         assertEquals(0x0A, s.controls.listeningCycleMask)
         assertTrue(s.controls.pauseOnSleep)
         assertTrue(s.controls.crownRotationReversed)
-        assertEquals(StemPressAction.NOISE_CONTROL, s.controls.rightPressAndHold)
-        assertEquals(StemPressAction.DIGITAL_ASSISTANT, s.controls.leftPressAndHold)
         assertEquals(1, s.controls.muteCallAction)
         assertEquals(0, s.controls.endCallAction)
     }
@@ -276,36 +260,10 @@ class PodsRepositoryWiringTest {
     }
 
     @Test
-    fun rightPressAndHoldEditEncodesRightWithoutOverwritingLeft() {
-        PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_MODE, byteArrayOf(0x01, 0x05))
-        sentAacp.clear()
-
-        PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.DIGITAL_ASSISTANT) }
-
-        val clickHoldPayload = controlPackets().last { it.first == ControlCommandId.CLICK_HOLD_MODE }.second
-        assertEquals(5.toByte(), clickHoldPayload[0]) // right = DIGITAL_ASSISTANT
-        assertEquals(5.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT preserved
-        val stem = controlPackets().last { it.first == ControlCommandId.STEM_CONFIG }.second
-        assertTrue((stem[0].toInt() and 0x08) != 0)
-    }
-
-    @Test
-    fun longPressDispatchesConfiguredActionAndIgnoresSinglePress() {
+    fun longPressCyclesNoiseControlRespectingMaskAndIgnoresSinglePress() {
         assertFalse(PodsRepository.onStemPress(StemPressType.SINGLE_PRESS, StemPressBudType.RIGHT))
 
-        // LONG_PRESS executes configured per-bud action (NOISE_CONTROL cycles mode, DIGITAL_ASSISTANT launches assistant)
-        var assistantLaunched = 0
-        PodsRepository.onLaunchAssistant = { assistantLaunched++ }
-        PodsRepository.updateControls {
-            it.copy(
-                leftPressAndHold = StemPressAction.DIGITAL_ASSISTANT,
-                rightPressAndHold = StemPressAction.NOISE_CONTROL,
-                listeningCycleMask = 0b1110,
-            )
-        }
-        assertTrue(PodsRepository.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.LEFT))
-        assertEquals(1, assistantLaunched)
-
+        PodsRepository.updateControls { it.copy(listeningCycleMask = 0b1110) }
         PodsRepository.setListeningMode(ListeningMode.ANC, fromRemote = true)
         assertTrue(PodsRepository.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.RIGHT))
         assertEquals(ListeningMode.TRANSPARENCY, PodsRepository.state.value.listeningMode)
@@ -315,7 +273,6 @@ class PodsRepositoryWiringTest {
         PodsRepository.setListeningMode(ListeningMode.ANC, fromRemote = true)
         assertTrue(PodsRepository.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.RIGHT))
         assertEquals(ListeningMode.ADAPTIVE, PodsRepository.state.value.listeningMode)
-        PodsRepository.onLaunchAssistant = null
     }
 
     @Test

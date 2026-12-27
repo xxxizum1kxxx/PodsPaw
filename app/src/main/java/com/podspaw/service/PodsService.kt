@@ -531,7 +531,6 @@ class PodsService : Service() {
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
         PodsRepository.onSetHeadTracking = { enabled -> aacpClient.setHeadTracking(enabled) }
         PodsRepository.onEarDetectionEvent = { ear -> mediaController.onEarStateChanged(ear) }
-        PodsRepository.onLaunchAssistant = { mediaController.launchDigitalAssistant() }
         PodsRepository.onHeadGestureDetected = { gesture -> headGestureCallController.onGestureDetected(gesture) }
         PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
@@ -731,7 +730,6 @@ class PodsService : Service() {
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSetHeadTracking = null
         PodsRepository.onEarDetectionEvent = null
-        PodsRepository.onLaunchAssistant = null
         PodsRepository.onHeadGestureDetected = null
         PodsRepository.onDisconnectRequested = null
         PodsRepository.onRenameAlias = null

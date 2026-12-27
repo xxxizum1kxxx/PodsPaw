@@ -1,8 +1,5 @@
 package com.podspaw.feature.controls
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,18 +32,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.podspaw.R
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.SliderWriteCoalescer
-import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.Capability
@@ -57,7 +48,6 @@ import com.podspaw.ui.components.CalmSubPageHeader
 import com.podspaw.ui.components.GroupedActionRow
 import com.podspaw.ui.components.GroupedMultiToggleRow
 import com.podspaw.ui.components.GroupedRowGap
-import com.podspaw.ui.components.GroupedSegmentedRow
 import com.podspaw.ui.components.GroupedSliderRow
 import com.podspaw.ui.components.GroupedSwitchRow
 import com.podspaw.ui.components.SheetButtonLabel
@@ -72,14 +62,11 @@ import com.podspaw.ui.components.rememberToast
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
-import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberPodsSlice
 import kotlin.math.roundToInt
 
 @Immutable
 internal data class StemsAndCallsSlice(
-    val leftPressAndHold: StemPressAction,
-    val rightPressAndHold: StemPressAction,
     val listeningCycleMask: Int,
     val answerCallAction: Int,
     val muteCallAction: Int,
@@ -122,8 +109,6 @@ internal data class AccessibilitySwitchesSlice(
 )
 
 internal fun PodsUiState.toStemsAndCallsSlice(): StemsAndCallsSlice = StemsAndCallsSlice(
-    leftPressAndHold = controls.leftPressAndHold,
-    rightPressAndHold = controls.rightPressAndHold,
     listeningCycleMask = controls.listeningCycleMask,
     answerCallAction = controls.answerCallAction,
     muteCallAction = controls.muteCallAction,
@@ -172,6 +157,7 @@ fun ControlsScreen(
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
+    val showCycleMask = controlsVisibilityFor(rememberPodsSlice { it.model }).showCycleMask
 
     if (wc == WidthClass.Expanded || shortWindow) {
         Column(
@@ -192,7 +178,9 @@ fun ControlsScreen(
                     contentPadding = PaddingValues(top = 12.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    item(key = "press_hold") { PressAndHoldGroup() }
+                    if (showCycleMask) {
+                        item(key = "press_hold") { PressAndHoldGroup() }
+                    }
                     item(key = "gestures") {
                         GesturesAndInteractionGroup(
                             onOpenHeadTracking = onOpenHeadTracking,
@@ -228,7 +216,9 @@ fun ControlsScreen(
             item(key = "header") {
                 CalmSubPageHeader(title = stringResource(R.string.entry_controls), onBack = onBack)
             }
-            item(key = "press_hold") { PressAndHoldGroup() }
+            if (showCycleMask) {
+                item(key = "press_hold") { PressAndHoldGroup() }
+            }
             item(key = "gestures") {
                 GesturesAndInteractionGroup(
                     onOpenHeadTracking = onOpenHeadTracking,
@@ -247,33 +237,7 @@ fun ControlsScreen(
 private fun PressAndHoldGroup() {
     val slice = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
     val visibility = controlsVisibilityFor(slice.model)
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val isPreview = LocalPreviewPodsState.current != null
-    var canOverlay by remember(context, isPreview) {
-        mutableStateOf(
-            isPreview || runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false),
-        )
-    }
-    DisposableEffect(lifecycleOwner, context, isPreview) {
-        if (isPreview) return@DisposableEffect onDispose {}
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                canOverlay = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val needsAssistantOverlay = !canOverlay && (
-        slice.leftPressAndHold == StemPressAction.DIGITAL_ASSISTANT ||
-            slice.rightPressAndHold == StemPressAction.DIGITAL_ASSISTANT
-        )
-    val stemOptions = listOf(
-        stringResource(R.string.stem_nc),
-        stringResource(R.string.stem_assistant),
-    )
+    if (!visibility.showCycleMask) return
     val cycleBits = remember(visibility.showCycleAdaptive) {
         buildList {
             add(0)
@@ -282,86 +246,29 @@ private fun PressAndHoldGroup() {
             if (visibility.showCycleAdaptive) add(3)
         }
     }
-    val rows = buildList<@Composable (Int, Int) -> Unit> {
-        add { idx, count ->
-            GroupedSegmentedRow(
-                title = stringResource(R.string.battery_left),
-                options = stemOptions,
-                selectedIndex = slice.leftPressAndHold.ordinal,
-                onSelect = { optIdx ->
-                    PodsRepository.updateControls { it.copy(leftPressAndHold = StemPressAction.entries[optIdx]) }
-                },
-                shape = groupedRowShape(idx, count),
-            )
+    val items = cycleBits.map { bit ->
+        val label = when (bit) {
+            0 -> stringResource(R.string.mode_off)
+            1 -> stringResource(R.string.mode_anc_short)
+            2 -> stringResource(R.string.mode_transparency_short)
+            else -> stringResource(R.string.mode_adaptive)
         }
-        add { idx, count ->
-            GroupedSegmentedRow(
-                title = stringResource(R.string.battery_right),
-                options = stemOptions,
-                selectedIndex = slice.rightPressAndHold.ordinal,
-                onSelect = { optIdx ->
-                    PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.entries[optIdx]) }
-                },
-                shape = groupedRowShape(idx, count),
-            )
-        }
-        if (needsAssistantOverlay) {
-            add { idx, count ->
-                GroupedActionRow(
-                    title = stringResource(R.string.controls_assistant_bg_perm_title),
-                    subtitle = stringResource(R.string.controls_assistant_bg_perm_sub),
-                    actionText = stringResource(R.string.controls_assistant_bg_perm_action),
-                    onClick = {
-                        val pkgUri = Uri.fromParts("package", context.packageName, null)
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                            )
-                        }.onFailure {
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        }
-                    },
-                    shape = groupedRowShape(idx, count),
-                )
-            }
-        }
-        if (visibility.showCycleMask) {
-            add { idx, count ->
-                val items = cycleBits.map { bit ->
-                    val label = when (bit) {
-                        0 -> stringResource(R.string.mode_off)
-                        1 -> stringResource(R.string.mode_anc_short)
-                        2 -> stringResource(R.string.mode_transparency_short)
-                        else -> stringResource(R.string.mode_adaptive)
-                    }
-                    label to ((slice.listeningCycleMask and (1 shl bit)) != 0)
-                }
-                GroupedMultiToggleRow(
-                    title = stringResource(R.string.controls_cycle_modes),
-                    items = items,
-                    onToggle = { listIdx ->
-                        val bit = cycleBits[listIdx]
-                        PodsRepository.updateControls {
-                            val next = it.listeningCycleMask xor (1 shl bit)
-                            it.copy(listeningCycleMask = if (Integer.bitCount(next and 0x0F) < 2) it.listeningCycleMask else next)
-                        }
-                    },
-                    shape = groupedRowShape(idx, count),
-                )
-            }
-        }
+        label to ((slice.listeningCycleMask and (1 shl bit)) != 0)
     }
     Column {
         CalmSectionLabel(stringResource(R.string.controls_press_hold))
-        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
-            rows.forEachIndexed { idx, row -> row(idx, rows.size) }
-        }
+        GroupedMultiToggleRow(
+            title = stringResource(R.string.controls_cycle_modes),
+            items = items,
+            onToggle = { listIdx ->
+                val bit = cycleBits[listIdx]
+                PodsRepository.updateControls {
+                    val next = it.listeningCycleMask xor (1 shl bit)
+                    it.copy(listeningCycleMask = if (Integer.bitCount(next and 0x0F) < 2) it.listeningCycleMask else next)
+                }
+            },
+            shape = groupedRowShape(0, 1),
+        )
     }
 }
 

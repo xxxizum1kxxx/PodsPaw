@@ -4,7 +4,6 @@ import com.podspaw.data.ConnectionState
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
-import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.ListeningMode
@@ -64,7 +63,6 @@ class ConnectionLifecycleTest {
         PodsRepository.setChimeVolume(42)
         PodsRepository.updateControls {
             it.copy(
-                leftPressAndHold = StemPressAction.DIGITAL_ASSISTANT,
                 ancWithOneBud = !it.ancWithOneBud,
                 headTrackingEnabled = !it.headTrackingEnabled,
             )

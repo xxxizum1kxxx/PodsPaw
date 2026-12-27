@@ -19,7 +19,6 @@ import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadOrientationSample
 import com.podspaw.protocol.ListeningMode
-import com.podspaw.protocol.StemPressActionWire
 import com.podspaw.protocol.StemPressBudType
 import com.podspaw.protocol.StemPressType
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +40,6 @@ object PodsRepository {
     var onSendAacpPacket: ((ByteArray) -> Unit)? = null
     var onSetHeadTracking: ((Boolean) -> Unit)? = null
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
-    var onLaunchAssistant: (() -> Unit)? = null
     var onDisconnectRequested: (() -> Unit)? = null
     var onRenameAlias: ((String) -> Unit)? = null
     var onHeadGestureDetected: ((HeadGesture) -> Unit)? = null
@@ -151,28 +149,6 @@ object PodsRepository {
 
         _state.update { it.copy(controls = after) }
 
-        if (after.leftPressAndHold != before.leftPressAndHold || after.rightPressAndHold != before.rightPressAndHold) {
-            AppSettings.set(AppSettings.leftPressAndHold, after.leftPressAndHold.name)
-            AppSettings.set(AppSettings.rightPressAndHold, after.rightPressAndHold.name)
-            val rightCode = StemPressActionWire.toCode(after.rightPressAndHold)
-            val leftCode = StemPressActionWire.toCode(after.leftPressAndHold)
-            emitAacp(
-                AacpPacketCodec.encodeClickHoldMode(
-                    rightMode = rightCode,
-                    leftMode = leftCode,
-                ),
-            )
-            emitAacp(
-                AacpPacketCodec.encodeStemConfig(
-                    longCustomized = after.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
-                        after.rightPressAndHold != StemPressAction.NOISE_CONTROL,
-                ),
-            )
-            DiagnosticsLog.log(
-                "Pods",
-                "Stem press-and-hold → L=${after.leftPressAndHold}, R=${after.rightPressAndHold}",
-            )
-        }
         if (after.listeningCycleMask != before.listeningCycleMask) {
             emitAacp(AacpPacketCodec.encodeListeningModeConfigMask(after.listeningCycleMask))
         }
@@ -308,20 +284,6 @@ object PodsRepository {
                 _state.update { it.copy(controls = it.controls.copy(autoConnectHardwareEnabled = enabled)) }
             ControlCommandId.CROWN_ROTATION_DIRECTION ->
                 _state.update { it.copy(controls = it.controls.copy(crownRotationReversed = first == 0x01.toByte())) }
-            ControlCommandId.CLICK_HOLD_MODE -> {
-                val right = StemPressActionWire.fromCode(uFirst)
-                val left = value.getOrNull(1)?.let { StemPressActionWire.fromCode(it.toInt() and 0xFF) }
-                right?.let { AppSettings.set(AppSettings.rightPressAndHold, it.name) }
-                left?.let { AppSettings.set(AppSettings.leftPressAndHold, it.name) }
-                _state.update {
-                    it.copy(
-                        controls = it.controls.copy(
-                            rightPressAndHold = right ?: it.controls.rightPressAndHold,
-                            leftPressAndHold = left ?: it.controls.leftPressAndHold,
-                        ),
-                    )
-                }
-            }
             ControlCommandId.CALL_MANAGEMENT_CONFIG -> {
                 val muteByte = value.getOrNull(1)
                 if (muteByte == 0x02.toByte() || muteByte == 0x03.toByte()) {
@@ -344,16 +306,12 @@ object PodsRepository {
     /** Hydrates local persisted control preferences on startup without emitting AACP packets. */
     fun hydrateLocalControls(
         headGestures: Boolean,
-        leftPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
-        rightPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
         allowOffListeningMode: Boolean = true,
     ) {
         _state.update {
             it.copy(
                 controls = it.controls.copy(
                     headGesturesEnabled = headGestures,
-                    leftPressAndHold = leftPressAndHold,
-                    rightPressAndHold = rightPressAndHold,
                     allowOffListeningMode = allowOffListeningMode,
                 ),
             )
@@ -535,13 +493,8 @@ object PodsRepository {
     fun onStemPress(type: StemPressType, bud: StemPressBudType): Boolean {
         return when (type) {
             StemPressType.LONG_PRESS -> {
-                val c = _state.value.controls
-                val action = if (bud == StemPressBudType.LEFT) c.leftPressAndHold else c.rightPressAndHold
-                DiagnosticsLog.log("Stem", "Long press on $bud → $action")
-                when (action) {
-                    StemPressAction.NOISE_CONTROL -> cycleListeningMode()
-                    StemPressAction.DIGITAL_ASSISTANT -> onLaunchAssistant?.invoke()
-                }
+                DiagnosticsLog.log("Stem", "Long press on $bud → cycle listening mode")
+                cycleListeningMode()
                 true
             }
             else -> false
