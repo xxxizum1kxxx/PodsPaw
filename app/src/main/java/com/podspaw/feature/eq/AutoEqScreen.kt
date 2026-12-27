@@ -8,6 +8,8 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -147,6 +150,8 @@ private val EQ_FREQ_TICKS = listOf(
     20000.0 to "20k",
 )
 
+private const val EQ_UNDO_BANNER_AUTO_DISMISS_MS = 3_000L
+
 @Immutable
 internal data class EqHeroSlice(
     val enabled: Boolean,
@@ -253,6 +258,19 @@ fun AutoEqScreen() {
     var importText by remember { mutableStateOf("") }
     var importErrorRes by remember { mutableStateOf<Int?>(null) }
     var undoBannerAction by remember { mutableStateOf<EqUndoAction?>(null) }
+    var undoBannerToken by remember { mutableIntStateOf(0) }
+    val activeProfileId = rememberAutoEqSlice { it.activeProfile.id }
+
+    LaunchedEffect(undoBannerAction, undoBannerToken) {
+        if (undoBannerAction != null) {
+            delay(EQ_UNDO_BANNER_AUTO_DISMISS_MS)
+            undoBannerAction = null
+        }
+    }
+
+    LaunchedEffect(activeProfileId) {
+        undoBannerAction = null
+    }
 
     val persistScope = rememberCoroutineScope()
     val persistState = remember { CoalescedPersistHolder() }
@@ -310,7 +328,10 @@ fun AutoEqScreen() {
         if (isProMode != pro) {
             haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
             AppSettings.set(AppSettings.autoEqProMode, pro)
-            if (!pro) selectedBandIndex = null
+            if (!pro) {
+                selectedBandIndex = null
+                undoBannerAction = null
+            }
         }
     }
 
@@ -328,6 +349,7 @@ fun AutoEqScreen() {
         if (PodsRepository.autoEq.restoreActiveBuiltInToFactory()) {
             selectedBandIndex = null
             undoBannerAction = EqUndoAction.PROFILE_RESET
+            undoBannerToken++
             PodsRepository.notifySettingsChanged()
         }
     }
@@ -371,6 +393,7 @@ fun AutoEqScreen() {
             baseName = customProfilePrefix,
         )
         selectedBandIndex = null
+        undoBannerAction = null
         PodsRepository.autoEq.addCustomProfile(blank)
         PodsRepository.notifySettingsChanged()
     }
@@ -433,7 +456,10 @@ fun AutoEqScreen() {
                             compact = shortWindow,
                             selectedBandIndex = selectedBandIndex,
                             onSelectBand = { selectedBandIndex = it },
-                            onDragStart = { PodsRepository.autoEq.beginDragEdit() },
+                            onDragStart = {
+                                undoBannerAction = null
+                                PodsRepository.autoEq.beginDragEdit()
+                            },
                             onDragEnd = {
                                 flushCoalescedPersist()
                                 PodsRepository.autoEq.endDragEdit()
@@ -497,6 +523,7 @@ fun AutoEqScreen() {
                                 undoBannerAction = undoBannerAction,
                                 onUndo = performUndo,
                                 onDismissUndoBanner = { undoBannerAction = null },
+                                onClearUndoBanner = { undoBannerAction = null },
                                 onReset = performReset,
                                 onSelectBand = { selectedBandIndex = it },
                                 onOpenImport = {
@@ -506,6 +533,7 @@ fun AutoEqScreen() {
                                 onExport = onExportApo,
                                 onBandDeleted = {
                                     undoBannerAction = EqUndoAction.BAND_DELETED
+                                    undoBannerToken++
                                     selectedBandIndex = null
                                 },
                                 modifier = Modifier.animateItem(
@@ -593,7 +621,10 @@ fun AutoEqScreen() {
                         compact = false,
                         selectedBandIndex = selectedBandIndex,
                         onSelectBand = { selectedBandIndex = it },
-                        onDragStart = { PodsRepository.autoEq.beginDragEdit() },
+                        onDragStart = {
+                            undoBannerAction = null
+                            PodsRepository.autoEq.beginDragEdit()
+                        },
                         onDragEnd = {
                             flushCoalescedPersist()
                             PodsRepository.autoEq.endDragEdit()
@@ -630,6 +661,7 @@ fun AutoEqScreen() {
                             undoBannerAction = undoBannerAction,
                             onUndo = performUndo,
                             onDismissUndoBanner = { undoBannerAction = null },
+                            onClearUndoBanner = { undoBannerAction = null },
                             onReset = performReset,
                             onSelectBand = { selectedBandIndex = it },
                             onOpenImport = {
@@ -639,6 +671,7 @@ fun AutoEqScreen() {
                             onExport = onExportApo,
                             onBandDeleted = {
                                 undoBannerAction = EqUndoAction.BAND_DELETED
+                                undoBannerToken++
                                 selectedBandIndex = null
                             },
                             modifier = Modifier.animateItem(
@@ -794,6 +827,7 @@ fun AutoEqScreen() {
             editIdx = editIdx,
             appliedLabel = appliedLabel,
             onDismiss = { selectedBandIndex = null },
+            onBandEdited = { undoBannerAction = null },
         )
     }
 }
@@ -803,6 +837,7 @@ private fun BandEditorSheetHost(
     editIdx: Int,
     appliedLabel: String,
     onDismiss: () -> Unit,
+    onBandEdited: () -> Unit,
 ) {
     val bandsSlice = rememberAutoEqSlice(AutoEqUiState::toParametricBandsSlice)
     if (editIdx !in bandsSlice.activeProfile.bands.indices) return
@@ -818,6 +853,7 @@ private fun BandEditorSheetHost(
             if (editIdx in liveProfile.bands.indices) {
                 val updated = liveProfile.bands.mapIndexed { i, b -> if (i == editIdx) newBand else b }
                 val edited = PodsRepository.autoEq.withUpdatedBands(liveProfile, updated)
+                onBandEdited()
                 PodsRepository.autoEq.updateActiveProfileBands(
                     profile = edited,
                     recordUndo = true,
@@ -1639,6 +1675,7 @@ private fun ParametricBandsSection(
     undoBannerAction: EqUndoAction?,
     onUndo: () -> Unit,
     onDismissUndoBanner: () -> Unit,
+    onClearUndoBanner: () -> Unit,
     onReset: () -> Unit,
     onSelectBand: (Int) -> Unit,
     onOpenImport: () -> Unit,
@@ -1652,9 +1689,13 @@ private fun ParametricBandsSection(
     val canRestore = bandsSlice.isActiveBuiltInModified
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    var lastBannerAction by remember { mutableStateOf(EqUndoAction.PROFILE_RESET) }
+    if (undoBannerAction != null) {
+        lastBannerAction = undoBannerAction
+    }
+    Column(modifier = modifier) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1665,34 +1706,36 @@ private fun ParametricBandsSection(
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(start = 8.dp),
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            AnimatedVisibility(
+                visible = canRestore,
+                enter = fadeIn(YoinMotion.fastEffectsSpec()) + scaleIn(
+                    animationSpec = YoinMotion.fastEffectsSpec(),
+                    initialScale = 0.92f,
+                ),
+                exit = fadeOut(YoinMotion.fastEffectsSpec()) + scaleOut(
+                    animationSpec = YoinMotion.fastEffectsSpec(),
+                    targetScale = 0.92f,
+                ),
             ) {
-                if (canUndo) {
-                    IconButton(onClick = onUndo) {
-                        Icon(
-                            imageVector = YoinSymbols.Undo,
-                            contentDescription = stringResource(R.string.eq_undo),
-                            tint = scheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                if (canRestore) {
-                    FilledTonalButton(
-                        onClick = onReset,
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = scheme.secondaryContainer,
-                            contentColor = scheme.onSecondaryContainer,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(stringResource(R.string.eq_restore), style = MaterialTheme.typography.labelMedium)
-                    }
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.secondaryContainer,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onReset),
+                ) {
+                    Text(
+                        text = stringResource(R.string.eq_restore),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
                 }
             }
         }
+
+        Spacer(Modifier.height(8.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1722,59 +1765,74 @@ private fun ParametricBandsSection(
             }
         }
 
-        if (undoBannerAction != null && canUndo) {
-            val bannerText = when (undoBannerAction) {
+        AnimatedVisibility(
+            visible = undoBannerAction != null && canUndo,
+            enter = expandVertically(YoinMotion.defaultEffectsSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.defaultEffectsSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+        ) {
+            val bannerText = when (lastBannerAction) {
                 EqUndoAction.PROFILE_RESET -> stringResource(R.string.eq_profile_restored)
                 else -> stringResource(R.string.eq_band_deleted)
             }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = ContinuousRoundedCornerShape(16.dp),
-                color = scheme.secondaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = ContinuousRoundedCornerShape(16.dp),
+                    color = scheme.secondaryContainer,
                 ) {
-                    Text(
-                        text = bannerText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSecondaryContainer,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onUndo) {
-                        Text(stringResource(R.string.eq_undo), fontWeight = FontWeight.SemiBold)
-                    }
-                    IconButton(onClick = onDismissUndoBanner) {
-                        Icon(
-                            imageVector = YoinSymbols.Close,
-                            contentDescription = stringResource(R.string.close),
-                            tint = scheme.onSecondaryContainer,
-                            modifier = Modifier.size(16.dp),
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = bannerText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f),
                         )
+                        TextButton(onClick = onUndo) {
+                            Text(stringResource(R.string.eq_undo), fontWeight = FontWeight.SemiBold)
+                        }
+                        IconButton(onClick = onDismissUndoBanner) {
+                            Icon(
+                                imageVector = YoinSymbols.Close,
+                                contentDescription = stringResource(R.string.close),
+                                tint = scheme.onSecondaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
             }
         }
 
         val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
-        if (profile.bands.isEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = ContinuousRoundedCornerShape(20.dp),
-                color = scheme.cardContainerColor(dark),
-                border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
-            ) {
-                Text(
-                    text = stringResource(R.string.eq_bands_empty_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                )
+        AnimatedVisibility(
+            visible = profile.bands.isEmpty(),
+            enter = expandVertically(YoinMotion.defaultEffectsSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.defaultEffectsSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = ContinuousRoundedCornerShape(20.dp),
+                    color = scheme.cardContainerColor(dark),
+                    border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
+                ) {
+                    Text(
+                        text = stringResource(R.string.eq_bands_empty_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    )
+                }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+        Column(
+            modifier = if (profile.bands.isNotEmpty()) Modifier.padding(top = 8.dp) else Modifier,
+            verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
+        ) {
             profile.bands.forEachIndexed { idx, band ->
                 val isSelected = idx == selectedBandIndex
                 val rowShape = groupedRowShape(idx, profile.bands.size)
@@ -1826,6 +1884,7 @@ private fun ParametricBandsSection(
                             checked = band.enabled,
                             onCheckedChange = {
                                 haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                                onClearUndoBanner()
                                 val updated = profile.bands.mapIndexed { i, b ->
                                     if (i == idx) b.copy(enabled = !b.enabled) else b
                                 }
@@ -1862,9 +1921,12 @@ private fun ParametricBandsSection(
             }
         }
 
+        Spacer(Modifier.height(8.dp))
+
         FilledTonalButton(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onClearUndoBanner()
                 val newBands = profile.bands + PeqBand(FilterType.PEAKING, 1000.0, 0.0, 1.4)
                 val edited = PodsRepository.autoEq.withUpdatedBands(profile, newBands)
                 PodsRepository.autoEq.updateActiveProfileBands(
