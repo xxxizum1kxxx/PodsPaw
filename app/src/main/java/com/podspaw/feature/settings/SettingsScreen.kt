@@ -180,12 +180,12 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item(key = "header") {
-                val titleStyle = MaterialTheme.typography.headlineSmall
+                val titleStyle = MaterialTheme.typography.headlineMedium
                 Text(
                     text = stringResource(R.string.tab_settings),
                     style = titleStyle,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.seamText(titleStyle.fontSize),
+                    modifier = Modifier.padding(horizontal = 4.dp).seamText(titleStyle.fontSize),
                 )
             }
             item(key = "preferences") {

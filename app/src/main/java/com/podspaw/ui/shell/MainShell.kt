@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -107,9 +108,12 @@ import com.podspaw.ui.theme.MorphShape
 import com.podspaw.ui.theme.PageBackdrop
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.cardBorderColor
+import com.podspaw.ui.theme.cardContainerColor
 import com.podspaw.ui.theme.modeTintedBackdrop
 import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
+import com.podspaw.ui.theme.subPageBackgroundColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -446,7 +450,7 @@ fun MainShell(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .then(beneathParallaxMod)
-                                    .background(MaterialTheme.colorScheme.surface),
+                                    .background(MaterialTheme.colorScheme.subPageBackgroundColor(dark)),
                             ) {
                                 SubDestinationContent(
                                     destination = parentSub,
@@ -470,7 +474,7 @@ fun MainShell(
                                     clip = backProgress > 0.005f
                                     shape = RoundedCornerShape(corner)
                                 }
-                                .background(MaterialTheme.colorScheme.surface),
+                                .background(MaterialTheme.colorScheme.subPageBackgroundColor(dark)),
                         ) {
                             AnimatedContent(
                                 targetState = displayedSub,
@@ -597,7 +601,9 @@ fun PodsFloatingNavBar(
     modifier: Modifier = Modifier,
     compactBar: Boolean = false,
 ) {
-    val barColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val barColor = scheme.cardContainerColor(dark)
     val haptics = LocalHapticFeedback.current
     val barHeight = if (compactBar) 58.dp else 68.dp
     val btnHeight = if (compactBar) 42.dp else 48.dp
@@ -607,6 +613,7 @@ fun PodsFloatingNavBar(
             .seamBarSource(MaterialTheme.shapes.extraLarge, barColor),
         shape = MaterialTheme.shapes.extraLarge,
         color = barColor,
+        border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
@@ -683,9 +690,11 @@ fun PodsSideRail(
             )
         }
         Spacer(Modifier.height(12.dp))
+        val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
-            color = scheme.surfaceContainerHigh,
+            color = scheme.cardContainerColor(dark),
+            border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
             shadowElevation = 0.dp,
         ) {
             Column(
@@ -744,7 +753,7 @@ private fun MorphNavButton(
     )
     val colors = MaterialTheme.colorScheme
     val container = lerp(
-        lerp(colors.surfaceContainerHighest, colors.primaryContainer, sel),
+        lerp(Color.Transparent, colors.primaryContainer, sel),
         colors.tertiaryContainer,
         pressTint,
     )

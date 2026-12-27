@@ -90,10 +90,13 @@ import com.podspaw.ui.components.useSideRail
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberPodsSlice
+import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.MorphShape
 import com.podspaw.ui.theme.ThemeSettings
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.cardContainerColor
+import com.podspaw.ui.theme.podsIsDark
 import kotlin.math.roundToInt
 
 @Composable
@@ -602,6 +605,7 @@ private fun ThemeAndColorGroup() {
             )
             GroupedSegmentedRow(
                 title = stringResource(R.string.settings_color_style),
+                subtitle = stringResource(R.string.settings_color_style_sub),
                 options = listOf(
                     stringResource(R.string.settings_style_expressive),
                     stringResource(R.string.settings_style_system),
@@ -610,10 +614,11 @@ private fun ThemeAndColorGroup() {
                 onSelect = { AppSettings.set(ThemeSettings.colorStyle, it) },
                 shape = groupedRowShape(2, 4),
             )
+            val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = groupedRowShape(3, 4),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = MaterialTheme.colorScheme.cardContainerColor(dark),
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),

@@ -242,6 +242,7 @@
     <string name="settings_theme_dark">深色</string>
     <string name="settings_dynamic_color">动态取色</string>
     <string name="settings_color_style">配色风格</string>
+    <string name="settings_color_style_sub">表现力使用更鲜明的双色种子，系统风格偏向柔和中性色调</string>
     <string name="settings_style_expressive">表现力</string>
     <string name="settings_style_system">系统</string>
     <string name="settings_seed_palette">种子色板</string>

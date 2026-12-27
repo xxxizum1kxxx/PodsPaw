@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -55,7 +56,10 @@ import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.LocalPageBackdrop
+import com.podspaw.ui.theme.cardContainerColor
 import com.podspaw.ui.theme.localizedString
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
 
 @Composable
@@ -178,12 +182,13 @@ private fun DiagnosticsConsoleSection() {
     val copiedLabel = stringResource(R.string.eq_copied)
     val clearedLabel = stringResource(R.string.settings_logs_cleared)
 
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Column {
         CalmSectionLabel(stringResource(R.string.settings_diagnostics))
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = ContinuousRoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = MaterialTheme.colorScheme.cardContainerColor(dark),
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 val preview = if (LocalPreviewPodsState.current != null) {
@@ -205,7 +210,10 @@ private fun DiagnosticsConsoleSection() {
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     val dumpHeader = "PodsPaw ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH}) Connected=$isConnected"
                     FilledTonalButton(
                         colors = tonalColors,

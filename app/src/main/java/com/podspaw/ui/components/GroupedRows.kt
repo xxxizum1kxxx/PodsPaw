@@ -1,6 +1,7 @@
 package com.podspaw.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -40,6 +41,11 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.LocalPageBackdrop
+import com.podspaw.ui.theme.cardBorderColor
+import com.podspaw.ui.theme.cardContainerColor
+import com.podspaw.ui.theme.nestedControlContainerColor
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.withTabularFigures
 
 /** Vertical gap between connected rows inside one tonal group. */
@@ -91,6 +97,7 @@ fun GroupedSwitchRow(
 ) {
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -101,7 +108,7 @@ fun GroupedSwitchRow(
                 onCheckedChange(!checked)
             },
         shape = shape,
-        color = scheme.surfaceContainer,
+        color = scheme.cardContainerColor(dark),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -150,12 +157,13 @@ fun GroupedSegmentedRow(
 ) {
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f),
         shape = shape,
-        color = scheme.surfaceContainer,
+        color = scheme.cardContainerColor(dark),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -197,10 +205,10 @@ fun GroupedSegmentedRow(
                         },
                         shapes = btnShapes,
                         colors = ToggleButtonDefaults.toggleButtonColors(
-                            containerColor = scheme.surfaceContainerHigh,
+                            containerColor = scheme.nestedControlContainerColor(dark),
                             contentColor = scheme.onSurfaceVariant,
-                            checkedContainerColor = scheme.primaryContainer,
-                            checkedContentColor = scheme.onPrimaryContainer,
+                            checkedContainerColor = scheme.primary,
+                            checkedContentColor = scheme.onPrimary,
                         ),
                         contentPadding = PaddingValues(horizontal = 6.dp),
                         modifier = Modifier.weight(1f).height(40.dp),
@@ -231,12 +239,13 @@ fun GroupedMultiToggleRow(
 ) {
     val haptics = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f),
         shape = shape,
-        color = scheme.surfaceContainer,
+        color = scheme.cardContainerColor(dark),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -269,10 +278,10 @@ fun GroupedMultiToggleRow(
                         },
                         shapes = btnShapes,
                         colors = ToggleButtonDefaults.toggleButtonColors(
-                            containerColor = scheme.surfaceContainerHigh,
+                            containerColor = scheme.nestedControlContainerColor(dark),
                             contentColor = scheme.onSurfaceVariant,
-                            checkedContainerColor = scheme.primaryContainer,
-                            checkedContentColor = scheme.onPrimaryContainer,
+                            checkedContainerColor = scheme.primary,
+                            checkedContentColor = scheme.onPrimary,
                         ),
                         contentPadding = PaddingValues(horizontal = 4.dp),
                         modifier = Modifier.weight(weight).height(40.dp),
@@ -304,6 +313,7 @@ fun GroupedActionRow(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val clickMod = if (onClick != null) {
         Modifier.clickable(enabled = enabled, onClick = onClick)
     } else {
@@ -316,7 +326,7 @@ fun GroupedActionRow(
             .clip(shape)
             .then(clickMod),
         shape = shape,
-        color = scheme.surfaceContainer,
+        color = scheme.cardContainerColor(dark),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 15.dp),
@@ -374,12 +384,13 @@ fun GroupedSliderRow(
     enabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f),
         shape = shape,
-        color = scheme.surfaceContainer,
+        color = scheme.cardContainerColor(dark),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
@@ -423,6 +434,7 @@ fun CalmSubPageHeader(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -434,7 +446,8 @@ fun CalmSubPageHeader(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(scheme.surfaceContainer),
+                .background(scheme.cardContainerColor(dark))
+                .border(1.dp, scheme.cardBorderColor(dark), CircleShape),
         ) {
             Icon(
                 imageVector = YoinSymbols.Back,

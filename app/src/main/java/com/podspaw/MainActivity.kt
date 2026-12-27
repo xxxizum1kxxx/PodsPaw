@@ -131,6 +131,46 @@ private fun DashboardPhoneDarkPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS)
 }
 
+@Preview(name = "Phone Light Transparency ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardTransparencyLightZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            listeningMode = ListeningMode.TRANSPARENCY,
+        ),
+        dark = false,
+        tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "Phone Dark Transparency ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardTransparencyDarkZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            listeningMode = ListeningMode.TRANSPARENCY,
+        ),
+        dark = true,
+        tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "Auto-EQ Phone Light ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AutoEqPhoneLightZhPreview() {
+    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.EQ)
+}
+
+@Preview(name = "Auto-EQ Phone Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AutoEqPhoneDarkZhPreview() {
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.EQ)
+}
+
 @Preview(name = "Phone Light Disconnected", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 private fun DashboardPhoneLightDisconnectedPreview() {

@@ -63,7 +63,10 @@ import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.YoinMotion
+import com.podspaw.ui.theme.cardContainerColor
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.withTabularFigures
 import java.util.Locale
 
@@ -148,13 +151,14 @@ fun HeadTrackingScreen(onBack: () -> Unit) {
 private fun HeadTrackingDomeSection() {
     val slice = rememberPodsSlice(PodsUiState::toHeadOrientationSlice)
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val animPitch by animateFloatAsState(slice.pitchDeg, YoinMotion.fastSpatialSpec(), label = "domePitch")
     val animYaw by animateFloatAsState(slice.yawDeg, YoinMotion.fastSpatialSpec(), label = "domeYaw")
 
     Surface(
         modifier = Modifier.fillMaxWidth().seamGraphic(),
         shape = ContinuousRoundedCornerShape(28.dp),
-        color = scheme.surfaceContainer,
+        color = scheme.cardContainerColor(dark),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp, horizontal = 18.dp),
@@ -166,7 +170,7 @@ private fun HeadTrackingDomeSection() {
                 val cy = size.height / 2f
                 val outerR = size.minDimension * 0.46f
                 val innerR = size.minDimension * 0.27f
-                val ringColor = scheme.surfaceContainerHighest
+                val ringColor = scheme.outlineVariant
                 drawCircle(
                     color = ringColor,
                     radius = outerR,

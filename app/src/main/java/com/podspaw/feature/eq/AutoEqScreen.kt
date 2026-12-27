@@ -7,11 +7,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,6 +73,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
@@ -114,9 +117,14 @@ import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberAutoEqSlice
 import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.YoinMotion
+import com.podspaw.ui.theme.cardBorderColor
+import com.podspaw.ui.theme.cardContainerColor
 import com.podspaw.ui.theme.localizedDisplayName
 import com.podspaw.ui.theme.localizedLabel
+import com.podspaw.ui.theme.nestedControlContainerColor
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
 import kotlinx.coroutines.Job
@@ -741,12 +749,15 @@ private fun AutoEqHeader(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val inactiveBg = scheme.cardContainerColor(dark)
+    val inactiveBorder = BorderStroke(1.dp, scheme.cardBorderColor(dark))
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val titleStyle = if (shortWindow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall
+        val titleStyle = if (shortWindow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium
         Text(
             text = stringResource(R.string.eq_title),
             style = titleStyle,
@@ -761,10 +772,12 @@ private fun AutoEqHeader(
                 checked = !isProMode,
                 onCheckedChange = { if (it) onModeChange(false) },
                 shapes = ButtonGroupDefaults.connectedLeadingButtonShapes(),
+                border = if (!isProMode) null else inactiveBorder,
                 colors = ToggleButtonDefaults.toggleButtonColors(
-                    containerColor = scheme.surfaceContainerHigh,
-                    checkedContainerColor = scheme.primaryContainer,
-                    checkedContentColor = scheme.onPrimaryContainer,
+                    containerColor = inactiveBg,
+                    contentColor = scheme.onSurfaceVariant,
+                    checkedContainerColor = scheme.primary,
+                    checkedContentColor = scheme.onPrimary,
                 ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             ) {
@@ -777,10 +790,12 @@ private fun AutoEqHeader(
                 checked = isProMode,
                 onCheckedChange = { if (it) onModeChange(true) },
                 shapes = ButtonGroupDefaults.connectedTrailingButtonShapes(),
+                border = if (isProMode) null else inactiveBorder,
                 colors = ToggleButtonDefaults.toggleButtonColors(
-                    containerColor = scheme.surfaceContainerHigh,
-                    checkedContainerColor = scheme.primaryContainer,
-                    checkedContentColor = scheme.onPrimaryContainer,
+                    containerColor = inactiveBg,
+                    contentColor = scheme.onSurfaceVariant,
+                    checkedContainerColor = scheme.primary,
+                    checkedContentColor = scheme.onPrimary,
                 ),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
             ) {
@@ -895,10 +910,12 @@ private fun EqHeroCard(
         else -> scheme.onSurfaceVariant
     }
 
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
         modifier = Modifier.fillMaxWidth().seamGraphic(),
         shape = ContinuousRoundedCornerShape(if (compact) 24.dp else 28.dp),
-        color = scheme.surfaceContainerLow,
+        color = scheme.cardContainerColor(dark),
+        border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
     ) {
         Column(
             modifier = Modifier.padding(if (compact) 14.dp else 18.dp),
@@ -906,7 +923,7 @@ private fun EqHeroCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f).seamText()) {
@@ -915,6 +932,8 @@ private fun EqHeroCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (isProMode) {
@@ -958,7 +977,7 @@ private fun EqHeroCard(
                     .fillMaxWidth()
                     .height(if (compact) 142.dp else 192.dp)
                     .clip(ContinuousRoundedCornerShape(20.dp))
-                    .background(scheme.surfaceContainer)
+                    .background(if (dark) scheme.surfaceContainerLow else scheme.surfaceContainer)
                     .padding(horizontal = 8.dp, vertical = 8.dp),
             ) {
                 FrCurveCanvas(
@@ -985,10 +1004,10 @@ private fun EqHeroCard(
 
             if (isProMode) {
                 // Color-coded curve overlay legend chips
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     LayerChip(
                         label = stringResource(R.string.eq_layer_raw),
@@ -1229,6 +1248,7 @@ private fun TargetCurveCarousel(
     }
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CalmSectionLabel(stringResource(R.string.eq_target_curve))
         LazyRow(
@@ -1242,10 +1262,11 @@ private fun TargetCurveCarousel(
                     isProMode -> profile.targetCurve.localizedDisplayName()
                     else -> localizedSimpleTargetName(profile.targetCurve)
                 }
-                val contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+                val contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
                 Surface(
                     shape = CircleShape,
-                    color = if (selected) scheme.primaryContainer else scheme.surfaceContainer,
+                    color = if (selected) scheme.primary else scheme.cardContainerColor(dark),
+                    border = if (selected) null else BorderStroke(1.dp, scheme.cardBorderColor(dark)),
                     modifier = Modifier.clip(CircleShape).clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         PodsRepository.selectProfile(profile)
@@ -1568,17 +1589,21 @@ private fun ParametricBandsSection(
             }
         }
 
+        val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
         Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
             profile.bands.forEachIndexed { idx, band ->
                 val isSelected = idx == selectedBandIndex
                 val rowShape = groupedRowShape(idx, profile.bands.size)
+                val primaryInk = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface
+                val accentInk = if (isSelected) scheme.onPrimaryContainer else scheme.primary
+                val secondaryInk = if (isSelected) scheme.onPrimaryContainer.copy(alpha = 0.80f) else scheme.onSurfaceVariant
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(rowShape)
                         .clickable { onSelectBand(idx) },
                     shape = rowShape,
-                    color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainer,
+                    color = if (isSelected) scheme.primaryContainer else scheme.cardContainerColor(dark),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1591,24 +1616,25 @@ private fun ParametricBandsSection(
                                     text = band.type.apoCode,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = scheme.primary,
+                                    color = accentInk,
                                 )
                                 Text(
                                     text = "${band.freqHz.toInt()} Hz",
                                     style = MaterialTheme.typography.titleSmall.withTabularFigures(),
                                     fontWeight = FontWeight.SemiBold,
+                                    color = primaryInk,
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
                                     text = String.format(Locale.US, "%+.1f dB", band.gainDb),
                                     style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                                    color = scheme.onSurfaceVariant,
+                                    color = secondaryInk,
                                 )
                                 Text(
                                     text = String.format(Locale.US, "Q %.2f", band.q),
                                     style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                                    color = scheme.onSurfaceVariant,
+                                    color = secondaryInk,
                                 )
                             }
                         }
@@ -1643,7 +1669,7 @@ private fun ParametricBandsSection(
                             Icon(
                                 imageVector = YoinSymbols.Delete,
                                 contentDescription = stringResource(R.string.eq_delete),
-                                tint = scheme.onSurfaceVariant,
+                                tint = secondaryInk,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -1949,20 +1975,24 @@ private fun BandEditorSheet(
                 style = MaterialTheme.typography.titleLarge.withTabularFigures(),
                 fontWeight = FontWeight.SemiBold,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val scheme = MaterialTheme.colorScheme
+            val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 FilterType.entries.forEachIndexed { i, ft ->
+                    val selected = typeIdx == i
                     Surface(
                         shape = CircleShape,
-                        color = if (typeIdx == i) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHighest
-                        },
+                        color = if (selected) scheme.primary else scheme.nestedControlContainerColor(dark),
                         modifier = Modifier.clip(CircleShape).clickable { typeIdx = i },
                     ) {
                         Text(
                             text = ft.localizedLabel(),
                             style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                         )
                     }
