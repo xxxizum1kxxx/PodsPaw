@@ -270,9 +270,51 @@ class PodsRepositoryWiringTest {
 
         // When Transparency is excluded from listeningCycleMask (0b1010 = ANC + ADAPTIVE), skip it.
         PodsRepository.updateControls { it.copy(listeningCycleMask = 0b1010) }
+        PodsRepository.clearPendingListeningModeForTest()
         PodsRepository.setListeningMode(ListeningMode.ANC, fromRemote = true)
         assertTrue(PodsRepository.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.RIGHT))
         assertEquals(ListeningMode.ADAPTIVE, PodsRepository.state.value.listeningMode)
+    }
+
+    @Test
+    fun staleRemoteListeningModeEchoDuringSettlingWindowDoesNotBounceUiState() {
+        var nowMs = 10_000L
+        val prevClock = PodsRepository.clockMs
+        try {
+            PodsRepository.clockMs = { nowMs }
+            PodsRepository.clearPendingListeningModeForTest()
+            PodsRepository.setListeningMode(ListeningMode.ANC, fromRemote = true)
+            assertEquals(ListeningMode.ANC, PodsRepository.state.value.listeningMode)
+
+            // User taps Transparency: optimistic update + pending guard starts
+            PodsRepository.setListeningMode(ListeningMode.TRANSPARENCY, fromRemote = false)
+            assertEquals(ListeningMode.TRANSPARENCY, PodsRepository.state.value.listeningMode)
+
+            // Stale ANC echo arrives 300ms later while AirPods is still processing -> ignored (no bounce)
+            nowMs = 10_300L
+            PodsRepository.setListeningMode(ListeningMode.ANC, fromRemote = true)
+            assertEquals(ListeningMode.TRANSPARENCY, PodsRepository.state.value.listeningMode)
+
+            // Confirmation arrives at 900ms -> clears pending guard
+            nowMs = 10_900L
+            PodsRepository.setListeningMode(ListeningMode.TRANSPARENCY, fromRemote = true)
+            assertEquals(ListeningMode.TRANSPARENCY, PodsRepository.state.value.listeningMode)
+
+            // Subsequent external change on earbuds is accepted immediately
+            nowMs = 11_050L
+            PodsRepository.setListeningMode(ListeningMode.ADAPTIVE, fromRemote = true)
+            assertEquals(ListeningMode.ADAPTIVE, PodsRepository.state.value.listeningMode)
+
+            // If earbuds genuinely reject a local switch after settling window expires, accept remote state
+            nowMs = 20_000L
+            PodsRepository.setListeningMode(ListeningMode.OFF, fromRemote = false)
+            nowMs = 22_000L
+            PodsRepository.setListeningMode(ListeningMode.ANC, fromRemote = true)
+            assertEquals(ListeningMode.ANC, PodsRepository.state.value.listeningMode)
+        } finally {
+            PodsRepository.clockMs = prevClock
+            PodsRepository.clearPendingListeningModeForTest()
+        }
     }
 
     @Test

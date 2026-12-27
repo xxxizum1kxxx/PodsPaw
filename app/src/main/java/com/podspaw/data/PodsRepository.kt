@@ -46,10 +46,42 @@ object PodsRepository {
     var onStateUpdatedForNotification: ((PodsUiState) -> Unit)? = null
     var onPersistEqState: (() -> Unit)? = null
 
+    private const val LISTENING_MODE_SETTLE_MS = 1_800L
+
     private var aacpCaseLive: Boolean = false
+    @Volatile private var pendingLocalListeningMode: ListeningMode? = null
+    @Volatile private var pendingLocalListeningModeUntilMs: Long = 0L
+    internal var clockMs: () -> Long = { System.currentTimeMillis() }
+
+    internal fun clearPendingListeningModeForTest() {
+        pendingLocalListeningMode = null
+        pendingLocalListeningModeUntilMs = 0L
+    }
 
     fun setListeningMode(mode: ListeningMode, fromRemote: Boolean = false) {
         if (!fromRemote && !_state.value.isConnected) return
+        val now = clockMs()
+        if (fromRemote) {
+            val pending = pendingLocalListeningMode
+            if (pending != null && now < pendingLocalListeningModeUntilMs) {
+                if (mode == pending) {
+                    pendingLocalListeningMode = null
+                    pendingLocalListeningModeUntilMs = 0L
+                } else {
+                    DiagnosticsLog.log(
+                        "Pods",
+                        "Ignored stale remote mode $mode while settling local $pending",
+                    )
+                    return
+                }
+            } else if (pending != null) {
+                pendingLocalListeningMode = null
+                pendingLocalListeningModeUntilMs = 0L
+            }
+        } else {
+            pendingLocalListeningMode = mode
+            pendingLocalListeningModeUntilMs = now + LISTENING_MODE_SETTLE_MS
+        }
         _state.update { it.copy(listeningMode = mode) }
         if (!fromRemote) {
             if (mode == ListeningMode.OFF) {
@@ -371,6 +403,8 @@ object PodsRepository {
 
     fun onConnected(name: String, address: String?, model: AirPodsModelSpec) {
         aacpCaseLive = false
+        pendingLocalListeningMode = null
+        pendingLocalListeningModeUntilMs = 0L
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTED,
@@ -503,6 +537,8 @@ object PodsRepository {
 
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {
         aacpCaseLive = false
+        pendingLocalListeningMode = null
+        pendingLocalListeningModeUntilMs = 0L
         val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
         _state.update {
             it.copy(

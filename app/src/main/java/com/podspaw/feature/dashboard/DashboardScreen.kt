@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -682,7 +683,6 @@ private fun ModeControlStrip() {
     )
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -733,10 +733,18 @@ private fun ModeControlStrip() {
             }
         }
 
+        // Critically damped effects spring + internal top padding prevents both bouncy overshoot
+        // inside LazyColumn and the 12.dp spacing pop when the slider exits composition.
         AnimatedVisibility(
             visible = supportsAdaptiveStrengthSlider(slice.capabilities, slice.listeningMode),
-            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+            enter = expandVertically(
+                animationSpec = YoinMotion.defaultEffectsSpec(),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(
+                animationSpec = YoinMotion.defaultEffectsSpec(),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
             val scope = rememberCoroutineScope()
             var localStrength by remember { mutableIntStateOf(slice.adaptiveStrength) }
@@ -750,7 +758,10 @@ private fun ModeControlStrip() {
                 }
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 6.dp, end = 6.dp, top = 12.dp)
+                    .graphicsLayer(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
