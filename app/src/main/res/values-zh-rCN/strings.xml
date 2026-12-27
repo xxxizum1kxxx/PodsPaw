@@ -349,4 +349,9 @@
     <string name="settings_qs_cycle">循环切换模式</string>
     <string name="settings_qs_sheet">打开控制面板</string>
     <string name="settings_widget_phone_battery">小组件显示手机电量</string>
+    <string name="controls_assistant_bg_perm_title">后台唤起语音助手</string>
+    <string name="controls_assistant_bg_perm_sub">允许显示在其他应用上层，以便在其他应用播放时也能长按唤起 Gemini</string>
+    <string name="controls_assistant_bg_perm_action">去开启</string>
+    <string name="notif_assistant_tap_title">打开语音助手</string>
+    <string name="notif_assistant_tap_body">点击打开语音助手（在控制页开启悬浮窗权限后可后台直达）</string>
 </resources>

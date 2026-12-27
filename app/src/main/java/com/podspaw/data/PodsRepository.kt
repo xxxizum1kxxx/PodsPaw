@@ -145,6 +145,8 @@ object PodsRepository {
         _state.update { it.copy(controls = after) }
 
         if (after.leftPressAndHold != before.leftPressAndHold || after.rightPressAndHold != before.rightPressAndHold) {
+            AppSettings.set(AppSettings.leftPressAndHold, after.leftPressAndHold.name)
+            AppSettings.set(AppSettings.rightPressAndHold, after.rightPressAndHold.name)
             val rightCode = StemPressActionWire.toCode(after.rightPressAndHold)
             val leftCode = StemPressActionWire.toCode(after.leftPressAndHold)
             emitAacp(
@@ -158,6 +160,10 @@ object PodsRepository {
                     longCustomized = after.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
                         after.rightPressAndHold != StemPressAction.NOISE_CONTROL,
                 ),
+            )
+            DiagnosticsLog.log(
+                "Pods",
+                "Stem press-and-hold → L=${after.leftPressAndHold}, R=${after.rightPressAndHold}",
             )
         }
         if (after.listeningCycleMask != before.listeningCycleMask) {
@@ -297,6 +303,8 @@ object PodsRepository {
             ControlCommandId.CLICK_HOLD_MODE -> {
                 val right = StemPressActionWire.fromCode(uFirst)
                 val left = value.getOrNull(1)?.let { StemPressActionWire.fromCode(it.toInt() and 0xFF) }
+                right?.let { AppSettings.set(AppSettings.rightPressAndHold, it.name) }
+                left?.let { AppSettings.set(AppSettings.leftPressAndHold, it.name) }
                 _state.update {
                     it.copy(
                         controls = it.controls.copy(
@@ -326,11 +334,17 @@ object PodsRepository {
     }
 
     /** Hydrates local persisted control preferences on startup without emitting AACP packets. */
-    fun hydrateLocalControls(headGestures: Boolean) {
+    fun hydrateLocalControls(
+        headGestures: Boolean,
+        leftPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
+        rightPressAndHold: StemPressAction = StemPressAction.NOISE_CONTROL,
+    ) {
         _state.update {
             it.copy(
                 controls = it.controls.copy(
                     headGesturesEnabled = headGestures,
+                    leftPressAndHold = leftPressAndHold,
+                    rightPressAndHold = rightPressAndHold,
                 ),
             )
         }

@@ -58,6 +58,8 @@ object AppSettings {
     val autoConnectEnabled: Key<Boolean> = register("auto_connect_enabled", true)
     val earDetectionAutoPlayPause: Key<Boolean> = register("ear_detection_play_pause", true)
     val headGesturesEnabled: Key<Boolean> = register("head_gestures_enabled", true)
+    val leftPressAndHold: Key<String> = register("left_press_and_hold", "NOISE_CONTROL")
+    val rightPressAndHold: Key<String> = register("right_press_and_hold", "NOISE_CONTROL")
     val lastDeviceName: Key<String> = register("last_device_name", "")
     val lastDeviceAddress: Key<String> = register("last_device_address", "")
     val lastDeviceModel: Key<String> = register("last_device_model", "")

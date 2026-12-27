@@ -450,7 +450,20 @@ class BluetoothAacpClient(
                         val longCust = c.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
                             c.rightPressAndHold != StemPressAction.NOISE_CONTROL
                         if (longCust) {
-                            send(AacpPacketCodec.encodeStemConfig(longCustomized = true))
+                            Log.d(
+                                "PodsPawAACP",
+                                "TX stem customization (L=${c.leftPressAndHold}, R=${c.rightPressAndHold})",
+                            )
+                            send(
+                                AacpPacketCodec.encodeClickHoldMode(
+                                    rightMode = StemPressActionWire.toCode(c.rightPressAndHold),
+                                    leftMode = StemPressActionWire.toCode(c.leftPressAndHold),
+                                ),
+                            )
+                            delay(100L)
+                            if (activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
+                                send(AacpPacketCodec.encodeStemConfig(longCustomized = true))
+                            }
                         }
                     }
 

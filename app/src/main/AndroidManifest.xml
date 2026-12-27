@@ -22,8 +22,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <queries>
+        <intent>
+            <action android:name="com.samsung.android.intent.action.AI_ASSIST" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VOICE_ASSIST" />
         </intent>
@@ -33,6 +37,8 @@
         <intent>
             <action android:name="android.intent.action.VOICE_COMMAND" />
         </intent>
+        <package android:name="com.google.android.googlequicksearchbox" />
+        <package android:name="com.google.android.apps.bard" />
     </queries>
 
     <application

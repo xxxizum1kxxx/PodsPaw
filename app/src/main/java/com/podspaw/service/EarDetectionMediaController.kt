@@ -1,17 +1,28 @@
 package com.podspaw.service
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.podspaw.PodsPawApplication
+import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
+import com.podspaw.notification.PodsNotificationManager
 import com.podspaw.protocol.EarDetectionState
 import kotlin.math.roundToInt
 
@@ -275,12 +286,11 @@ class EarDetectionMediaController(private val context: Context) {
         val specs = AssistantIntentResolver.candidateSpecs(defaultPackage)
         var lastError: Throwable? = null
         val pm = context.packageManager
+        val canStartFromBackground = PodsPawApplication.hasVisibleActivity ||
+            runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
 
         specs.forEachIndexed { index, spec ->
-            val intent = Intent(spec.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (!spec.packageName.isNullOrBlank()) {
-                intent.setPackage(spec.packageName)
-            }
+            val intent = buildAssistantIntent(spec)
             val isLast = index == specs.lastIndex
             val canResolve = runCatching { intent.resolveActivity(pm) != null }.getOrDefault(false)
             if (!canResolve && !isLast) return@forEachIndexed
@@ -288,13 +298,65 @@ class EarDetectionMediaController(private val context: Context) {
                 context.startActivity(intent)
                 DiagnosticsLog.log(
                     "Stem",
-                    "Launched digital assistant (${spec.action}, pkg=${spec.packageName ?: "default"})",
+                    "Launched digital assistant (${spec.action}, pkg=${spec.packageName ?: "default"}, bgAllowed=$canStartFromBackground)",
                 )
             }
-            if (launched.isSuccess) return
+            if (launched.isSuccess) {
+                if (!canStartFromBackground) {
+                    postAssistantFallbackNotification(intent)
+                }
+                return
+            }
             lastError = launched.exceptionOrNull()
         }
         DiagnosticsLog.log("Stem", "Assistant launch failed: ${lastError?.message ?: "no matching activity"}")
+    }
+
+    private fun buildAssistantIntent(spec: AssistantLaunchSpec): Intent =
+        Intent(spec.action).apply {
+            if (spec.addLauncherCategory) {
+                addCategory(Intent.CATEGORY_LAUNCHER)
+            }
+            if (!spec.packageName.isNullOrBlank()) {
+                setPackage(spec.packageName)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    @SuppressLint("MissingPermission")
+    private fun postAssistantFallbackNotification(assistantIntent: Intent) {
+        val nmCompat = NotificationManagerCompat.from(context)
+        if (!nmCompat.areNotificationsEnabled()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            ASSISTANT_NOTIF_REQUEST_CODE,
+            assistantIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, PodsNotificationManager.CHANNEL_BATTERY_ALERT)
+            .setSmallIcon(R.drawable.ic_stat_podspaw)
+            .setContentTitle(context.getString(R.string.notif_assistant_tap_title))
+            .setContentText(context.getString(R.string.notif_assistant_tap_body))
+            .setContentIntent(pi)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        runCatching {
+            nmCompat.notify(NOTIF_ID_ASSISTANT_FALLBACK, notification)
+            DiagnosticsLog.log(
+                "Stem",
+                "Overlay permission missing in background; posted tap-to-open assistant notification",
+            )
+        }
     }
 
     @Synchronized
@@ -352,22 +414,35 @@ class EarDetectionMediaController(private val context: Context) {
 
     companion object {
         private const val VOLUME_RAMP_STEP_MS = 50L
+        private const val NOTIF_ID_ASSISTANT_FALLBACK = 1005
+        private const val ASSISTANT_NOTIF_REQUEST_CODE = 105
     }
 }
 
 internal data class AssistantLaunchSpec(
     val action: String,
     val packageName: String? = null,
+    val addLauncherCategory: Boolean = false,
 )
 
 /**
- * Pure-Kotlin assistant launch ordering so the active default assistant (e.g. Gemini / Google App)
- * is targeted via `VOICE_ASSIST` / `ASSIST` before falling back to legacy `VOICE_COMMAND`.
+ * Pure-Kotlin assistant launch ordering:
+ * - On Google App / Gemini setups (or when `Settings.Secure` is unset/unreadable), targets Google App's
+ *   exported `GeminiGatewayActivity` (`com.samsung.android.intent.action.AI_ASSIST`) and standalone
+ *   Gemini (`com.google.android.apps.bard`) first, because external `ACTION_ASSIST` and
+ *   `ACTION_VOICE_ASSIST` intents are redirected by Google App to legacy `GoogleAppActivity` search.
+ * - On non-Google third-party assistants (e.g. ChatGPT, Claude, Perplexity), targets that assistant's
+ *   `ACTION_ASSIST` / `ACTION_VOICE_ASSIST` first before falling back to system gateways.
  */
 internal object AssistantIntentResolver {
+    const val ACTION_AI_ASSIST = "com.samsung.android.intent.action.AI_ASSIST"
+    const val ACTION_MAIN = "android.intent.action.MAIN"
     const val ACTION_VOICE_ASSIST = "android.intent.action.VOICE_ASSIST"
     const val ACTION_ASSIST = "android.intent.action.ASSIST"
     const val ACTION_VOICE_COMMAND = "android.intent.action.VOICE_COMMAND"
+
+    const val GOOGLE_QSB_PKG = "com.google.android.googlequicksearchbox"
+    const val GOOGLE_BARD_PKG = "com.google.android.apps.bard"
 
     fun extractPackageName(vararg componentStrings: String?): String? {
         for (raw in componentStrings) {
@@ -384,14 +459,26 @@ internal object AssistantIntentResolver {
 
     fun candidateSpecs(defaultPackage: String?): List<AssistantLaunchSpec> {
         val pkg = defaultPackage?.trim()?.takeIf { it.isNotEmpty() }
+        val isGoogleOrUnset = pkg == null || pkg == GOOGLE_QSB_PKG || pkg == GOOGLE_BARD_PKG
         return buildList {
-            if (pkg != null) {
+            if (isGoogleOrUnset) {
+                add(AssistantLaunchSpec(ACTION_AI_ASSIST, GOOGLE_QSB_PKG))
+                add(AssistantLaunchSpec(ACTION_MAIN, GOOGLE_BARD_PKG, addLauncherCategory = true))
+                add(AssistantLaunchSpec(ACTION_AI_ASSIST, null))
+                if (pkg != null) {
+                    add(AssistantLaunchSpec(ACTION_ASSIST, pkg))
+                }
+                add(AssistantLaunchSpec(ACTION_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
+            } else {
                 add(AssistantLaunchSpec(ACTION_ASSIST, pkg))
                 add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, pkg))
+                add(AssistantLaunchSpec(ACTION_AI_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
+                add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
             }
-            add(AssistantLaunchSpec(ACTION_ASSIST, null))
-            add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
-            add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
         }
     }
 }
