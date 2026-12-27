@@ -99,6 +99,8 @@ object YoinMotion {
     internal const val SheetFastSpatialStiffness = 800f
     internal const val SheetSlowSpatialDamping = 0.92f
     internal const val SheetSlowSpatialStiffness = 300f
+    internal const val SmoothRevealDamping = Spring.DampingRatioNoBouncy
+    internal const val SmoothRevealStiffness = 700f
 
     val expressiveMotionScheme: MotionScheme = MotionScheme.expressive()
     val standardMotionScheme: MotionScheme = MotionScheme.standard()
@@ -300,6 +302,10 @@ object YoinMotion {
 
     fun <T> sheetScrimSpec(): FiniteAnimationSpec<T> =
         spring(dampingRatio = SheetScrimDamping, stiffness = SheetScrimStiffness)
+
+    /** Critically damped spatial spring (`1.0f / 700f`) for large panel expand/collapse reveals. */
+    fun <T> smoothSpatialNoBounceSpec(): FiniteAnimationSpec<T> =
+        spring(dampingRatio = SmoothRevealDamping, stiffness = SmoothRevealStiffness)
 
     /**
      * Single spring that drives the Now Playing stage reshape (Compact↔Expanded

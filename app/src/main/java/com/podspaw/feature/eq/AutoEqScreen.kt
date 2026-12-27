@@ -654,11 +654,11 @@ fun AutoEqScreen() {
                     AnimatedVisibility(
                         visible = isProMode,
                         enter = expandVertically(
-                            animationSpec = YoinMotion.defaultEffectsSpec(),
+                            animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
                             expandFrom = Alignment.Top,
-                        ) + fadeIn(YoinMotion.fastEffectsSpec()),
+                        ) + fadeIn(YoinMotion.defaultEffectsSpec()),
                         exit = shrinkVertically(
-                            animationSpec = YoinMotion.defaultEffectsSpec(),
+                            animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
                             shrinkTowards = Alignment.Top,
                         ) + fadeOut(YoinMotion.fastEffectsSpec()),
                     ) {
@@ -1142,11 +1142,11 @@ private fun EqHeroCard(
             AnimatedVisibility(
                 visible = isProMode && (hasRaw || hasTarget),
                 enter = expandVertically(
-                    animationSpec = YoinMotion.defaultEffectsSpec(),
+                    animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
                     expandFrom = Alignment.Top,
-                ) + fadeIn(YoinMotion.fastEffectsSpec()),
+                ) + fadeIn(YoinMotion.defaultEffectsSpec()),
                 exit = shrinkVertically(
-                    animationSpec = YoinMotion.defaultEffectsSpec(),
+                    animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
                     shrinkTowards = Alignment.Top,
                 ) + fadeOut(YoinMotion.fastEffectsSpec()),
             ) {
@@ -1647,11 +1647,11 @@ private fun IntensityAndEngineCard(
         AnimatedVisibility(
             visible = isProMode,
             enter = expandVertically(
-                animationSpec = YoinMotion.defaultEffectsSpec(),
+                animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
                 expandFrom = Alignment.Top,
-            ) + fadeIn(YoinMotion.fastEffectsSpec()),
+            ) + fadeIn(YoinMotion.defaultEffectsSpec()),
             exit = shrinkVertically(
-                animationSpec = YoinMotion.defaultEffectsSpec(),
+                animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
                 shrinkTowards = Alignment.Top,
             ) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
@@ -1773,8 +1773,8 @@ private fun ParametricBandsSection(
 
         AnimatedVisibility(
             visible = undoBannerAction != null && canUndo,
-            enter = expandVertically(YoinMotion.defaultEffectsSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-            exit = shrinkVertically(YoinMotion.defaultEffectsSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+            enter = expandVertically(YoinMotion.smoothSpatialNoBounceSpec()) + fadeIn(YoinMotion.defaultEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.smoothSpatialNoBounceSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
             val bannerText = when (lastBannerAction) {
                 EqUndoAction.PROFILE_RESET -> stringResource(R.string.eq_profile_restored)
@@ -1816,8 +1816,8 @@ private fun ParametricBandsSection(
         val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
         AnimatedVisibility(
             visible = profile.bands.isEmpty(),
-            enter = expandVertically(YoinMotion.defaultEffectsSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-            exit = shrinkVertically(YoinMotion.defaultEffectsSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+            enter = expandVertically(YoinMotion.smoothSpatialNoBounceSpec()) + fadeIn(YoinMotion.defaultEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.smoothSpatialNoBounceSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
             Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Surface(

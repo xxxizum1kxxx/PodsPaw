@@ -808,11 +808,11 @@ private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
     AnimatedVisibility(
         visible = supportsAdaptiveStrengthSlider(slice.capabilities, slice.listeningMode),
         enter = expandVertically(
-            animationSpec = YoinMotion.defaultEffectsSpec(),
+            animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
             expandFrom = Alignment.Top,
-        ) + fadeIn(YoinMotion.fastEffectsSpec()),
+        ) + fadeIn(YoinMotion.defaultEffectsSpec()),
         exit = shrinkVertically(
-            animationSpec = YoinMotion.defaultEffectsSpec(),
+            animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
             shrinkTowards = Alignment.Top,
         ) + fadeOut(YoinMotion.fastEffectsSpec()),
     ) {

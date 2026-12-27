@@ -1,6 +1,7 @@
 package com.podspaw
 
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.ui.unit.IntSize
 import com.podspaw.ui.theme.YoinMotion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,6 +33,13 @@ class MotionAndSheetTest {
 
         assertEquals(1.0f, scrimSpec.dampingRatio, 1e-4f)
         assertEquals(900f, scrimSpec.stiffness, 1e-2f)
+    }
+
+    @Test
+    fun smoothSpatialNoBounceSpecUsesCriticallyDamped700fSpring() {
+        val spec = YoinMotion.smoothSpatialNoBounceSpec<IntSize>() as SpringSpec
+        assertEquals(1.0f, spec.dampingRatio, 1e-4f)
+        assertEquals(700f, spec.stiffness, 1e-2f)
     }
 
     @Test
