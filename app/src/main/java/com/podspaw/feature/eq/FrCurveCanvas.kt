@@ -158,17 +158,17 @@ fun FrCurveCanvas(
     val drawDelta = showDelta
     val dbRange = if (hasRawPoints || showRaw || showTarget || drawFitted) 14.0 else if (compact) 4.5 else 9.0
 
-    val rawAlpha by animateFloatAsState(
+    val rawAlphaState = animateFloatAsState(
         targetValue = if (!compact && showRaw && hasRawPoints) 1f else 0f,
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "fr_raw_alpha",
     )
-    val targetAlpha by animateFloatAsState(
+    val targetAlphaState = animateFloatAsState(
         targetValue = if (!compact && showTarget && hasTargetPoints) 1f else 0f,
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "fr_target_alpha",
     )
-    val nodesAlpha by animateFloatAsState(
+    val nodesAlphaState = animateFloatAsState(
         targetValue = if (!compact && showNodes && drawDelta) 1f else 0f,
         animationSpec = YoinMotion.fastEffectsSpec(),
         label = "fr_nodes_alpha",
@@ -211,8 +211,8 @@ fun FrCurveCanvas(
         }
     }
 
-    val bandNodes = remember(bands, activeCoeffs, safeTilt, compact, drawDelta, showNodes, nodesAlpha) {
-        if (compact || !drawDelta || (!showNodes && nodesAlpha <= 0.01f)) {
+    val bandNodes = remember(bands, activeCoeffs, safeTilt, compact, drawDelta) {
+        if (compact || !drawDelta) {
             emptyList()
         } else {
             bands.mapIndexedNotNull { idx, band ->
@@ -439,11 +439,13 @@ fun FrCurveCanvas(
             drawPath(path = arrayCurvePath, color = color, style = style)
         }
 
-        // 1. Optional Raw B&K 5128 FR (muted short-dashed)
+        // 1. Optional Raw B&K 5128 FR (muted short-dashed, draw-phase fade)
+        val rawAlpha = rawAlphaState.value
         if (!compact && hasRawPoints && rawAlpha > 0.01f) {
             drawArrayCurve(rawResponsePointsDb, rawColor.copy(alpha = rawColor.alpha * rawAlpha), rawDashedStroke)
         }
-        // 2. Optional Target Curve (tertiary long-dashed)
+        // 2. Optional Target Curve (tertiary long-dashed, draw-phase fade)
+        val targetAlpha = targetAlphaState.value
         if (!compact && hasTargetPoints && targetAlpha > 0.01f) {
             drawArrayCurve(
                 targetResponsePointsDb,
@@ -503,7 +505,8 @@ fun FrCurveCanvas(
             }
         }
 
-        // PEQ band nodes anchored onto the solid EQ curve
+        // PEQ band nodes anchored onto the solid EQ curve (draw-phase fade)
+        val nodesAlpha = nodesAlphaState.value
         if (bandNodes.isNotEmpty() && nodesAlpha > 0.01f) {
             bandNodes.forEach { node ->
                 val x = freqToX(node.freqHz, w)

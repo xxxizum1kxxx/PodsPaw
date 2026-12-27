@@ -609,11 +609,6 @@ fun AutoEqScreen() {
                         isProMode = isProMode,
                         onAddProfile = onAddBlankProfile,
                         onManageCustom = onManageCustom,
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = YoinMotion.fastEffectsSpec(),
-                            placementSpec = YoinMotion.defaultSpatialSpec(),
-                            fadeOutSpec = YoinMotion.fastEffectsSpec(),
-                        ),
                     )
                 }
                 item(key = "personal_tilt") {
@@ -621,21 +616,11 @@ fun AutoEqScreen() {
                         isProMode = isProMode,
                         onCoalescedTiltChange = scheduleCoalescedPersist,
                         onTiltGestureFinished = flushCoalescedPersist,
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = YoinMotion.fastEffectsSpec(),
-                            placementSpec = YoinMotion.defaultSpatialSpec(),
-                            fadeOutSpec = YoinMotion.fastEffectsSpec(),
-                        ),
                     )
                 }
                 item(key = "intensity_engine") {
                     IntensityAndEngineCard(
                         isProMode = isProMode,
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = YoinMotion.fastEffectsSpec(),
-                            placementSpec = YoinMotion.defaultSpatialSpec(),
-                            fadeOutSpec = YoinMotion.fastEffectsSpec(),
-                        ),
                     )
                 }
                 if (isProMode) {
@@ -658,7 +643,7 @@ fun AutoEqScreen() {
                             },
                             modifier = Modifier.animateItem(
                                 fadeInSpec = YoinMotion.fastEffectsSpec(),
-                                placementSpec = YoinMotion.defaultSpatialSpec(),
+                                placementSpec = null,
                                 fadeOutSpec = YoinMotion.fastEffectsSpec(),
                             ),
                         )
@@ -667,7 +652,7 @@ fun AutoEqScreen() {
                         HardwareEqCard(
                             modifier = Modifier.animateItem(
                                 fadeInSpec = YoinMotion.fastEffectsSpec(),
-                                placementSpec = YoinMotion.defaultSpatialSpec(),
+                                placementSpec = null,
                                 fadeOutSpec = YoinMotion.fastEffectsSpec(),
                             ),
                         )
@@ -1005,6 +990,7 @@ private fun EqHeroCard(
     }
 
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val heroGap = if (compact) 8.dp else 12.dp
     Surface(
         modifier = Modifier.fillMaxWidth().seamGraphic(),
         shape = ContinuousRoundedCornerShape(if (compact) 24.dp else 28.dp),
@@ -1013,7 +999,6 @@ private fun EqHeroCard(
     ) {
         Column(
             modifier = Modifier.padding(if (compact) 14.dp else 18.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1032,8 +1017,8 @@ private fun EqHeroCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AnimatedVisibility(
                             visible = isProMode,
-                            enter = fadeIn(YoinMotion.fastEffectsSpec()) + expandHorizontally(YoinMotion.fastSpatialSpec()),
-                            exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastSpatialSpec()),
+                            enter = fadeIn(YoinMotion.fastEffectsSpec()) + expandHorizontally(YoinMotion.fastEffectsSpec()),
+                            exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastEffectsSpec()),
                         ) {
                             Text(
                                 text = "${stringResource(R.string.eq_preamp)} ${String.format(Locale.US, "%.1f", eqSlice.projectedPreampDb)} dB",
@@ -1069,7 +1054,10 @@ private fun EqHeroCard(
                 engineMode = eqSlice.engineMode,
                 onRetryEngine = onRetryEngine,
                 onSwitchToGlobal = onSwitchToGlobal,
+                modifier = Modifier.padding(top = heroGap),
             )
+
+            Spacer(Modifier.height(heroGap))
 
             Box(
                 modifier = Modifier
@@ -1101,14 +1089,24 @@ private fun EqHeroCard(
                 )
             }
 
+            Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+
+            LogFrequencyAxisLabels(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+            )
+
             AnimatedVisibility(
                 visible = isProMode && (hasRaw || hasTarget),
-                enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-                exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+                enter = expandVertically(YoinMotion.defaultEffectsSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+                exit = shrinkVertically(YoinMotion.defaultEffectsSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
             ) {
-                // Toggleable Raw & Target overlays (solid EQ + dashed fitted curves stay visible)
+                // Toggleable Raw & Target overlays sit below the X-axis so chart & ticks stay anchored
                 FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = if (compact) 8.dp else 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
@@ -1128,12 +1126,6 @@ private fun EqHeroCard(
                     )
                 }
             }
-
-            LogFrequencyAxisLabels(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
-            )
         }
     }
 }
@@ -1183,12 +1175,13 @@ private fun EqInlineStatusBanner(
     engineMode: EqEngineMode,
     onRetryEngine: () -> Unit,
     onSwitchToGlobal: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     when (status) {
         is AutoEqEngineStatus.EngineFailed -> {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = modifier.fillMaxWidth(),
                 shape = ContinuousRoundedCornerShape(16.dp),
                 color = scheme.errorContainer,
             ) {
@@ -1238,7 +1231,7 @@ private fun EqInlineStatusBanner(
         }
         AutoEqEngineStatus.DegradedLegacyFallback -> {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = modifier.fillMaxWidth(),
                 shape = ContinuousRoundedCornerShape(16.dp),
                 color = scheme.tertiaryContainer,
             ) {
@@ -1252,7 +1245,7 @@ private fun EqInlineStatusBanner(
         }
         AutoEqEngineStatus.WaitingForPlayer -> {
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = modifier.fillMaxWidth(),
                 shape = ContinuousRoundedCornerShape(16.dp),
                 color = scheme.secondaryContainer,
             ) {
@@ -1373,8 +1366,8 @@ private fun TargetCurveCarousel(
             )
             AnimatedVisibility(
                 visible = isProMode && curveSlice.activeProfile.isBuiltIn,
-                enter = fadeIn(YoinMotion.fastEffectsSpec()) + expandHorizontally(YoinMotion.fastSpatialSpec()),
-                exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastSpatialSpec()),
+                enter = fadeIn(YoinMotion.fastEffectsSpec()) + expandHorizontally(YoinMotion.fastEffectsSpec()),
+                exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastEffectsSpec()),
             ) {
                 Surface(
                     shape = CircleShape,
@@ -1603,8 +1596,8 @@ private fun IntensityAndEngineCard(
         )
         AnimatedVisibility(
             visible = isProMode,
-            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+            enter = expandVertically(YoinMotion.defaultEffectsSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.defaultEffectsSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
             Column(
                 modifier = Modifier.padding(top = GroupedRowGap),
