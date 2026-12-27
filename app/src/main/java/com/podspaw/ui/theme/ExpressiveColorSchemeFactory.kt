@@ -4,6 +4,7 @@ import android.util.LruCache
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import dynamiccolor.ColorSpec
+import dynamiccolor.ColorSpecs
 import dynamiccolor.DynamicScheme
 import dynamiccolor.Variant
 import hct.Hct
@@ -40,15 +41,37 @@ object ExpressiveColorSchemeFactory {
     /** SPEC_2025 Expressive's tertiary chroma on phones. */
     private const val ExpressiveTertiaryChroma = 48.0
 
-    private data class Key(val primary: Int, val accent: Int?, val dark: Boolean, val contrast: Double)
+    private data class Key(
+        val primary: Int,
+        val accent: Int?,
+        val dark: Boolean,
+        val contrast: Double,
+        val tonalSpot: Boolean = false,
+    )
 
-    private val cache = LruCache<Key, ColorScheme>(24)
+    private val cache = LruCache<Key, ColorScheme>(32)
 
     fun fromSeed(
         seedArgb: Int,
         isDark: Boolean = true,
         contrastLevel: Double = 0.0,
     ): ColorScheme = fromSeeds(seedArgb, null, isDark, contrastLevel)
+
+    /**
+     * System-style (TonalSpot) scheme from a single seed, used when the user
+     * picks the calmer System color style with a custom seed palette.
+     */
+    fun fromSeedSystem(
+        seedArgb: Int,
+        isDark: Boolean = true,
+        contrastLevel: Double = 0.0,
+    ): ColorScheme {
+        val key = Key(seedArgb, null, isDark, contrastLevel, tonalSpot = true)
+        cache.get(key)?.let { return it }
+        val scheme = buildSystemScheme(seedArgb, isDark, contrastLevel).toColorScheme()
+        cache.put(key, scheme)
+        return scheme
+    }
 
     /**
      * Expressive scheme from two seeds. [accentSeedArgb] null (or a grey, or
@@ -62,11 +85,32 @@ object ExpressiveColorSchemeFactory {
     ): ColorScheme {
         // An accent that would not change tertiary keys the single-seed entry.
         val accent = accentSeedArgb?.takeIf { usableAccent(Hct.fromInt(primarySeedArgb), Hct.fromInt(it)) }
-        val key = Key(primarySeedArgb, accent, isDark, contrastLevel)
+        val key = Key(primarySeedArgb, accent, isDark, contrastLevel, tonalSpot = false)
         cache.get(key)?.let { return it }
         val scheme = buildScheme(primarySeedArgb, accent, isDark, contrastLevel).toColorScheme()
         cache.put(key, scheme)
         return scheme
+    }
+
+    private fun buildSystemScheme(seedArgb: Int, isDark: Boolean, contrastLevel: Double): DynamicScheme {
+        val source = Hct.fromInt(seedArgb)
+        val specVersion = ColorSpec.SpecVersion.SPEC_2025
+        val platform = DynamicScheme.Platform.PHONE
+        val spec = ColorSpecs.get(specVersion)
+        return DynamicScheme(
+            sourceColorHct = source,
+            variant = Variant.TONAL_SPOT,
+            isDark = isDark,
+            contrastLevel = contrastLevel,
+            platform = platform,
+            specVersion = specVersion,
+            primaryPalette = spec.getPrimaryPalette(Variant.TONAL_SPOT, source, isDark, platform, contrastLevel),
+            secondaryPalette = spec.getSecondaryPalette(Variant.TONAL_SPOT, source, isDark, platform, contrastLevel),
+            tertiaryPalette = spec.getTertiaryPalette(Variant.TONAL_SPOT, source, isDark, platform, contrastLevel),
+            neutralPalette = spec.getNeutralPalette(Variant.TONAL_SPOT, source, isDark, platform, contrastLevel),
+            neutralVariantPalette = spec.getNeutralVariantPalette(Variant.TONAL_SPOT, source, isDark, platform, contrastLevel),
+            errorPalette = spec.getErrorPalette(Variant.TONAL_SPOT, source, isDark, platform, contrastLevel),
+        )
     }
 
     private fun buildScheme(primarySeed: Int, accentSeed: Int?, isDark: Boolean, contrastLevel: Double): DynamicScheme {

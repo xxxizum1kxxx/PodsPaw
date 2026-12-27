@@ -37,9 +37,31 @@ data class PageBackdrop(
 val LocalPageBackdrop = staticCompositionLocalOf<PageBackdrop?> { null }
 
 /**
+ * Semantic surface hierarchy helpers calibrated for both Expressive and System dynamic color schemes:
+ * - Light mode: crisp elevated `surfaceContainerLowest` cards + subtle hairline border over soft tinted
+ *   wash / `surfaceContainerLow` sub-pages (matching Android 16 Material 3 Expressive contrast).
+ * - Dark mode: clear `surfaceContainerHigh` (+11 tones above `surface`) cards + `surfaceContainerHighest`
+ *   nested controls so interactive surfaces never flatten into the backdrop.
+ */
+fun ColorScheme.cardContainerColor(dark: Boolean): Color =
+    if (dark) surfaceContainerHigh else surfaceContainerLowest
+
+fun ColorScheme.cardBorderColor(dark: Boolean): Color =
+    outlineVariant.copy(alpha = if (dark) 0.28f else 0.50f)
+
+fun ColorScheme.subPageBackgroundColor(dark: Boolean): Color =
+    if (dark) surface else surfaceContainerLow
+
+fun ColorScheme.nestedControlContainerColor(dark: Boolean): Color =
+    if (dark) surfaceContainerHighest else surfaceContainer
+
+/**
  * Computes a calm, mode-tinted [PageBackdrop] when [ancAuraTint] is enabled and headphones
  * are connected. Leaves [baseBackdrop] untouched when disconnected or disabled so the user's
  * chosen seed remains intact.
+ *
+ * Wash strength is intentionally restrained so foreground cards, [modeStageColors], and
+ * [modeActivePillColors] remain unmistakably distinct against the backdrop in both Light and Dark.
  */
 fun modeTintedBackdrop(
     baseBackdrop: PageBackdrop,
@@ -52,44 +74,45 @@ fun modeTintedBackdrop(
     val dark = baseBackdrop.dark
     return when (listeningMode) {
         ListeningMode.OFF -> baseBackdrop.copy(
-            base = lerp(baseBackdrop.base, scheme.outline, 0.65f),
-            accent = lerp(baseBackdrop.accent, scheme.outlineVariant, 0.72f),
+            base = lerp(baseBackdrop.base, scheme.outline, 0.55f),
+            accent = lerp(baseBackdrop.accent, scheme.outlineVariant, 0.62f),
             surfaceContainer = scheme.surfaceContainerLow,
         )
         ListeningMode.TRANSPARENCY -> {
-            val wash = if (dark) Color(0xFF173A44) else Color(0xFFDDF4F5)
-            val accentTint = if (dark) Color(0xFF4FD1C5) else Color(0xFF28969D)
-            val accent = lerp(baseBackdrop.accent, accentTint, 0.55f)
+            val wash = if (dark) Color(0xFF122C34) else Color(0xFFE6F6F7)
+            val accentTint = if (dark) Color(0xFF42C4BA) else Color(0xFF1F878E)
+            val accent = lerp(baseBackdrop.accent, accentTint, 0.38f)
             baseBackdrop.copy(
-                base = lerp(baseBackdrop.base, accent, 0.35f),
+                base = lerp(baseBackdrop.base, accent, 0.20f),
                 accent = accent,
-                surfaceContainer = lerp(baseBackdrop.surfaceContainer, wash, 0.65f),
+                surfaceContainer = lerp(baseBackdrop.surfaceContainer, wash, 0.28f),
             )
         }
         ListeningMode.ADAPTIVE -> {
-            val wash = if (dark) Color(0xFF2B2A55) else Color(0xFFE7E4FF)
-            val accentTint = if (dark) Color(0xFF9F8CFF) else Color(0xFF5B4BC4)
-            val accent = lerp(baseBackdrop.accent, accentTint, 0.50f)
+            val wash = if (dark) Color(0xFF201F40) else Color(0xFFEFEDFF)
+            val accentTint = if (dark) Color(0xFF8F7DFF) else Color(0xFF5544BD)
+            val accent = lerp(baseBackdrop.accent, accentTint, 0.36f)
             baseBackdrop.copy(
-                base = lerp(baseBackdrop.base, accent, 0.30f),
+                base = lerp(baseBackdrop.base, accent, 0.18f),
                 accent = accent,
-                surfaceContainer = lerp(baseBackdrop.surfaceContainer, wash, 0.60f),
+                surfaceContainer = lerp(baseBackdrop.surfaceContainer, wash, 0.26f),
             )
         }
         ListeningMode.ANC -> {
-            val wash = if (dark) Color(0xFF262C5C) else Color(0xFFE1E5FF)
-            val accentTint = if (dark) Color(0xFF7D96FF) else Color(0xFF4656A8)
+            val wash = if (dark) Color(0xFF1C2248) else Color(0xFFEAEEFF)
+            val accentTint = if (dark) Color(0xFF728CFF) else Color(0xFF3E4FA6)
             baseBackdrop.copy(
                 base = baseBackdrop.base,
-                accent = lerp(baseBackdrop.base, accentTint, 0.45f),
-                surfaceContainer = lerp(baseBackdrop.surfaceContainer, wash, 0.55f),
+                accent = lerp(baseBackdrop.base, accentTint, 0.34f),
+                surfaceContainer = lerp(baseBackdrop.surfaceContainer, wash, 0.26f),
             )
         }
     }
 }
 
 /**
- * Container and content colors for the Home breathing mode stage and active mode segment.
+ * Container and content colors for the 208dp Home breathing mode stage.
+ * Tuned for a calm yet clearly silhouetted focal surface over [modeTintedBackdrop].
  */
 fun modeStageColors(
     mode: ListeningMode,
@@ -99,20 +122,50 @@ fun modeStageColors(
     dark: Boolean,
 ): Pair<Color, Color> {
     if (!connected) {
-        return scheme.surfaceContainerHigh to scheme.onSurfaceVariant
+        return (if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerHighest) to scheme.onSurfaceVariant
     }
     if (!ancAuraTint) {
         return if (mode == ListeningMode.OFF) {
-            scheme.surfaceContainerHigh to scheme.onSurfaceVariant
+            scheme.surfaceContainerHighest to scheme.onSurfaceVariant
         } else {
             scheme.primaryContainer to scheme.onPrimaryContainer
         }
     }
     return when (mode) {
-        ListeningMode.OFF -> if (dark) Color(0xFF2E3142) to Color(0xFFD5D8EA) else Color(0xFFE1E3EE) to Color(0xFF2D3042)
-        ListeningMode.TRANSPARENCY -> if (dark) Color(0xFF1E5A63) to Color(0xFFBFF2F5) else Color(0xFFC4EEF0) to Color(0xFF0E3F45)
-        ListeningMode.ADAPTIVE -> if (dark) Color(0xFF46407D) to Color(0xFFE3DEFF) else Color(0xFFDCD8FF) to Color(0xFF2A2462)
-        ListeningMode.ANC -> if (dark) Color(0xFF36418A) to Color(0xFFDDE1FF) else Color(0xFFD9DEFF) to Color(0xFF18245E)
+        ListeningMode.OFF -> if (dark) Color(0xFF2F3347) to Color(0xFFDFE2F2) else Color(0xFFD8DCEB) to Color(0xFF242838)
+        ListeningMode.TRANSPARENCY -> if (dark) Color(0xFF165E69) to Color(0xFFC7F7FB) else Color(0xFF96E3EC) to Color(0xFF00363C)
+        ListeningMode.ADAPTIVE -> if (dark) Color(0xFF433A85) to Color(0xFFE9E4FF) else Color(0xFFCFC7FF) to Color(0xFF241A63)
+        ListeningMode.ANC -> if (dark) Color(0xFF313E8E) to Color(0xFFE1E6FF) else Color(0xFFC6D0FF) to Color(0xFF15215C)
+    }
+}
+
+/**
+ * High-emphasis container and content colors for the active listening-mode button pill.
+ * Uses M3 primary-tone contrast (deep fill + white ink in Light; bright fill + deep ink in Dark)
+ * so the active mode is unmistakable against both Expressive and System backdrops.
+ */
+fun modeActivePillColors(
+    mode: ListeningMode,
+    connected: Boolean,
+    ancAuraTint: Boolean,
+    scheme: ColorScheme,
+    dark: Boolean,
+): Pair<Color, Color> {
+    if (!connected) {
+        return scheme.surfaceContainerHighest to scheme.onSurfaceVariant
+    }
+    if (!ancAuraTint) {
+        return if (mode == ListeningMode.OFF) {
+            scheme.secondary to scheme.onSecondary
+        } else {
+            scheme.primary to scheme.onPrimary
+        }
+    }
+    return when (mode) {
+        ListeningMode.OFF -> if (dark) Color(0xFFC3C7DC) to Color(0xFF1C2030) else Color(0xFF474B60) to Color(0xFFFFFFFF)
+        ListeningMode.TRANSPARENCY -> if (dark) Color(0xFF5DD8E5) to Color(0xFF00363D) else Color(0xFF006874) to Color(0xFFFFFFFF)
+        ListeningMode.ADAPTIVE -> if (dark) Color(0xFFC0B2FF) to Color(0xFF221362) else Color(0xFF5541C2) to Color(0xFFFFFFFF)
+        ListeningMode.ANC -> if (dark) Color(0xFFA3B4FF) to Color(0xFF101D5A) else Color(0xFF3949AB) to Color(0xFFFFFFFF)
     }
 }
 
@@ -130,6 +183,7 @@ internal fun appColorScheme(
     context: Context,
     dark: Boolean,
     dynamic: Boolean,
+    style: Int,
     seed: Int,
     accent: Int,
     wallpaper: SeedPair?,
@@ -137,6 +191,7 @@ internal fun appColorScheme(
     wallpaper != null -> ExpressiveColorSchemeFactory.fromSeeds(wallpaper.primary, wallpaper.accent, dark)
     dynamic ->
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    style == ThemeSettings.StyleSystem -> ExpressiveColorSchemeFactory.fromSeedSystem(seed, dark)
     else -> ExpressiveColorSchemeFactory.fromSeeds(seed, accent, dark)
 }
 
@@ -162,7 +217,7 @@ fun PodsTheme(
         if (seedOverride != null) {
             ExpressiveColorSchemeFactory.fromSeeds(seedOverride, accentOverride, dark)
         } else {
-            appColorScheme(context, dark, dynamic, seed, accent, wallpaper)
+            appColorScheme(context, dark, dynamic, style, seed, accent, wallpaper)
         }
     }
     val motionScheme = YoinMotion.expressiveMotionScheme
