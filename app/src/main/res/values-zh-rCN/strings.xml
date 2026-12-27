@@ -83,10 +83,13 @@
     <string name="eq_toggle_bypass">A/B 对比</string>
     <string name="eq_target_curve">目标曲线</string>
     <string name="eq_intensity">补偿强度</string>
+    <string name="eq_intensity_sub">按比例缩放目标曲线，不影响个性微调</string>
     <string name="eq_intensity_engine">强度与引擎</string>
     <string name="eq_preamp">前级增益</string>
     <string name="eq_auto_match">自动匹配型号</string>
+    <string name="eq_auto_match_sub">连接 AirPods 时自动切换至对应型号的目标曲线配置</string>
     <string name="eq_engine_mode">引擎模式</string>
+    <string name="eq_engine_mode_sub">全局混音作用于所有音频输出，按会话仅挂载媒体播放器</string>
     <string name="eq_engine_global">全局混音</string>
     <string name="eq_engine_session">按会话</string>
     <string name="eq_bands_title">参量频段</string>
@@ -95,6 +98,7 @@
     <string name="eq_export_apo">复制 .txt</string>
     <string name="eq_hardware_title">耳机内置三段 EQ</string>
     <string name="eq_hardware_enable">启用内置 EQ</string>
+    <string name="eq_hardware_enable_sub">耳机端芯片独立处理的三段均衡，不会反馈到上方频响图上</string>
     <string name="eq_hardware_low">低频</string>
     <string name="eq_hardware_mid">中频</string>
     <string name="eq_hardware_high">高频</string>
@@ -122,7 +126,9 @@
     <string name="eq_tilt_section">个性微调</string>
     <string name="eq_bass_shelf">低频量感</string>
     <string name="eq_spectral_tilt">频谱倾斜</string>
+    <string name="eq_spectral_tilt_sub">全频段整体倾斜度，负值更温暖、正值更明亮</string>
     <string name="eq_treble_guard">8 kHz 以上保护</string>
+    <string name="eq_treble_guard_sub">限制 8 kHz 以上过量增益，减少齿音与高频刺耳</string>
     <string name="eq_custom_peq_name">自定义 PEQ</string>
     <string name="eq_filter_peaking">峰值滤波</string>
     <string name="eq_filter_low_shelf">低频搁架</string>
@@ -143,9 +149,9 @@
     <string name="eq_curve_custom_short">自定义</string>
     <string name="eq_mode_simple">简洁</string>
     <string name="eq_mode_pro">专业</string>
-    <string name="eq_tone_section">音色微调</string>
     <string name="eq_tone_bass">低音</string>
     <string name="eq_tone_warmth">暖度</string>
+    <string name="eq_tone_warmth_sub">向左更通透偏亮，向右更温润耐听</string>
     <string name="eq_preset_balanced">均衡</string>
     <string name="eq_preset_neutral">中性</string>
     <string name="eq_preset_harman">动感</string>

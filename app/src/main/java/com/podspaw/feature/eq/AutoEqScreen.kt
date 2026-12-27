@@ -2,11 +2,15 @@ package com.podspaw.feature.eq
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -421,7 +425,9 @@ fun AutoEqScreen() {
                     contentPadding = PaddingValues(top = 0.dp, bottom = bottomInset + 24.dp),
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
-                    item(key = "hero") {
+                    item(
+                        key = "hero",
+                    ) {
                         EqHeroCard(
                             isProMode = isProMode,
                             compact = shortWindow,
@@ -444,16 +450,34 @@ fun AutoEqScreen() {
                                 isProMode = true,
                                 onAddProfile = onAddBlankProfile,
                                 onManageCustom = onManageCustom,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                    placementSpec = YoinMotion.defaultSpatialSpec(),
+                                    fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                                ),
                             )
                         }
                         item(key = "personal_tilt") {
                             PersonalTiltCard(
+                                isProMode = true,
                                 onCoalescedTiltChange = scheduleCoalescedPersist,
                                 onTiltGestureFinished = flushCoalescedPersist,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                    placementSpec = YoinMotion.defaultSpatialSpec(),
+                                    fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                                ),
                             )
                         }
                         item(key = "intensity_engine") {
-                            IntensityAndEngineCard(isProMode = true)
+                            IntensityAndEngineCard(
+                                isProMode = true,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                    placementSpec = YoinMotion.defaultSpatialSpec(),
+                                    fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                                ),
+                            )
                         }
                     }
                 }
@@ -484,25 +508,56 @@ fun AutoEqScreen() {
                                     undoBannerAction = EqUndoAction.BAND_DELETED
                                     selectedBandIndex = null
                                 },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                    placementSpec = YoinMotion.defaultSpatialSpec(),
+                                    fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                                ),
                             )
                         }
-                        item(key = "hardware_eq") { HardwareEqCard() }
+                        item(key = "hardware_eq") {
+                            HardwareEqCard(
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                    placementSpec = YoinMotion.defaultSpatialSpec(),
+                                    fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                                ),
+                            )
+                        }
                     } else {
                         item(key = "target_curve") {
                             TargetCurveCarousel(
                                 isProMode = false,
                                 onAddProfile = onAddBlankProfile,
                                 onManageCustom = onManageCustom,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                    placementSpec = YoinMotion.defaultSpatialSpec(),
+                                    fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                                ),
                             )
                         }
-                        item(key = "simple_tone") {
-                            SimpleToneCard(
+                        item(key = "personal_tilt") {
+                            PersonalTiltCard(
+                                isProMode = false,
                                 onCoalescedTiltChange = scheduleCoalescedPersist,
                                 onTiltGestureFinished = flushCoalescedPersist,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                    placementSpec = YoinMotion.defaultSpatialSpec(),
+                                    fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                                ),
                             )
                         }
                         item(key = "intensity_engine") {
-                            IntensityAndEngineCard(isProMode = false)
+                            IntensityAndEngineCard(
+                                isProMode = false,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                    placementSpec = YoinMotion.defaultSpatialSpec(),
+                                    fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                                ),
+                            )
                         }
                     }
                 }
@@ -554,18 +609,36 @@ fun AutoEqScreen() {
                         isProMode = isProMode,
                         onAddProfile = onAddBlankProfile,
                         onManageCustom = onManageCustom,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = YoinMotion.fastEffectsSpec(),
+                            placementSpec = YoinMotion.defaultSpatialSpec(),
+                            fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                        ),
+                    )
+                }
+                item(key = "personal_tilt") {
+                    PersonalTiltCard(
+                        isProMode = isProMode,
+                        onCoalescedTiltChange = scheduleCoalescedPersist,
+                        onTiltGestureFinished = flushCoalescedPersist,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = YoinMotion.fastEffectsSpec(),
+                            placementSpec = YoinMotion.defaultSpatialSpec(),
+                            fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                        ),
+                    )
+                }
+                item(key = "intensity_engine") {
+                    IntensityAndEngineCard(
+                        isProMode = isProMode,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = YoinMotion.fastEffectsSpec(),
+                            placementSpec = YoinMotion.defaultSpatialSpec(),
+                            fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                        ),
                     )
                 }
                 if (isProMode) {
-                    item(key = "personal_tilt") {
-                        PersonalTiltCard(
-                            onCoalescedTiltChange = scheduleCoalescedPersist,
-                            onTiltGestureFinished = flushCoalescedPersist,
-                        )
-                    }
-                    item(key = "intensity_engine") {
-                        IntensityAndEngineCard(isProMode = true)
-                    }
                     item(key = "bands") {
                         ParametricBandsSection(
                             selectedBandIndex = selectedBandIndex,
@@ -583,18 +656,21 @@ fun AutoEqScreen() {
                                 undoBannerAction = EqUndoAction.BAND_DELETED
                                 selectedBandIndex = null
                             },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                placementSpec = YoinMotion.defaultSpatialSpec(),
+                                fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                            ),
                         )
                     }
-                    item(key = "hardware_eq") { HardwareEqCard() }
-                } else {
-                    item(key = "simple_tone") {
-                        SimpleToneCard(
-                            onCoalescedTiltChange = scheduleCoalescedPersist,
-                            onTiltGestureFinished = flushCoalescedPersist,
+                    item(key = "hardware_eq") {
+                        HardwareEqCard(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                placementSpec = YoinMotion.defaultSpatialSpec(),
+                                fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                            ),
                         )
-                    }
-                    item(key = "intensity_engine") {
-                        IntensityAndEngineCard(isProMode = false)
                     }
                 }
             }
@@ -953,12 +1029,17 @@ private fun EqHeroCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (isProMode) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AnimatedVisibility(
+                            visible = isProMode,
+                            enter = fadeIn(YoinMotion.fastEffectsSpec()) + expandHorizontally(YoinMotion.fastSpatialSpec()),
+                            exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastSpatialSpec()),
+                        ) {
                             Text(
                                 text = "${stringResource(R.string.eq_preamp)} ${String.format(Locale.US, "%.1f", eqSlice.projectedPreampDb)} dB",
                                 style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                                 color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 10.dp),
                             )
                         }
                         Text(
@@ -1020,8 +1101,12 @@ private fun EqHeroCard(
                 )
             }
 
-            if (isProMode && (hasRaw || hasTarget)) {
-                // Toggleable Raw & Target overlays (fitted curve stays visible as primary hero)
+            AnimatedVisibility(
+                visible = isProMode && (hasRaw || hasTarget),
+                enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+                exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+            ) {
+                // Toggleable Raw & Target overlays (solid EQ + dashed fitted curves stay visible)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1260,6 +1345,7 @@ private fun TargetCurveCarousel(
     isProMode: Boolean,
     onAddProfile: () -> Unit,
     onManageCustom: (AutoEqProfile) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val modelKey = rememberPodsSlice(PodsUiState::toEqModelKey)
     val curveSlice = rememberAutoEqSlice(AutoEqUiState::toTargetCurveSlice)
@@ -1272,7 +1358,7 @@ private fun TargetCurveCarousel(
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1285,20 +1371,33 @@ private fun TargetCurveCarousel(
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(start = 8.dp),
             )
-            if (isProMode && curveSlice.activeProfile.isBuiltIn) {
+            AnimatedVisibility(
+                visible = isProMode && curveSlice.activeProfile.isBuiltIn,
+                enter = fadeIn(YoinMotion.fastEffectsSpec()) + expandHorizontally(YoinMotion.fastSpatialSpec()),
+                exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastSpatialSpec()),
+            ) {
                 Surface(
                     shape = CircleShape,
                     color = scheme.primaryContainer.copy(alpha = 0.72f),
                 ) {
-                    Text(
-                        text = curveSlice.activeProfile.targetCurve.localizedDisplayName(),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                    )
+                    val fadeSpec = YoinMotion.fastEffectsSpec<Float>()
+                    AnimatedContent(
+                        targetState = curveSlice.activeProfile.targetCurve,
+                        transitionSpec = {
+                            fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec)
+                        },
+                        label = "eq_target_tech_label",
+                    ) { curve ->
+                        Text(
+                            text = curve.localizedDisplayName(),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1319,10 +1418,17 @@ private fun TargetCurveCarousel(
                     shape = CircleShape,
                     color = if (selected) scheme.primary else scheme.cardContainerColor(dark),
                     border = if (selected) null else BorderStroke(1.dp, scheme.cardBorderColor(dark)),
-                    modifier = Modifier.clip(CircleShape).clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        PodsRepository.selectProfile(profile)
-                    },
+                    modifier = Modifier
+                        .animateItem(
+                            fadeInSpec = YoinMotion.fastEffectsSpec(),
+                            placementSpec = YoinMotion.defaultSpatialSpec(),
+                            fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                        )
+                        .clip(CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            PodsRepository.selectProfile(profile)
+                        },
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1366,6 +1472,11 @@ private fun TargetCurveCarousel(
                         color = scheme.cardContainerColor(dark),
                         border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
                         modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = YoinMotion.fastEffectsSpec(),
+                                placementSpec = YoinMotion.defaultSpatialSpec(),
+                                fadeOutSpec = YoinMotion.fastEffectsSpec(),
+                            )
                             .size(40.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onAddProfile),
@@ -1386,64 +1497,20 @@ private fun TargetCurveCarousel(
 }
 
 @Composable
-private fun SimpleToneCard(
+private fun PersonalTiltCard(
+    isProMode: Boolean,
     onCoalescedTiltChange: () -> Unit,
     onTiltGestureFinished: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val tiltSlice = rememberAutoEqSlice(AutoEqUiState::toPersonalTiltSlice)
     val tilt = tiltSlice.tilt
     val warmth = if (kotlin.math.abs(tilt.spectralTiltDbPerOct) < 0.005f) 0f else -tilt.spectralTiltDbPerOct
-    Column {
-        CalmSectionLabel(stringResource(R.string.eq_tone_section))
-        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
-            GroupedSliderRow(
-                title = stringResource(R.string.eq_tone_bass),
-                valueLabel = String.format(Locale.US, "%+.1f dB", tilt.bassShelfDb),
-                value = tilt.bassShelfDb,
-                valueRange = -6f..6f,
-                onValueChange = { v ->
-                    val snapped = if (kotlin.math.abs(v) < 0.25f) 0f else v
-                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(bassShelfDb = snapped) }
-                    onCoalescedTiltChange()
-                },
-                onValueChangeFinished = onTiltGestureFinished,
-                shape = groupedRowShape(0, 3),
-            )
-            GroupedSliderRow(
-                title = stringResource(R.string.eq_tone_warmth),
-                valueLabel = String.format(Locale.US, "%+.1f", warmth),
-                value = warmth,
-                valueRange = -1.2f..1.2f,
-                onValueChange = { v ->
-                    val snapped = if (kotlin.math.abs(v) < 0.06f) 0f else v
-                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(spectralTiltDbPerOct = -snapped) }
-                    onCoalescedTiltChange()
-                },
-                onValueChangeFinished = onTiltGestureFinished,
-                shape = groupedRowShape(1, 3),
-            )
-            GroupedSwitchRow(
-                title = stringResource(R.string.eq_treble_guard),
-                checked = tilt.trebleSmoothAbove8kHz,
-                onCheckedChange = { v -> PodsRepository.autoEq.updateTilt { it.copy(trebleSmoothAbove8kHz = v) } },
-                shape = groupedRowShape(2, 3),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PersonalTiltCard(
-    onCoalescedTiltChange: () -> Unit,
-    onTiltGestureFinished: () -> Unit,
-) {
-    val tiltSlice = rememberAutoEqSlice(AutoEqUiState::toPersonalTiltSlice)
-    val tilt = tiltSlice.tilt
-    Column {
+    Column(modifier = modifier) {
         CalmSectionLabel(stringResource(R.string.eq_tilt_section))
         Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
             GroupedSliderRow(
-                title = stringResource(R.string.eq_bass_shelf),
+                title = stringResource(if (isProMode) R.string.eq_bass_shelf else R.string.eq_tone_bass),
                 valueLabel = String.format(Locale.US, "%+.1f dB", tilt.bassShelfDb),
                 value = tilt.bassShelfDb,
                 valueRange = -6f..6f,
@@ -1456,13 +1523,20 @@ private fun PersonalTiltCard(
                 shape = groupedRowShape(0, 3),
             )
             GroupedSliderRow(
-                title = stringResource(R.string.eq_spectral_tilt),
-                valueLabel = String.format(Locale.US, "%+.2f dB/oct", tilt.spectralTiltDbPerOct),
-                value = tilt.spectralTiltDbPerOct,
+                title = stringResource(if (isProMode) R.string.eq_spectral_tilt else R.string.eq_tone_warmth),
+                subtitle = stringResource(if (isProMode) R.string.eq_spectral_tilt_sub else R.string.eq_tone_warmth_sub),
+                valueLabel = if (isProMode) {
+                    String.format(Locale.US, "%+.2f dB/oct", tilt.spectralTiltDbPerOct)
+                } else {
+                    String.format(Locale.US, "%+.1f", warmth)
+                },
+                value = if (isProMode) tilt.spectralTiltDbPerOct else warmth,
                 valueRange = -1.2f..1.2f,
                 onValueChange = { v ->
                     val snapped = if (kotlin.math.abs(v) < 0.06f) 0f else v
-                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(spectralTiltDbPerOct = snapped) }
+                    PodsRepository.autoEq.updateTilt(persistNow = false) {
+                        it.copy(spectralTiltDbPerOct = if (isProMode) snapped else -snapped)
+                    }
                     onCoalescedTiltChange()
                 },
                 onValueChangeFinished = onTiltGestureFinished,
@@ -1470,6 +1544,7 @@ private fun PersonalTiltCard(
             )
             GroupedSwitchRow(
                 title = stringResource(R.string.eq_treble_guard),
+                subtitle = stringResource(R.string.eq_treble_guard_sub),
                 checked = tilt.trebleSmoothAbove8kHz,
                 onCheckedChange = { v -> PodsRepository.autoEq.updateTilt { it.copy(trebleSmoothAbove8kHz = v) } },
                 shape = groupedRowShape(2, 3),
@@ -1481,6 +1556,7 @@ private fun PersonalTiltCard(
 @Composable
 private fun IntensityAndEngineCard(
     isProMode: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     val slice = rememberAutoEqSlice(AutoEqUiState::toIntensityAndEngineSlice)
     DisposableEffect(Unit) {
@@ -1492,33 +1568,51 @@ private fun IntensityAndEngineCard(
         }
     }
     val totalRows = if (isProMode) 3 else 1
-    Column {
-        CalmSectionLabel(
-            stringResource(if (isProMode) R.string.eq_intensity_engine else R.string.eq_intensity),
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
-            GroupedSliderRow(
-                title = stringResource(R.string.eq_intensity),
-                valueLabel = "${slice.intensityPercent}%",
-                value = slice.intensityPercent.toFloat(),
-                valueRange = 0f..150f,
-                onValueChange = {
-                    val v = it.roundToInt()
-                    if (v != slice.intensityPercent) {
-                        PodsRepository.autoEq.setIntensityPercent(v)
-                    }
-                },
-                onValueChangeFinished = {
-                    AppSettings.set(
-                        AppSettings.autoEqIntensityPercent,
-                        PodsRepository.autoEq.state.value.intensityPercent,
-                    )
-                },
-                shape = groupedRowShape(0, totalRows),
+    Column(modifier = modifier) {
+        val labelFadeSpec = YoinMotion.fastEffectsSpec<Float>()
+        AnimatedContent(
+            targetState = isProMode,
+            transitionSpec = {
+                fadeIn(labelFadeSpec) togetherWith fadeOut(labelFadeSpec)
+            },
+            label = "eq_intensity_section_label",
+        ) { pro ->
+            CalmSectionLabel(
+                stringResource(if (pro) R.string.eq_intensity_engine else R.string.eq_intensity),
             )
-            if (isProMode) {
+        }
+        GroupedSliderRow(
+            title = stringResource(R.string.eq_intensity),
+            subtitle = stringResource(R.string.eq_intensity_sub),
+            valueLabel = "${slice.intensityPercent}%",
+            value = slice.intensityPercent.toFloat(),
+            valueRange = 0f..150f,
+            onValueChange = {
+                val v = it.roundToInt()
+                if (v != slice.intensityPercent) {
+                    PodsRepository.autoEq.setIntensityPercent(v)
+                }
+            },
+            onValueChangeFinished = {
+                AppSettings.set(
+                    AppSettings.autoEqIntensityPercent,
+                    PodsRepository.autoEq.state.value.intensityPercent,
+                )
+            },
+            shape = groupedRowShape(0, totalRows),
+        )
+        AnimatedVisibility(
+            visible = isProMode,
+            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+        ) {
+            Column(
+                modifier = Modifier.padding(top = GroupedRowGap),
+                verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
+            ) {
                 GroupedSwitchRow(
                     title = stringResource(R.string.eq_auto_match),
+                    subtitle = stringResource(R.string.eq_auto_match_sub),
                     checked = slice.autoMatch,
                     onCheckedChange = {
                         PodsRepository.autoEq.setAutoMatch(it)
@@ -1528,6 +1622,7 @@ private fun IntensityAndEngineCard(
                 )
                 GroupedSegmentedRow(
                     title = stringResource(R.string.eq_engine_mode),
+                    subtitle = stringResource(R.string.eq_engine_mode_sub),
                     options = listOf(
                         stringResource(R.string.eq_engine_global),
                         stringResource(R.string.eq_engine_session),
@@ -1556,6 +1651,7 @@ private fun ParametricBandsSection(
     onOpenImport: () -> Unit,
     onExport: () -> Unit,
     onBandDeleted: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val bandsSlice = rememberAutoEqSlice(AutoEqUiState::toParametricBandsSlice)
     val profile = bandsSlice.activeProfile
@@ -1563,7 +1659,7 @@ private fun ParametricBandsSection(
     val canRestore = bandsSlice.isActiveBuiltInModified
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1797,7 +1893,9 @@ private fun ParametricBandsSection(
 }
 
 @Composable
-private fun HardwareEqCard() {
+private fun HardwareEqCard(
+    modifier: Modifier = Modifier,
+) {
     val hwSlice = rememberPodsSlice(PodsUiState::toHardwareEqSlice)
     val eqActive = rememberAutoEqSlice { it.isEffectivelyActive }
     val scope = rememberCoroutineScope()
@@ -1816,7 +1914,7 @@ private fun HardwareEqCard() {
     }
     val isStackedWarning = eqActive && connected && localHw.enabled &&
         (localHw.low != 50 || localHw.mid != 50 || localHw.high != 50)
-    Column {
+    Column(modifier = modifier) {
         CalmSectionLabel(stringResource(R.string.eq_hardware_title))
         if (isStackedWarning) {
             Surface(
@@ -1853,6 +1951,7 @@ private fun HardwareEqCard() {
         }
         GroupedSwitchRow(
             title = stringResource(R.string.eq_hardware_enable),
+            subtitle = stringResource(R.string.eq_hardware_enable_sub),
             checked = localHw.enabled,
             enabled = connected,
             onCheckedChange = { enabled ->

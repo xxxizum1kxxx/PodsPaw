@@ -1,5 +1,6 @@
 package com.podspaw.feature.eq
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,6 +28,7 @@ import com.podspaw.audio.eq.BiquadFilter
 import com.podspaw.audio.eq.GraphicEqProjector
 import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersonalTiltConfig
+import com.podspaw.ui.theme.YoinMotion
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
@@ -151,9 +153,26 @@ fun FrCurveCanvas(
     val minFreq = FR_MIN_HZ
     val maxFreq = FR_MAX_HZ
     val hasRawPoints = rawResponsePointsDb.size >= 2
+    val hasTargetPoints = targetResponsePointsDb.size >= 2
     val drawFitted = showResult && hasRawPoints
     val drawDelta = showDelta
-    val dbRange = if (showRaw || showTarget || drawFitted) 14.0 else if (compact) 4.5 else 9.0
+    val dbRange = if (hasRawPoints || showRaw || showTarget || drawFitted) 14.0 else if (compact) 4.5 else 9.0
+
+    val rawAlpha by animateFloatAsState(
+        targetValue = if (!compact && showRaw && hasRawPoints) 1f else 0f,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "fr_raw_alpha",
+    )
+    val targetAlpha by animateFloatAsState(
+        targetValue = if (!compact && showTarget && hasTargetPoints) 1f else 0f,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "fr_target_alpha",
+    )
+    val nodesAlpha by animateFloatAsState(
+        targetValue = if (!compact && showNodes && drawDelta) 1f else 0f,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "fr_nodes_alpha",
+    )
 
     val curvePoints = remember(bands, intensityPercent, tilt, compact) {
         GraphicEqProjector.sampleCurve(
@@ -192,8 +211,8 @@ fun FrCurveCanvas(
         }
     }
 
-    val bandNodes = remember(bands, activeCoeffs, safeTilt, compact, showNodes, drawDelta) {
-        if (compact || !showNodes || !drawDelta) {
+    val bandNodes = remember(bands, activeCoeffs, safeTilt, compact, drawDelta, showNodes, nodesAlpha) {
+        if (compact || !drawDelta || (!showNodes && nodesAlpha <= 0.01f)) {
             emptyList()
         } else {
             bands.mapIndexedNotNull { idx, band ->
@@ -421,12 +440,16 @@ fun FrCurveCanvas(
         }
 
         // 1. Optional Raw B&K 5128 FR (muted short-dashed)
-        if (!compact && showRaw && hasRawPoints) {
-            drawArrayCurve(rawResponsePointsDb, rawColor, rawDashedStroke)
+        if (!compact && hasRawPoints && rawAlpha > 0.01f) {
+            drawArrayCurve(rawResponsePointsDb, rawColor.copy(alpha = rawColor.alpha * rawAlpha), rawDashedStroke)
         }
         // 2. Optional Target Curve (tertiary long-dashed)
-        if (!compact && showTarget && targetResponsePointsDb.size >= 2) {
-            drawArrayCurve(targetResponsePointsDb, targetColor, targetDashedStroke)
+        if (!compact && hasTargetPoints && targetAlpha > 0.01f) {
+            drawArrayCurve(
+                targetResponsePointsDb,
+                targetColor.copy(alpha = targetColor.alpha * targetAlpha),
+                targetDashedStroke,
+            )
         }
         // 3. Fitted Resultant FR (dashed secondary, no fill)
         if (drawFitted && fittedPoints.size >= 2) {
@@ -481,19 +504,20 @@ fun FrCurveCanvas(
         }
 
         // PEQ band nodes anchored onto the solid EQ curve
-        if (bandNodes.isNotEmpty()) {
+        if (bandNodes.isNotEmpty() && nodesAlpha > 0.01f) {
             bandNodes.forEach { node ->
                 val x = freqToX(node.freqHz, w)
                 val y = dbToY(node.gainDb, h)
                 val isSelected = node.index == selectedBandIndex
                 val radius = if (isSelected) 7.dp.toPx() else 4.8.dp.toPx()
+                val ringColor = if (isSelected) nodeSelectedColor else lineColor
                 drawCircle(
-                    color = if (isSelected) nodeSelectedColor else lineColor,
+                    color = ringColor.copy(alpha = ringColor.alpha * nodesAlpha),
                     radius = radius + 2.dp.toPx(),
                     center = Offset(x, y),
                 )
                 drawCircle(
-                    color = nodeIdleColor,
+                    color = nodeIdleColor.copy(alpha = nodeIdleColor.alpha * nodesAlpha),
                     radius = radius * 0.52f,
                     center = Offset(x, y),
                 )
