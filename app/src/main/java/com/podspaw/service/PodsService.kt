@@ -250,6 +250,26 @@ class PodsService : Service() {
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
         if (!adapter.isEnabled) return
 
+        // When associated via CompanionDeviceManager, Android's AdapterServiceBinder authorizes
+        // BluetoothDevice.connect() (connectAllEnabledProfiles) which connects A2DP + HFP
+        // simultaneously without PhonePolicy's 6-second HFP delay.
+        if (CompanionDeviceBridge.isAssociated(this, address)) {
+            val allProfilesResult = runCatching {
+                val method = BluetoothDevice::class.java.getMethod("connect")
+                method.invoke(device) as? Int ?: -1
+            }
+            val code = allProfilesResult.getOrNull()
+            if (code == 0) {
+                DiagnosticsLog.log("Service", "Requested all-profile BluetoothDevice.connect ($address, force=$force) -> SUCCESS")
+                return
+            } else {
+                DiagnosticsLog.log(
+                    "Service",
+                    "All-profile connect fallback to A2DP ($address): code=$code err=${allProfilesResult.exceptionOrNull()?.message}",
+                )
+            }
+        }
+
         val listener = object : BluetoothProfile.ServiceListener {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 try {
@@ -541,6 +561,10 @@ class PodsService : Service() {
         }
 
         evaluateAudioRoute()
+        CompanionDeviceBridge.ensureObservingPresence(
+            this,
+            AppSettings.lastDeviceAddress.value.ifBlank { null },
+        )
         syncSurface()
     }
 

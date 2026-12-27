@@ -1,5 +1,9 @@
 package com.podspaw.feature.settings
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -31,9 +35,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,14 +56,19 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
+import com.podspaw.service.CompanionDeviceBridge
 import com.podspaw.service.PodsService
 import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.CalmSubPageHeader
+import com.podspaw.ui.components.GroupedActionRow
 import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.GroupedSegmentedRow
 import com.podspaw.ui.components.GroupedSliderRow
@@ -66,12 +78,15 @@ import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.groupedRowShape
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
+import com.podspaw.ui.components.rememberToast
 import com.podspaw.ui.components.seam.SeamTopPreference
 import com.podspaw.ui.components.seam.SeamTopStyle
 import com.podspaw.ui.components.seam.currentSeamTopStyle
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.useSideRail
 import com.podspaw.ui.components.widthClass
+import com.podspaw.ui.shell.LocalPreviewPodsState
+import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.MorphShape
 import com.podspaw.ui.theme.ThemeSettings
 import com.podspaw.ui.theme.YoinMotion
@@ -147,8 +162,49 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
 @Composable
 private fun ConnectionAndWearGroup() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val isPreview = LocalPreviewPodsState.current != null
+    val toast = rememberToast()
     val autoConnect by AppSettings.autoConnectEnabled.state.collectAsState()
     val earPlayPause by AppSettings.earDetectionAutoPlayPause.state.collectAsState()
+    val lastDeviceAddress by AppSettings.lastDeviceAddress.state.collectAsState()
+    val activeAddress = rememberPodsSlice { it.deviceAddress }
+    val targetAddress = activeAddress?.takeIf { it.isNotBlank() } ?: lastDeviceAddress.takeIf { it.isNotBlank() }
+
+    val cdmSupported = remember(context, isPreview) {
+        isPreview || CompanionDeviceBridge.isSupported(context)
+    }
+    var cdmLinked by remember(context, targetAddress, isPreview) {
+        mutableStateOf(
+            if (isPreview) false else CompanionDeviceBridge.isAssociated(context, targetAddress),
+        )
+    }
+    val linkedToast = stringResource(R.string.settings_companion_linked_toast)
+    val noDeviceToast = stringResource(R.string.settings_companion_no_device_toast)
+
+    val cdmLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val nowLinked = CompanionDeviceBridge.isAssociated(context, targetAddress)
+        cdmLinked = nowLinked
+        if (result.resultCode == Activity.RESULT_OK || nowLinked) {
+            CompanionDeviceBridge.ensureObservingPresence(context, targetAddress)
+            toast(linkedToast)
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, context, targetAddress, isPreview) {
+        if (isPreview) return@DisposableEffect onDispose {}
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                cdmLinked = CompanionDeviceBridge.isAssociated(context, targetAddress)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val rowCount = if (cdmSupported) 3 else 2
 
     Column {
         CalmSectionLabel(stringResource(R.string.settings_connection_wear))
@@ -162,8 +218,48 @@ private fun ConnectionAndWearGroup() {
                     DiagnosticsLog.log("Settings", "Auto-connect → $enabled")
                     if (enabled) PodsService.startIfNeeded(context)
                 },
-                shape = groupedRowShape(0, 2),
+                shape = groupedRowShape(0, rowCount),
             )
+            if (cdmSupported) {
+                GroupedActionRow(
+                    title = stringResource(R.string.settings_companion_wakeup_title),
+                    subtitle = stringResource(
+                        if (cdmLinked) R.string.settings_companion_wakeup_sub_linked
+                        else R.string.settings_companion_wakeup_sub_unlinked,
+                    ),
+                    value = if (cdmLinked) stringResource(R.string.settings_companion_linked) else null,
+                    actionText = if (cdmLinked) null else stringResource(R.string.settings_companion_link_action),
+                    onClick = if (cdmLinked) {
+                        null
+                    } else {
+                        {
+                            if (targetAddress.isNullOrBlank()) {
+                                toast(noDeviceToast)
+                            } else {
+                                CompanionDeviceBridge.requestAssociation(
+                                    context = context,
+                                    macAddress = targetAddress,
+                                    onIntentSenderReady = { sender ->
+                                        runCatching {
+                                            cdmLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                        }.onFailure { t ->
+                                            DiagnosticsLog.log("Companion", "CDM launcher failed: ${t.message}")
+                                        }
+                                    },
+                                    onAlreadyAssociated = {
+                                        cdmLinked = true
+                                        toast(linkedToast)
+                                    },
+                                    onError = { err ->
+                                        toast(err)
+                                    },
+                                )
+                            }
+                        }
+                    },
+                    shape = groupedRowShape(1, rowCount),
+                )
+            }
             GroupedSwitchRow(
                 title = stringResource(R.string.settings_ear_play_pause),
                 checked = earPlayPause,
@@ -172,7 +268,7 @@ private fun ConnectionAndWearGroup() {
                     PodsRepository.updateControls { it.copy(earDetectionHardwareEnabled = enabled) }
                     DiagnosticsLog.log("Settings", "Ear detection auto play/pause → $enabled")
                 },
-                shape = groupedRowShape(1, 2),
+                shape = groupedRowShape(rowCount - 1, rowCount),
             )
         }
     }
