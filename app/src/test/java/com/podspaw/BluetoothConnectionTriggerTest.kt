@@ -102,9 +102,33 @@ class BluetoothConnectionTriggerTest {
     }
 
     @Test
-    fun concurrentAclAndA2dpTriggersForSameDeviceAreDeduplicated() = runTest {
+    fun bareAclConnectedQueriesActiveProfilesWithoutDirectlyConnecting() = runTest {
+        var attemptCalls = 0
+        var profileQueries = 0
+        val coordinator = BluetoothEventCoordinator(
+            isAutoConnectEnabled = { true },
+            onConnectDevice = { attemptCalls++ },
+            onDisconnectDevice = {},
+            onQueryActiveProfiles = { profileQueries++ },
+        )
+
+        val airPods = BluetoothDeviceCandidate(
+            address = "aa:bb:cc:dd:ee:ff",
+            name = "AirPods Pro",
+            uuids = listOf(BluetoothAacpClient.APPLE_AAP_UUID),
+        )
+
+        // Closed-case housekeeping ACL without A2DP/HFP triggers a profile check, never direct L2CAP.
+        assertTrue(coordinator.onAclConnected(airPods))
+        assertEquals(1, profileQueries)
+        assertEquals(0, attemptCalls)
+    }
+
+    @Test
+    fun concurrentA2dpAndHeadsetProfileTriggersAreDeduplicatedAndDisconnectOnlyAfterLastProfile() = runTest {
         val sessionGate = CompletableDeferred<Unit>()
         var attemptCalls = 0
+        val disconnectedEvents = mutableListOf<String?>()
         val runner = BoundedConnectionRunner(scope = this)
 
         val coordinator = BluetoothEventCoordinator(
@@ -116,7 +140,10 @@ class BluetoothConnectionTriggerTest {
                     true
                 }
             },
-            onDisconnectDevice = { addr -> runner.cancel(addr) },
+            onDisconnectDevice = { addr ->
+                disconnectedEvents += addr
+                runner.cancel(addr)
+            },
             onQueryActiveProfiles = {},
         )
 
@@ -126,16 +153,23 @@ class BluetoothConnectionTriggerTest {
             uuids = listOf(BluetoothAacpClient.APPLE_AAP_UUID),
         )
 
-        // Simultaneous ACL_CONNECTED and A2DP STATE_CONNECTED for the same address (different casing).
-        assertTrue(coordinator.onAclConnected(airPods))
+        // Simultaneous A2DP and HEADSET STATE_CONNECTED for the same address (different casing).
+        assertTrue(
+            coordinator.onAudioProfileConnectionStateChanged(
+                profile = BluetoothProfile.A2DP,
+                state = BluetoothProfile.STATE_CONNECTED,
+                candidate = airPods,
+            ),
+        )
         runCurrent()
         assertEquals(1, attemptCalls)
         assertTrue(runner.isActiveConnection)
 
         assertTrue(
-            coordinator.onA2dpConnectionStateChanged(
-                BluetoothProfile.STATE_CONNECTED,
-                airPods.copy(address = "AA:BB:CC:DD:EE:FF"),
+            coordinator.onAudioProfileConnectionStateChanged(
+                profile = BluetoothProfile.HEADSET,
+                state = BluetoothProfile.STATE_CONNECTED,
+                candidate = airPods.copy(address = "AA:BB:CC:DD:EE:FF"),
             ),
         )
         runCurrent()
@@ -143,11 +177,35 @@ class BluetoothConnectionTriggerTest {
         // Deduplicated: still only 1 L2CAP socket attempt in flight.
         assertEquals(1, attemptCalls)
 
-        // Complete the session cleanly and verify no retry polling starts afterward.
+        // Disconnecting A2DP while HEADSET remains connected keeps the session alive.
+        assertFalse(
+            coordinator.onAudioProfileConnectionStateChanged(
+                profile = BluetoothProfile.A2DP,
+                state = BluetoothProfile.STATE_DISCONNECTED,
+                candidate = airPods,
+                connectedAddress = "AA:BB:CC:DD:EE:FF",
+                activeAttemptAddress = runner.currentAddress,
+            ),
+        )
+        assertTrue(disconnectedEvents.isEmpty())
+        assertTrue(runner.isActiveConnection)
+
+        // Disconnecting the last remaining profile (HEADSET) tears down the session immediately.
+        assertTrue(
+            coordinator.onAudioProfileConnectionStateChanged(
+                profile = BluetoothProfile.HEADSET,
+                state = BluetoothProfile.STATE_DISCONNECTED,
+                candidate = airPods,
+                connectedAddress = "AA:BB:CC:DD:EE:FF",
+                activeAttemptAddress = runner.currentAddress,
+            ),
+        )
+        assertEquals(listOf("aa:bb:cc:dd:ee:ff"), disconnectedEvents)
+        assertFalse(runner.isActiveConnection)
+
         sessionGate.complete(Unit)
         advanceUntilIdle()
         assertEquals(1, attemptCalls)
-        assertFalse(runner.isActiveConnection)
 
         advanceTimeBy(120_000L)
         runCurrent()
@@ -242,7 +300,11 @@ class BluetoothConnectionTriggerTest {
             uuids = listOf(BluetoothAacpClient.APPLE_AAP_UUID),
         )
 
-        coordinator.onAclConnected(airPods)
+        coordinator.onAudioProfileConnectionStateChanged(
+            profile = BluetoothProfile.A2DP,
+            state = BluetoothProfile.STATE_CONNECTED,
+            candidate = airPods,
+        )
         runCurrent()
         assertEquals(1, attemptCalls)
         assertTrue(runner.isActiveConnection)
@@ -297,8 +359,10 @@ class BluetoothConnectionTriggerTest {
         )
 
         // Start a retry sequence, then turn Bluetooth off.
-        coordinator.onAclConnected(
-            BluetoothDeviceCandidate("AA:11:22:33:44:55", "AirPods 4", null),
+        coordinator.onAudioProfileConnectionStateChanged(
+            profile = BluetoothProfile.A2DP,
+            state = BluetoothProfile.STATE_CONNECTED,
+            candidate = BluetoothDeviceCandidate("AA:11:22:33:44:55", "AirPods 4", null),
         )
         runCurrent()
         assertEquals(1, attemptCalls)
@@ -358,12 +422,12 @@ class BluetoothConnectionTriggerTest {
         )
 
         // A2DP proxy returns Car Audio + AirPods -> connects AirPods.
-        assertTrue(coordinator.onProfileConnectedDevices(listOf(nonAirPods, airPods)))
+        assertTrue(coordinator.onProfileConnectedDevices(listOf(nonAirPods, airPods), BluetoothProfile.A2DP))
         runCurrent()
         assertEquals(1, attemptCalls)
 
         // Headset proxy also returns the same AirPods -> deduplicated.
-        assertTrue(coordinator.onProfileConnectedDevices(listOf(airPods)))
+        assertTrue(coordinator.onProfileConnectedDevices(listOf(airPods), BluetoothProfile.HEADSET))
         runCurrent()
         assertEquals(1, attemptCalls)
 

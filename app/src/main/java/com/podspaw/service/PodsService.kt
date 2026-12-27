@@ -118,13 +118,18 @@ class PodsService : Service() {
                     val device = extractBluetoothDevice(intent) ?: return
                     val candidate = toCandidate(device) ?: return
                     rememberDevice(device)
-                    bluetoothCoordinator.onA2dpConnectionStateChanged(state, candidate)
-                }
-                BluetoothDevice.ACTION_UUID -> {
-                    val device = extractBluetoothDevice(intent) ?: return
-                    val candidate = toCandidate(device) ?: return
-                    rememberDevice(device)
-                    bluetoothCoordinator.onAclConnected(candidate)
+                    val profile = if (intent.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) {
+                        BluetoothProfile.A2DP
+                    } else {
+                        BluetoothProfile.HEADSET
+                    }
+                    bluetoothCoordinator.onAudioProfileConnectionStateChanged(
+                        profile = profile,
+                        state = state,
+                        candidate = candidate,
+                        connectedAddress = PodsRepository.state.value.deviceAddress,
+                        activeAttemptAddress = aacpClient.activeDeviceAddress,
+                    )
                 }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -225,7 +230,7 @@ class PodsService : Service() {
                             rememberDevice(device)
                             toCandidate(device)
                         }
-                        bluetoothCoordinator.onProfileConnectedDevices(candidates)
+                        bluetoothCoordinator.onProfileConnectedDevices(candidates, connectedProfile)
                     } finally {
                         runCatching { adapter.closeProfileProxy(connectedProfile, proxy) }
                     }
@@ -303,7 +308,6 @@ class PodsService : Service() {
         val externalFilter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
-            addAction(BluetoothDevice.ACTION_UUID)
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)

@@ -454,6 +454,7 @@ class BluetoothAacpClient(
                     val reason = when {
                         !PodsService.hasBluetoothPermissions(context) -> DisconnectReason.MISSING_PERMISSION
                         !adapter.isEnabled -> DisconnectReason.BLUETOOTH_OFF
+                        established -> DisconnectReason.NONE
                         else -> DisconnectReason.CONNECTION_FAILED
                     }
                     PodsRepository.onDisconnected(reason)

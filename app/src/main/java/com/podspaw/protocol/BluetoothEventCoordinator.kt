@@ -2,6 +2,7 @@ package com.podspaw.protocol
 
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothProfile
+import java.util.Locale
 import java.util.UUID
 
 data class BluetoothDeviceCandidate(
@@ -12,8 +13,8 @@ data class BluetoothDeviceCandidate(
 
 /**
  * Pure-Kotlin event coordinator for Bluetooth connection/disconnection/adapter-state events.
- * Keeps AirPods filtering, auto-connect gating, and disconnect scoping cleanly separated from
- * Android framework IPC so every transition is directly unit-testable on the JVM.
+ * Keeps AirPods filtering, audio-profile gating (A2DP/HFP), auto-connect gating, and disconnect
+ * scoping cleanly separated from Android framework IPC so every transition is unit-testable.
  */
 class BluetoothEventCoordinator(
     private val isAutoConnectEnabled: () -> Boolean,
@@ -23,22 +24,60 @@ class BluetoothEventCoordinator(
     private val onDisconnectDevice: (address: String?) -> Unit,
     private val onQueryActiveProfiles: () -> Unit,
 ) {
+    private val connectedProfilesByAddress = HashMap<String, MutableSet<Int>>()
+
+    private fun normalize(address: String): String = address.trim().uppercase(Locale.US)
+
+    /**
+     * Bare BR/EDR ACL wakes can occur while AirPods sit inside a closed charging case without
+     * attaching A2DP/HFP. Query active audio profiles instead of blindly opening L2CAP.
+     */
     fun onAclConnected(candidate: BluetoothDeviceCandidate): Boolean {
         if (!isAutoConnectEnabled()) return false
         if (!isAirPodsCandidate(candidate.name, candidate.uuids)) return false
-        onConnectDevice(candidate.address)
+        onQueryActiveProfiles()
         return true
     }
 
-    fun onA2dpConnectionStateChanged(
+    fun onAudioProfileConnectionStateChanged(
+        profile: Int,
         state: Int,
         candidate: BluetoothDeviceCandidate,
+        connectedAddress: String? = null,
+        activeAttemptAddress: String? = null,
     ): Boolean {
-        if (state != BluetoothProfile.STATE_CONNECTED) return false
-        if (!isAutoConnectEnabled()) return false
-        if (!isAirPodsCandidate(candidate.name, candidate.uuids)) return false
-        onConnectDevice(candidate.address)
-        return true
+        val norm = normalize(candidate.address)
+        return when (state) {
+            BluetoothProfile.STATE_CONNECTED -> {
+                if (!isAutoConnectEnabled()) return false
+                if (!isAirPodsCandidate(candidate.name, candidate.uuids)) return false
+                connectedProfilesByAddress.getOrPut(norm) { mutableSetOf() }.add(profile)
+                onConnectDevice(candidate.address)
+                true
+            }
+            BluetoothProfile.STATE_DISCONNECTED -> {
+                val profiles = connectedProfilesByAddress[norm]
+                profiles?.remove(profile)
+                if (profiles != null && profiles.isEmpty()) {
+                    connectedProfilesByAddress.remove(norm)
+                }
+                if (connectedProfilesByAddress[norm].isNullOrEmpty()) {
+                    val matchesConnected = connectedAddress != null &&
+                        norm == normalize(connectedAddress)
+                    val matchesAttempt = activeAttemptAddress != null &&
+                        norm == normalize(activeAttemptAddress)
+                    if (matchesConnected || matchesAttempt) {
+                        onDisconnectDevice(candidate.address)
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
     }
 
     fun onAclDisconnected(
@@ -47,15 +86,20 @@ class BluetoothEventCoordinator(
         activeAttemptAddress: String?,
     ): Boolean {
         if (deviceAddress != null) {
+            val norm = normalize(deviceAddress)
+            connectedProfilesByAddress.remove(norm)
             val matchesConnected = connectedAddress != null &&
-                deviceAddress.equals(connectedAddress, ignoreCase = true)
+                norm == normalize(connectedAddress)
             val matchesAttempt = activeAttemptAddress != null &&
-                deviceAddress.equals(activeAttemptAddress, ignoreCase = true)
+                norm == normalize(activeAttemptAddress)
             if (!matchesConnected && !matchesAttempt) {
                 return false
             }
-        } else if (connectedAddress == null && activeAttemptAddress == null) {
-            return false
+        } else {
+            connectedProfilesByAddress.clear()
+            if (connectedAddress == null && activeAttemptAddress == null) {
+                return false
+            }
         }
         onDisconnectDevice(deviceAddress)
         return true
@@ -71,14 +115,19 @@ class BluetoothEventCoordinator(
             BluetoothAdapter.STATE_TURNING_OFF,
             BluetoothAdapter.STATE_OFF,
             -> {
+                connectedProfilesByAddress.clear()
                 onDisconnectDevice(null)
             }
         }
     }
 
-    fun onProfileConnectedDevices(candidates: List<BluetoothDeviceCandidate>): Boolean {
+    fun onProfileConnectedDevices(
+        candidates: List<BluetoothDeviceCandidate>,
+        profile: Int = BluetoothProfile.A2DP,
+    ): Boolean {
         if (!isAutoConnectEnabled()) return false
         val match = candidates.firstOrNull { isAirPodsCandidate(it.name, it.uuids) } ?: return false
+        connectedProfilesByAddress.getOrPut(normalize(match.address)) { mutableSetOf() }.add(profile)
         onConnectDevice(match.address)
         return true
     }
