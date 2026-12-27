@@ -16,7 +16,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.protocol.ListeningMode
 
@@ -241,11 +244,20 @@ fun PodsTheme(
             dark = dark,
         )
     }
+    val baseHaptics = LocalHapticFeedback.current
+    val gatedHaptics = remember(baseHaptics) {
+        if (baseHaptics is GatedHapticFeedback) {
+            baseHaptics
+        } else {
+            GatedHapticFeedback(baseHaptics) { AppSettings.hapticFeedbackEnabled.value }
+        }
+    }
 
     CompositionLocalProvider(
         LocalYoinColors provides colorScheme,
         LocalPiliDark provides dark,
         LocalPageBackdrop provides backdrop,
+        LocalHapticFeedback provides gatedHaptics,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -257,6 +269,17 @@ fun PodsTheme(
                 LocalContentColor provides colorScheme.onSurface,
                 content = content,
             )
+        }
+    }
+}
+
+internal class GatedHapticFeedback(
+    private val delegate: HapticFeedback,
+    private val isEnabled: () -> Boolean,
+) : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+        if (isEnabled()) {
+            delegate.performHapticFeedback(hapticFeedbackType)
         }
     }
 }

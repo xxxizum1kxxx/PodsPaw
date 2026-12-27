@@ -229,7 +229,7 @@
     <string name="settings_playback_sub">自动连接、入耳检测与对话压低</string>
     <string name="settings_system_title">通知与系统</string>
     <string name="settings_system_sub">实时状态、低电量提醒、快捷磁贴与小组件</string>
-    <string name="settings_appearance_sub">主题、配色方案、模式光晕与顶栏样式</string>
+    <string name="settings_appearance_sub">主题、配色、触感反馈与顶栏样式</string>
     <string name="settings_value_auto">自动</string>
     <string name="settings_value_manual">手动</string>
     <string name="settings_connection_wear">连接与佩戴</string>
@@ -260,6 +260,8 @@
     <string name="seam_dots">网点</string>
     <string name="seam_cookie">曲奇</string>
     <string name="settings_anc_aura">降噪光晕配色</string>
+    <string name="settings_haptic_feedback">触感反馈</string>
+    <string name="settings_haptic_feedback_sub">按钮、滑条与页面切换的轻触振动</string>
     <string name="settings_rail_right">侧栏居右</string>
     <string name="settings_notifications">通知</string>
     <string name="settings_notif_live">实时状态</string>

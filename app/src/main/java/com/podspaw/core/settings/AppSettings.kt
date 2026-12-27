@@ -29,6 +29,7 @@ object AppSettings {
     val dynamicColor: Key<Boolean> = register("dynamic_color", true)
     val seedColor: Key<Int> = register("seed_color", 0xFF5B6BC0.toInt()) // Calm periwinkle indigo
     val ancAuraTint: Key<Boolean> = register("anc_aura_tint", true)
+    val hapticFeedbackEnabled: Key<Boolean> = register("haptic_feedback_enabled", true)
 
     // Notifications
     val liveNotificationEnabled: Key<Boolean> = register("live_notification_enabled", true)

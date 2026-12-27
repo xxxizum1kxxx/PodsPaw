@@ -229,7 +229,7 @@
     <string name="settings_playback_sub">Auto-connect, ear detection, conversation ducking</string>
     <string name="settings_system_title">Notifications &amp; system</string>
     <string name="settings_system_sub">Live status, battery alerts, Quick Settings, widgets</string>
-    <string name="settings_appearance_sub">Theme, palette, mode aura, top bar</string>
+    <string name="settings_appearance_sub">Theme, palette, haptics, top bar</string>
     <string name="settings_value_auto">Auto</string>
     <string name="settings_value_manual">Manual</string>
     <string name="settings_connection_wear">Connection &amp; wear</string>
@@ -260,6 +260,8 @@
     <string name="seam_dots">Dots</string>
     <string name="seam_cookie">Cookie</string>
     <string name="settings_anc_aura">Mode aura tint</string>
+    <string name="settings_haptic_feedback">Haptic feedback</string>
+    <string name="settings_haptic_feedback_sub">Subtle vibration for buttons, sliders, and page transitions</string>
     <string name="settings_rail_right">Side rail on right</string>
     <string name="settings_notifications">Notifications</string>
     <string name="settings_notif_live">Live status</string>

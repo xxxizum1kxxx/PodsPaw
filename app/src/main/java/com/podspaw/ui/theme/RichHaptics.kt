@@ -17,6 +17,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.podspaw.core.settings.AppSettings
 
 /**
  * Rich haptics for the few moments that deserve more than a click: a charge that
@@ -37,6 +38,7 @@ class RichHaptics internal constructor(
     private val context: Context,
     private val vibrator: Vibrator?,
     private val fallback: HapticFeedback,
+    private val isEnabled: () -> Boolean = { AppSettings.hapticFeedbackEnabled.value },
 ) {
     private val hasVibrator: Boolean = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
 
@@ -74,11 +76,24 @@ class RichHaptics internal constructor(
         }
     }
 
-    /** A light lift-off: the picture leaving the page for its own window. */
+    /** A crisp, subtle tick when navigating forward into a page. */
+    fun pageEnter() {
+        compose(fallback = HapticFeedbackType.SegmentTick) {
+            pageEnterBeats().forEach { at(it.atMs, it.primitive, it.scale) }
+        }
+    }
+
+    /** A softer, crisp tick when popping back out of a page. */
+    fun pageExit() {
+        compose(fallback = HapticFeedbackType.SegmentTick) {
+            pageExitBeats().forEach { at(it.atMs, it.primitive, it.scale) }
+        }
+    }
+
+    /** A light, crisp tick for subtle lift-off and confirmation moments. */
     fun liftOff() {
-        compose(fallback = HapticFeedbackType.GestureThresholdActivate) {
-            at(0, VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, 0.5f)
-            at(110, VibrationEffect.Composition.PRIMITIVE_TICK, 0.7f)
+        compose(fallback = HapticFeedbackType.SegmentTick) {
+            at(0, VibrationEffect.Composition.PRIMITIVE_TICK, LiftOffScale)
         }
     }
 
@@ -118,6 +133,7 @@ class RichHaptics internal constructor(
         canCompose() && runCatching { vibrator!!.areAllPrimitivesSupported(primitive) }.getOrDefault(false)
 
     private fun compose(fallback: HapticFeedbackType?, block: Builder.() -> Unit) {
+        if (!isEnabled()) return
         val played = canCompose() && play(Builder().apply(block).beats)
         if (!played && fallback != null) this.fallback.performHapticFeedback(fallback)
     }
@@ -164,6 +180,18 @@ class RichHaptics internal constructor(
     companion object {
         /** Gap between the celebration's beats; the visuals stagger by the same step. */
         const val CelebrateBeatMs = 110
+
+        internal const val PageEnterScale = 0.35f
+        internal const val PageExitScale = 0.25f
+        internal const val LiftOffScale = 0.35f
+
+        internal fun pageEnterBeats(): List<Beat> = listOf(
+            Beat(atMs = 0, primitive = VibrationEffect.Composition.PRIMITIVE_TICK, scale = PageEnterScale),
+        )
+
+        internal fun pageExitBeats(): List<Beat> = listOf(
+            Beat(atMs = 0, primitive = VibrationEffect.Composition.PRIMITIVE_TICK, scale = PageExitScale),
+        )
 
         internal fun vibrator(context: Context): Vibrator? = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

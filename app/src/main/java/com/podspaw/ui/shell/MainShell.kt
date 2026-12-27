@@ -315,7 +315,7 @@ fun MainShell(
             }
             backProgress = 0f
             popSub()
-            richHaptics.liftOff()
+            richHaptics.pageExit()
         } catch (_: CancellationException) {
             backSettle.snapTo(backProgress)
             backSettle.animateTo(0f, YoinMotion.predictiveBackSettleSpring()) {
@@ -353,34 +353,34 @@ fun MainShell(
                                     when (tab) {
                                         PodsTab.PODS -> DashboardScreen(
                                             onOpenEq = {
-                                                richHaptics.liftOff()
+                                                richHaptics.pageEnter()
                                                 currentTab = PodsTab.EQ
                                             },
                                             onOpenControls = {
-                                                richHaptics.liftOff()
+                                                richHaptics.pageEnter()
                                                 pushSub(SubDestination.CONTROLS)
                                             },
                                         )
                                         PodsTab.EQ -> AutoEqScreen()
                                         PodsTab.SETTINGS -> SettingsScreen(
                                             onOpenPlayback = {
-                                                richHaptics.liftOff()
+                                                richHaptics.pageEnter()
                                                 pushSub(SubDestination.SETTINGS_PLAYBACK)
                                             },
                                             onOpenSystem = {
-                                                richHaptics.liftOff()
+                                                richHaptics.pageEnter()
                                                 pushSub(SubDestination.SETTINGS_SYSTEM)
                                             },
                                             onOpenAppearance = {
-                                                richHaptics.liftOff()
+                                                richHaptics.pageEnter()
                                                 pushSub(SubDestination.SETTINGS_APPEARANCE)
                                             },
                                             onOpenOnboarding = {
-                                                richHaptics.liftOff()
+                                                richHaptics.pageEnter()
                                                 pushSub(SubDestination.ONBOARDING)
                                             },
                                             onOpenAdvancedDiagnostics = {
-                                                richHaptics.liftOff()
+                                                richHaptics.pageEnter()
                                                 pushSub(SubDestination.ADVANCED_DIAGNOSTICS)
                                             },
                                         )
@@ -507,11 +507,11 @@ fun MainShell(
                                 SubDestinationContent(
                                     destination = dest,
                                     onBack = {
-                                        richHaptics.liftOff()
+                                        richHaptics.pageExit()
                                         popSub()
                                     },
                                     onPush = { next ->
-                                        richHaptics.liftOff()
+                                        richHaptics.pageEnter()
                                         pushSub(next)
                                     },
                                     onOnboardingDone = {

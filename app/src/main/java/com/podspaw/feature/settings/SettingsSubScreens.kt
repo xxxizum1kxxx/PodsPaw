@@ -679,11 +679,13 @@ private fun ThemeAndColorGroup() {
 
 @Composable
 private fun EffectsAndLayoutGroup() {
+    val haptics = LocalHapticFeedback.current
     val showSideRail = useSideRail()
     val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
+    val hapticFeedback by AppSettings.hapticFeedbackEnabled.state.collectAsState()
     val railRight by SideRailRight.state.collectAsState()
     val seamStyle = currentSeamTopStyle()
-    val totalRows = if (showSideRail) 3 else 2
+    val totalRows = if (showSideRail) 4 else 3
 
     Column {
         CalmSectionLabel(stringResource(R.string.settings_effects_layout))
@@ -694,6 +696,18 @@ private fun EffectsAndLayoutGroup() {
                 onCheckedChange = { AppSettings.set(AppSettings.ancAuraTint, it) },
                 shape = groupedRowShape(0, totalRows),
             )
+            GroupedSwitchRow(
+                title = stringResource(R.string.settings_haptic_feedback),
+                subtitle = stringResource(R.string.settings_haptic_feedback_sub),
+                checked = hapticFeedback,
+                onCheckedChange = { enabled ->
+                    AppSettings.set(AppSettings.hapticFeedbackEnabled, enabled)
+                    if (enabled) {
+                        haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    }
+                },
+                shape = groupedRowShape(1, totalRows),
+            )
             GroupedSegmentedRow(
                 title = stringResource(R.string.settings_seam_style),
                 options = listOf(
@@ -703,14 +717,14 @@ private fun EffectsAndLayoutGroup() {
                 ),
                 selectedIndex = SeamTopStyle.entries.indexOf(seamStyle).coerceAtLeast(0),
                 onSelect = { idx -> SeamTopPreference.select(SeamTopStyle.entries[idx]) },
-                shape = groupedRowShape(1, totalRows),
+                shape = groupedRowShape(2, totalRows),
             )
             if (showSideRail) {
                 GroupedSwitchRow(
                     title = stringResource(R.string.settings_rail_right),
                     checked = railRight,
                     onCheckedChange = { AppSettings.set(SideRailRight, it) },
-                    shape = groupedRowShape(2, totalRows),
+                    shape = groupedRowShape(3, totalRows),
                 )
             }
         }
