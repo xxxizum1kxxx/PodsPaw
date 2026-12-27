@@ -1,8 +1,5 @@
 package com.podspaw.protocol
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-
 /**
  * Apple Accessory Communication Protocol (AACP) wire opcodes and packet codecs.
  * Verified byte-for-byte against upstream LibrePods (`AACPManager.kt`, GPL-3.0).
@@ -14,60 +11,23 @@ object AacpOpcodes {
     const val BATTERY_INFO: Byte = 0x04
     const val EAR_DETECTION: Byte = 0x06
     const val CONTROL_COMMAND: Byte = 0x09
-    const val AUDIO_SOURCE_2: Byte = 0x0C
-    const val AUDIO_SOURCE: Byte = 0x0E
     const val REQUEST_NOTIFICATIONS: Byte = 0x0F
-    const val SMART_ROUTING: Byte = 0x10
-    const val SMART_ROUTING_RESP: Byte = 0x11
-    const val SEND_CONNECTED_MAC: Byte = 0x14
     const val HEAD_TRACKING: Byte = 0x17
     const val STEM_PRESS: Byte = 0x19
     const val RENAME: Byte = 0x1A
     const val INFORMATION: Byte = 0x1D
-    const val CONNECTED_DEVICES: Byte = 0x2E
+    const val FEATURES_ACK: Byte = 0x2B
     const val PROXIMITY_KEYS_REQ: Byte = 0x30
     const val PROXIMITY_KEYS_RSP: Byte = 0x31
     const val CONVERSATION_AWARENESS: Byte = 0x4B
     const val SET_FEATURE_FLAGS: Byte = 0x4D
-    const val HEADPHONE_ACCOMMODATION: Byte = 0x53
+    const val HOST_CAPABILITIES_RSP: Byte = 0x4E
     const val CUSTOM_EQ: Byte = 0x63
-}
-
-enum class AudioSourceType(val code: Byte) {
-    NONE(0x00),
-    CALL(0x01),
-    MEDIA(0x02);
-
-    companion object {
-        fun fromCode(code: Byte): AudioSourceType? = entries.find { it.code == code }
-    }
-}
-
-data class HeadphoneAccommodationState(
-    val phoneEnabled: Boolean,
-    val mediaEnabled: Boolean,
-    val eq: FloatArray,
-) {
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is HeadphoneAccommodationState) return false
-        return phoneEnabled == other.phoneEnabled &&
-            mediaEnabled == other.mediaEnabled &&
-            eq.contentEquals(other.eq)
-    }
-
-    override fun hashCode(): Int {
-        var result = phoneEnabled.hashCode()
-        result = 31 * result + mediaEnabled.hashCode()
-        result = 31 * result + eq.contentHashCode()
-        return result
-    }
 }
 
 enum class ControlCommandId(val code: Byte) {
     MIC_MODE(0x01),
     BUTTON_SEND_MODE(0x05),
-    OWNS_CONNECTION(0x06),
     EAR_DETECTION_CONFIG(0x0A),
     LISTENING_MODE(0x0D),
     VOICE_TRIGGER(0x12),
@@ -89,13 +49,9 @@ enum class ControlCommandId(val code: Byte) {
     SOFTWARE_MUTE_CONFIG(0x27),
     CONVERSATION_DETECT_CONFIG(0x28),
     SSL(0x29),
-    HEARING_AID(0x2C),
     AUTO_ANC_STRENGTH(0x2E),
-    HPS_GAIN_SWIPE(0x2F),
-    HRM_STATE(0x30),
     IN_CASE_TONE_CONFIG(0x31),
     SIRI_MULTITONE_CONFIG(0x32),
-    HEARING_ASSIST_CONFIG(0x33),
     ALLOW_OFF_OPTION(0x34),
     SLEEP_DETECTION_CONFIG(0x35),
     ALLOW_AUTO_CONNECT(0x36),
@@ -126,12 +82,16 @@ enum class ListeningMode(val code: Byte) {
     }
 
     companion object {
+        fun fromCodeOrNull(code: Byte): ListeningMode? =
+            entries.find { it.code == code }
+
         fun fromCode(code: Byte): ListeningMode =
-            entries.find { it.code == code } ?: OFF
+            fromCodeOrNull(code) ?: OFF
     }
 }
 
 enum class BatteryComponent(val code: Byte) {
+    HEADSET(0x01),
     LEFT(0x04),
     RIGHT(0x02),
     CASE(0x08);
@@ -181,13 +141,6 @@ data class AirPodsDeviceInfo(
     val leftSerialNumber: String = "",
     val rightSerialNumber: String = "",
     val version3: String = "",
-)
-
-data class ConnectedPeerDevice(
-    val mac: String,
-    val info1: Byte,
-    val info2: Byte,
-    val type: String? = null,
 )
 
 enum class ProximityKeyType(val code: Byte) {
@@ -261,32 +214,6 @@ data class HardwareCustomEq(
     }
 }
 
-data class TransparencyConfig(
-    val enabled: Boolean = false,
-    val amplification: Float = 0f,
-    val balance: Float = 0f,
-    val tone: Float = 0f,
-    val ambientNoiseReduction: Float = 0.2f,
-    val conversationBoost: Boolean = false,
-    val ownVoiceAmplification: Float = 0.5f,
-    val leftEq: List<Float> = List(8) { 0f },
-    val rightEq: List<Float> = List(8) { 0f },
-)
-
-data class HearingAidConfig(
-    val enabled: Boolean = false,
-    val amplification: Float = 0f,
-    val balance: Float = 0f,
-    val tone: Float = 0f,
-    val ambientNoiseReduction: Float = 0.2f,
-    val conversationBoost: Boolean = false,
-    val ownVoiceAmplification: Float = 0.5f,
-    val mediaAssist: Boolean = true,
-    val phoneAssist: Boolean = true,
-    val leftAudiogram: List<Float> = List(8) { 0f },
-    val rightAudiogram: List<Float> = List(8) { 0f },
-)
-
 data class ControlCommandMessage(
     val identifier: ControlCommandId,
     val rawId: Byte,
@@ -334,9 +261,6 @@ object AacpPacketCodec {
             0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(),
         )
 
-    fun encodeOwnsConnection(owns: Boolean): ByteArray =
-        encodeControlCommand(ControlCommandId.OWNS_CONNECTION, byteArrayOf(if (owns) 0x01 else 0x00))
-
     fun startHeadTrackingPacket(): ByteArray = AacpOpcodes.HEADER + byteArrayOf(
         AacpOpcodes.HEAD_TRACKING, 0x00,
         0x00, 0x00, 0x10, 0x00, 0x10, 0x00, 0x08, 0xA1.toByte(),
@@ -350,6 +274,33 @@ object AacpPacketCodec {
         0x10, 0x02, 0x42, 0x0B, 0x08, 0x4E, 0x10, 0x02,
         0x1A, 0x05, 0x01, 0x00, 0x00, 0x00, 0x00,
     )
+
+    /** Matches LibrePods `AACPManager.createAlternateStartHeadTrackingPacket()` (default on Pro 2/3). */
+    fun alternateStartHeadTrackingPacket(): ByteArray = AacpOpcodes.HEADER + byteArrayOf(
+        AacpOpcodes.HEAD_TRACKING, 0x00,
+        0x00, 0x00, 0x10, 0x00, 0x0F, 0x00, 0x08, 0x73,
+        0x42, 0x0B, 0x08, 0x10, 0x10, 0x02, 0x1A, 0x05,
+        0x01, 0x40, 0x9C.toByte(), 0x00, 0x00,
+    )
+
+    /** Matches LibrePods `AACPManager.createAlternateStopHeadTrackingPacket()`. */
+    fun alternateStopHeadTrackingPacket(): ByteArray = AacpOpcodes.HEADER + byteArrayOf(
+        AacpOpcodes.HEAD_TRACKING, 0x00,
+        0x00, 0x00, 0x10, 0x00, 0x0F, 0x00, 0x08, 0x75,
+        0x42, 0x0B, 0x08, 0x10, 0x10, 0x02, 0x1A, 0x05,
+        0x01, 0x00, 0x00, 0x00, 0x00,
+    )
+
+    /** Matches LibrePods `isHeadTrackingData`: checks opcode `0x17` sensor frame header & min size. */
+    fun isHeadTrackingSensorFrame(frame: ByteArray): Boolean =
+        frame.size >= 70 &&
+            frame[4] == AacpOpcodes.HEAD_TRACKING &&
+            frame[6] == 0x00.toByte() &&
+            frame[7] == 0x00.toByte() &&
+            frame[8] == 0x10.toByte() &&
+            frame[9] == 0x00.toByte() &&
+            (frame[10] == 0x44.toByte() || frame[10] == 0x45.toByte()) &&
+            frame[11] == 0x00.toByte()
 
     fun encodeControlCommand(id: ControlCommandId, value: ByteArray): ByteArray {
         val out = ByteArray(AacpOpcodes.HEADER.size + 7)
@@ -394,7 +345,7 @@ object AacpPacketCodec {
     fun encodeAllowOffOption(allowed: Boolean): ByteArray =
         encodeControlToggle(ControlCommandId.ALLOW_OFF_OPTION, allowed)
 
-    fun encodeLoudSoundReduction(enabled: Boolean): ByteArray =
+    fun encodePpeToggle(enabled: Boolean): ByteArray =
         encodeControlToggle(ControlCommandId.PPE_TOGGLE_CONFIG, enabled)
 
     fun encodeSleepDetection(enabled: Boolean): ByteArray =
@@ -402,6 +353,12 @@ object AacpPacketCodec {
 
     fun encodeEarDetectionConfig(enabled: Boolean): ByteArray =
         encodeControlToggle(ControlCommandId.EAR_DETECTION_CONFIG, enabled)
+
+    fun encodeAutomaticConnectionConfig(enabled: Boolean): ByteArray =
+        encodeControlToggle(ControlCommandId.AUTOMATIC_CONNECTION_CONFIG, enabled)
+
+    fun encodeDynamicEndOfCharge(enabled: Boolean): ByteArray =
+        encodeControlToggle(ControlCommandId.DYNAMIC_END_OF_CHARGE, enabled)
 
     fun encodeOneBudAnc(enabled: Boolean): ByteArray =
         encodeControlToggle(ControlCommandId.ONE_BUD_ANC_MODE, enabled)
@@ -419,14 +376,6 @@ object AacpPacketCodec {
             ControlCommandId.CHIME_VOLUME,
             byteArrayOf(level.coerceIn(0, 100).toByte(), 0x50),
         )
-
-    /** `0x2C`: `[0x01 (enrolled), 0x01 (enabled) | 0x02 (disabled)]` (matches LibrePods `HearingAidScreen`). */
-    fun encodeHearingAidToggle(enabled: Boolean): ByteArray =
-        encodeControlCommand(ControlCommandId.HEARING_AID, byteArrayOf(0x01, if (enabled) 0x01 else 0x02))
-
-    /** `0x33`: `0x01` = enabled, `0x02` = disabled (paired with `HEARING_AID 0x2C`). */
-    fun encodeHearingAssistConfig(enabled: Boolean): ByteArray =
-        encodeControlToggle(ControlCommandId.HEARING_ASSIST_CONFIG, enabled)
 
     /** `0x01`: Automatic = 0x00, Always Right = 0x01, Always Left = 0x02 (matches LibrePods). */
     fun encodeMicMode(mode: Int): ByteArray =
@@ -494,22 +443,6 @@ object AacpPacketCodec {
         ) + bytes
     }
 
-    fun encodeHeadphoneAccommodation(eq: FloatArray, phoneEnabled: Boolean, mediaEnabled: Boolean): ByteArray {
-        require(eq.size == 8) { "EQ must have 8 floats" }
-        val header = AacpOpcodes.HEADER + byteArrayOf(
-            AacpOpcodes.HEADPHONE_ACCOMMODATION, 0x00,
-            0x84.toByte(), 0x00,
-            0x02, 0x02,
-            if (phoneEnabled) 0x01 else 0x02,
-            if (mediaEnabled) 0x01 else 0x02,
-        )
-        val buffer = ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN)
-        repeat(4) {
-            for (v in eq) buffer.putFloat(v)
-        }
-        return header + buffer.array()
-    }
-
     fun decodeControlCommand(frame: ByteArray): ControlCommandMessage? {
         var offset = 0
         while (frame.size - offset >= 4 &&
@@ -530,7 +463,7 @@ object AacpPacketCodec {
 
     fun decodeBattery(payload: ByteArray): List<BatteryReading> {
         if (payload.size < 2) return emptyList()
-        val count = (payload[0].toInt() and 0xFF).coerceIn(0, 3)
+        val count = (payload[0].toInt() and 0xFF).coerceIn(0, 4)
         val result = ArrayList<BatteryReading>(count)
         var offset = 1
         repeat(count) {
@@ -538,24 +471,59 @@ object AacpPacketCodec {
             val comp = BatteryComponent.fromCode(payload[offset])
             val level = payload[offset + 2].toInt() and 0xFF
             val status = BatteryStatus.fromCode(payload[offset + 3])
-            if (comp != null && level <= 100) {
-                result += BatteryReading(comp, level, status)
+            if (comp != null) {
+                when {
+                    status == BatteryStatus.DISCONNECTED ->
+                        result += BatteryReading(comp, level.coerceIn(0, 100), status)
+                    level <= 100 ->
+                        result += BatteryReading(comp, level, status)
+                }
             }
             offset += 5
         }
         return result
     }
 
-    fun decodeEarDetection(payload: ByteArray): EarDetectionState? {
+    /** Returns the first bud (`LEFT` or `RIGHT`) reported in `BATTERY_INFO`, which Apple orders primary-first. */
+    fun decodeBatteryPrimaryComponent(payload: ByteArray): BatteryComponent? {
+        if (payload.size < 2) return null
+        val count = (payload[0].toInt() and 0xFF).coerceIn(0, 4)
+        var offset = 1
+        repeat(count) {
+            if (offset + 4 >= payload.size) return null
+            val comp = BatteryComponent.fromCode(payload[offset])
+            if (comp == BatteryComponent.LEFT || comp == BatteryComponent.RIGHT) return comp
+            offset += 5
+        }
+        return null
+    }
+
+    fun decodeEarDetection(payload: ByteArray): EarDetectionState? =
+        decodeEarDetection(payload, primaryIsRight = false)
+
+    fun decodeEarDetection(payload: ByteArray, primaryIsRight: Boolean): EarDetectionState? {
         if (payload.size < 2) return null
         val primary = payload[0].toInt() and 0xFF
         val secondary = payload[1].toInt() and 0xFF
+        val leftByte = if (primaryIsRight) secondary else primary
+        val rightByte = if (primaryIsRight) primary else secondary
         return EarDetectionState(
-            leftInEar = primary == 0x00,
-            rightInEar = secondary == 0x00,
-            leftInCase = primary == 0x02,
-            rightInCase = secondary == 0x02,
+            leftInEar = leftByte == 0x00,
+            rightInEar = rightByte == 0x00,
+            leftInCase = leftByte == 0x02,
+            rightInCase = rightByte == 0x02,
         )
+    }
+
+    /**
+     * Returns `true` when at least one bud is out of the case (`0x01`) or in-ear (`0x00`).
+     * Excludes closed-case housekeeping (`0x02, 0x02`) and disconnected/missing buds (`0x03`).
+     */
+    fun hasBudOutOfCaseOrInEar(payload: ByteArray): Boolean {
+        if (payload.size < 2) return false
+        val b0 = payload[0].toInt() and 0xFF
+        val b1 = payload[1].toInt() and 0xFF
+        return b0 == 0x00 || b0 == 0x01 || b1 == 0x00 || b1 == 0x01
     }
 
     fun decodeListeningMode(payload: ByteArray): ListeningMode? {
@@ -614,20 +582,6 @@ object AacpPacketCodec {
         return out
     }
 
-    fun decodeConnectedDevices(frame: ByteArray): List<ConnectedPeerDevice> {
-        if (frame.size < 9 || frame[4] != AacpOpcodes.CONNECTED_DEVICES) return emptyList()
-        val count = (frame[8].toInt() and 0xFF).coerceAtMost(8)
-        val out = ArrayList<ConnectedPeerDevice>(count)
-        var offset = 9
-        repeat(count) {
-            if (offset + 8 > frame.size) return out
-            val mac = frame.copyOfRange(offset, offset + 6).joinToString(":") { "%02X".format(it) }
-            out += ConnectedPeerDevice(mac, frame[offset + 6], frame[offset + 7])
-            offset += 8
-        }
-        return out
-    }
-
     fun decodeStemPress(frame: ByteArray): Pair<StemPressType, StemPressBudType>? {
         if (frame.size < 8 || frame[4] != AacpOpcodes.STEM_PRESS) return null
         val type = StemPressType.fromCode(frame[6]) ?: return null
@@ -646,44 +600,5 @@ object AacpPacketCodec {
             return null
         }
         return frame[9]
-    }
-
-    /** Matches LibrePods `AACPManager.parseAudioSourceResponse`: MAC reversed at 6..11, type at 12. */
-    fun decodeAudioSource(frame: ByteArray): Pair<String, AudioSourceType>? {
-        if (frame.size < 13 || frame[4] != AacpOpcodes.AUDIO_SOURCE) return null
-        val mac = frame.copyOfRange(6, 12).reversedArray().joinToString(":") { "%02X".format(it) }
-        val type = AudioSourceType.fromCode(frame[12]) ?: return null
-        return mac to type
-    }
-
-    /** Matches LibrePods `AACPManager` `HEADPHONE_ACCOMMODATION` (`0x53`, 140 bytes, id `0x84`). */
-    fun decodeHeadphoneAccommodation(frame: ByteArray): HeadphoneAccommodationState? {
-        if (frame.size != 140 || frame[4] != AacpOpcodes.HEADPHONE_ACCOMMODATION || frame[6] != 0x84.toByte()) {
-            return null
-        }
-        val buf = ByteBuffer.wrap(frame, 12, 32).order(ByteOrder.LITTLE_ENDIAN)
-        val eq = FloatArray(8) { buf.float }
-        // Matches encodeHeadphoneAccommodation / sendPhoneMediaEQ byte layout: [10]=phone, [11]=media
-        return HeadphoneAccommodationState(
-            phoneEnabled = frame[10] == 0x01.toByte(),
-            mediaEnabled = frame[11] == 0x01.toByte(),
-            eq = eq,
-        )
-    }
-
-    /** Extracts peer MAC & best-effort device type from `SMART_ROUTING_RESP` (`0x11`). */
-    fun decodeSmartRoutingPeerType(frame: ByteArray): Pair<String, String>? {
-        if (frame.size < 12 || frame[4] != AacpOpcodes.SMART_ROUTING_RESP) return null
-        val sender = frame.copyOfRange(6, 12).reversedArray().joinToString(":") { "%02X".format(it) }
-        val text = frame.decodeToString()
-        val type = when {
-            "iPad" in text -> "iPad"
-            "Mac" in text -> "Mac"
-            "iPhone" in text -> "iPhone"
-            "Linux" in text -> "Linux"
-            "Android" in text -> "Android"
-            else -> return null
-        }
-        return sender to type
     }
 }

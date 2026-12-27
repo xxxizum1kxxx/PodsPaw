@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
@@ -37,13 +39,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
+import com.podspaw.feature.dashboard.listeningModeButtonWeight
 import com.podspaw.feature.dashboard.supportedListeningModes
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.PodsTheme
 import com.podspaw.ui.theme.localizedBatterySummary
-import com.podspaw.ui.theme.localizedDisplayName
+import com.podspaw.ui.theme.localizedFriendlyName
+import com.podspaw.ui.theme.nestedControlContainerColor
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.withTabularFigures
 
 /**
@@ -196,6 +201,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                                     ) {
+                                        val dark = podsIsDark()
                                         modes.forEachIndexed { idx, (mode, label) ->
                                             val checked = state.listeningMode == mode
                                             ToggleButton(
@@ -207,16 +213,18 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                                 },
                                                 colors = ToggleButtonDefaults.toggleButtonColors(
-                                                    containerColor = scheme.surfaceContainer,
-                                                    checkedContainerColor = scheme.primaryContainer,
-                                                    checkedContentColor = scheme.onPrimaryContainer,
+                                                    containerColor = scheme.nestedControlContainerColor(dark),
+                                                    contentColor = scheme.onSurfaceVariant,
+                                                    checkedContainerColor = scheme.primary,
+                                                    checkedContentColor = scheme.onPrimary,
                                                 ),
                                                 contentPadding = PaddingValues(horizontal = 4.dp),
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.weight(listeningModeButtonWeight(label)),
                                             ) {
                                                 Text(
                                                     label,
                                                     style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -232,7 +240,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                 ) {
                                     Column {
                                         Text(
-                                            text = eqState.activeProfile.targetCurve.localizedDisplayName(),
+                                            text = eqState.activeProfile.localizedFriendlyName(),
                                             style = MaterialTheme.typography.bodyMedium,
                                         )
                                         if (eqState.inCallBypass) {
@@ -248,12 +256,32 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                         enabled = !eqState.inCallBypass,
                                         onCheckedChange = { enabled ->
                                             PodsRepository.autoEq.setQuickEnabled(enabled)
+                                            AppSettings.set(AppSettings.autoEqBypassed, !enabled)
                                             if (enabled && PodsRepository.autoEq.state.value.enabled) {
                                                 AppSettings.set(AppSettings.autoEqEnabled, true)
                                             }
                                             PodsRepository.notifySettingsChanged()
                                         },
                                     )
+                                }
+                                if (state.isConnected && com.podspaw.protocol.Capability.CONVERSATION_AWARENESS in state.model.capabilities) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.toggle_conversation_awareness),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        Switch(
+                                            checked = state.conversationalAwareness,
+                                            onCheckedChange = { enabled ->
+                                                PodsRepository.setConversationalAwareness(enabled)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }

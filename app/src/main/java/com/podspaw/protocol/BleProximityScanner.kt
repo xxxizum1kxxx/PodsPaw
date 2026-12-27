@@ -10,6 +10,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.podspaw.data.DiagnosticsLog
 import java.util.Base64
@@ -27,6 +28,7 @@ data class BleProximityStatus(
     val rightInEar: Boolean,
     val lidOpen: Boolean,
     val exactPrecision: Boolean,
+    val caseFromCache: Boolean = false,
     val lastSeenMs: Long = System.currentTimeMillis(),
 )
 
@@ -82,18 +84,18 @@ object AppleProximityDecoder {
             val lByte = decrypted[if (flipped) 2 else 1].toInt() and 0xFF
             val rByte = decrypted[if (flipped) 1 else 2].toInt() and 0xFF
             val cByte = decrypted[3].toInt() and 0xFF
-            val caseCharging = (cByte and 0x80) != 0
-            val rawCaseLevel = cByte and 0x7F
-            val validCase = rawCaseLevel in 0..100 && cByte != 0xFF && !(caseCharging && rawCaseLevel == 127)
+            val leftLevel = (lByte and 0x7F).takeIf { lByte != 0xFF && it in 0..100 }
+            val rightLevel = (rByte and 0x7F).takeIf { rByte != 0xFF && it in 0..100 }
+            val caseLevel = (cByte and 0x7F).takeIf { cByte != 0xFF && it in 0..100 }
             return BleProximityStatus(
                 address = address,
                 modelName = modelName,
-                leftBattery = (lByte and 0x7F).takeIf { it in 0..100 },
-                rightBattery = (rByte and 0x7F).takeIf { it in 0..100 },
-                caseBattery = rawCaseLevel.takeIf { validCase },
-                leftCharging = (lByte and 0x80) != 0,
-                rightCharging = (rByte and 0x80) != 0,
-                caseCharging = caseCharging,
+                leftBattery = leftLevel,
+                rightBattery = rightLevel,
+                caseBattery = caseLevel,
+                leftCharging = leftLevel != null && (lByte and 0x80) != 0,
+                rightCharging = rightLevel != null && (rByte and 0x80) != 0,
+                caseCharging = caseLevel != null && (cByte and 0x80) != 0,
                 leftInEar = leftInEar,
                 rightInEar = rightInEar,
                 lidOpen = lidOpen,
@@ -115,15 +117,19 @@ object AppleProximityDecoder {
             else -> null
         }
 
+        val leftBattery = nibToPct(leftNib)
+        val rightBattery = nibToPct(rightNib)
+        val caseBattery = nibToPct(caseNib)
+
         return BleProximityStatus(
             address = address,
             modelName = modelName,
-            leftBattery = nibToPct(leftNib),
-            rightBattery = nibToPct(rightNib),
-            caseBattery = nibToPct(caseNib),
-            leftCharging = if (flipped) (flags and 0x02) != 0 else (flags and 0x01) != 0,
-            rightCharging = if (flipped) (flags and 0x01) != 0 else (flags and 0x02) != 0,
-            caseCharging = (flags and 0x04) != 0,
+            leftBattery = leftBattery,
+            rightBattery = rightBattery,
+            caseBattery = caseBattery,
+            leftCharging = leftBattery != null && (if (flipped) (flags and 0x02) != 0 else (flags and 0x01) != 0),
+            rightCharging = rightBattery != null && (if (flipped) (flags and 0x01) != 0 else (flags and 0x02) != 0),
+            caseCharging = caseBattery != null && (flags and 0x04) != 0,
             leftInEar = leftInEar,
             rightInEar = rightInEar,
             lidOpen = lidOpen,
@@ -144,7 +150,11 @@ class BleProximityScanner(
     private var scanner: BluetoothLeScanner? = null
     private var callback: ScanCallback? = null
     private val trustedAddresses = mutableSetOf<String>()
-    private val lastValidCaseBattery = mutableMapOf<String, Int>()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var lidCloseRunnable: Runnable? = null
+    private var lastVerifiedStatus: BleProximityStatus? = null
+    private var lastValidCaseBattery: Int? = null
+    private val lastLoggedSummary = mutableMapOf<String, String>()
     @Volatile private var irk: ByteArray? = null
     @Volatile private var encKey: ByteArray? = null
 
@@ -230,6 +240,8 @@ class BleProximityScanner(
 
     @SuppressLint("MissingPermission")
     fun stop() {
+        lidCloseRunnable?.let { handler.removeCallbacks(it) }
+        lidCloseRunnable = null
         val cb = callback
         callback = null
         val leScanner = scanner
@@ -237,6 +249,20 @@ class BleProximityScanner(
         if (cb != null) {
             runCatching { leScanner?.stopScan(cb) }
         }
+    }
+
+    private fun scheduleLidCloseTimeout() {
+        lidCloseRunnable?.let { handler.removeCallbacks(it) }
+        val r = Runnable {
+            val prev = lastVerifiedStatus ?: return@Runnable
+            if (prev.lidOpen) {
+                val closed = prev.copy(lidOpen = false, lastSeenMs = System.currentTimeMillis())
+                lastVerifiedStatus = closed
+                onStatus(closed)
+            }
+        }
+        lidCloseRunnable = r
+        handler.postDelayed(r, LID_CLOSE_TIMEOUT_MS)
     }
 
     private fun handleScanResult(result: ScanResult) {
@@ -250,12 +276,40 @@ class BleProximityScanner(
         }
         val decoded = AppleProximityDecoder.decode(addr, data, encKey) ?: return
         val merged = if (decoded.caseBattery != null) {
-            lastValidCaseBattery[addr] = decoded.caseBattery
+            lastValidCaseBattery = decoded.caseBattery
             decoded
         } else {
-            val cachedCase = lastValidCaseBattery[addr]
-            if (cachedCase != null) decoded.copy(caseBattery = cachedCase) else decoded
+            val cachedCase = lastValidCaseBattery
+            if (cachedCase != null) {
+                decoded.copy(caseBattery = cachedCase, caseCharging = false, caseFromCache = true)
+            } else {
+                decoded.copy(caseCharging = false)
+            }
+        }
+        lastVerifiedStatus = merged
+        if (merged.lidOpen) {
+            scheduleLidCloseTimeout()
+        } else {
+            lidCloseRunnable?.let { handler.removeCallbacks(it) }
+            lidCloseRunnable = null
+        }
+        val summary = "L=${merged.leftBattery}(c=${merged.leftCharging}) R=${merged.rightBattery}(c=${merged.rightCharging}) " +
+            "C=${merged.caseBattery}(c=${merged.caseCharging},cache=${merged.caseFromCache}) " +
+            "lid=${merged.lidOpen} exact=${merged.exactPrecision}"
+        if (lastLoggedSummary[addr] != summary) {
+            lastLoggedSummary[addr] = summary
+            val rawTail = if (merged.exactPrecision && data.size > 20) {
+                encKey?.let { BluetoothCryptography.decryptProximityTail(data, it) }
+                    ?.take(4)?.joinToString(" ") { "%02X".format(it) }
+            } else {
+                null
+            }
+            Log.d("PodsPawBLE", "ADV $addr $summary${if (rawTail != null) " dec[0..3]=[$rawTail]" else ""}")
         }
         onStatus(merged)
+    }
+
+    companion object {
+        private const val LID_CLOSE_TIMEOUT_MS = 3500L
     }
 }

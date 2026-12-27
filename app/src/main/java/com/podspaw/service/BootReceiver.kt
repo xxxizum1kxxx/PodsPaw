@@ -1,6 +1,9 @@
 package com.podspaw.service
 
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -23,12 +26,26 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             -> {
-                PodsService.startIfNeeded(context)
+                PodsService.startIfNeeded(context, fromBackground = true)
             }
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
                 val device = extractBluetoothDevice(intent) ?: return
                 if (BluetoothAacpClient.isAirPodsDevice(device)) {
-                    PodsService.startForDevice(context, device)
+                    PodsService.startForDevice(context, device, fromBackground = true)
+                }
+            }
+            BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
+            BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
+            -> {
+                val state = intent.getIntExtra(
+                    BluetoothProfile.EXTRA_STATE,
+                    BluetoothProfile.STATE_DISCONNECTED,
+                )
+                if (state == BluetoothProfile.STATE_CONNECTED || state == BluetoothProfile.STATE_CONNECTING) {
+                    val device = extractBluetoothDevice(intent) ?: return
+                    if (BluetoothAacpClient.isAirPodsDevice(device)) {
+                        PodsService.startForDevice(context, device, fromBackground = true)
+                    }
                 }
             }
         }

@@ -1,83 +1,98 @@
 # PodsPaw — Design Document
 
-> **"Familiar in spirit, distinct in form"** — PodsPaw brings the expressive, airy spirit of **Yoin** and **PiliPaw** to AirPods management on Android (`minSdk 31`), reimagining **LibrePods** from the ground up with Jetpack Compose, Material 3 Expressive, a built-in **Auto-EQ Studio** (JM-1 / Harman / custom PEQ), and a quiet, single-channel notification model.
+> **"Calm in form, expressive in motion"** — PodsPaw brings the quiet, tactile clarity of **Yoin** and **PiliPaw** to AirPods management on Android (`minSdk 31`), pairing Jetpack Compose and Material 3 Expressive with a built-in **Auto-EQ** (JM-1 / Harman / custom PEQ) and a silent, single-channel notification model.
 
 ## 1. Design Inheritance vs. PodsPaw Identity
 
 | Dimension | Inherited from Yoin / PiliPaw | Uniquely PodsPaw |
 |---|---|---|
-| **Color** | Dual-seed `ExpressiveColorSchemeFactory` (`SPEC_2025 SchemeExpressive`), spring-animated scheme washes, M3 tokens only, zero hard-coded colors except scrims. | Living aura palette shifts subtly with Noise Control mode (calm slate-blue for **ANC**, sunlit clear tint for **Transparency**, responsive organic blend for **Adaptive**, quiet neutral for **Off**). |
-| **Typography** | **Google Sans Flex** (`400/500/600/700` + variable) via `MaterialTheme.typography.*`, zero bare `TextStyle()`, zero manual `letterSpacing`. | Tabular numeric styling for live battery percentages, dB gains, Q-factors, and frequency labels. |
-| **Shape & Surfaces** | Flat tonal color blocks (`surfaceContainer*`), continuous rounded corners (`ContinuousRoundedCornerShape`), zero `HorizontalDivider`, zero strokes/shadows/blur soup. | Asymmetric bento cards with generous spacing (8dp / 2dp inside groups, 24dp between groups with crisp section titles). |
-| **Motion** | Spring-only `YoinMotion` (`MaterialTheme.motionScheme`), zero raw `tween()` outside platform page transitions, every position/size/state change animates. | Morphing `MaterialShapes` aura behind the AirPods Hero Stage; spring-interpolated 31-band logarithmic Frequency Response curve on the Auto-EQ canvas. |
-| **Icons** | `YoinSymbols` (`third_party/yoin-symbols`) everywhere; zero `material-icons`. | Custom flat geometric **PodsPaw** adaptive launcher icon (twin buds + paw-pad acoustics) and theme-harmonized Canvas hardware illustrations for every AirPods generation. |
-| **Top Bar & Chrome** | `SeamTide` top-bar seam dissolve, `FloatingNavBar` (Compact), `SideRail` (Medium landscape / Expanded), predictive back transitions. | Compact 3-tab shell: **Pods** / **Auto-EQ** / **Settings**. |
-| **Notifications** | — | Single silent `podspaw_live_status` channel while connected + optional once-per-cycle `podspaw_battery_alert` channel. Zero `"Useless notification"` placeholders, zero socket-error spam. |
+| **Color** | Dual-seed `ExpressiveColorSchemeFactory` (`SPEC_2025 SchemeExpressive`), M3 tokens only, zero hard-coded colors except scrims and brand launcher canvas. | Mode-tinted page wash (`modeTintedBackdrop`) and breathing stage palette shift subtly across **Off**, **Transparency**, **Adaptive**, and **ANC** when Mode Aura Tint is enabled, without rebuilding the `ColorScheme`. |
+| **Typography** | **Google Sans Flex** (`400/500/600/700` + variable) via `MaterialTheme.typography.*`, zero bare `TextStyle()`, zero manual `letterSpacing`. | Tabular numeric styling for live battery percentages, dB gains, Q-factors, head-tracking angles, and frequency labels. |
+| **Shape & Surfaces** | Flat tonal blocks (`surfaceContainer*`), continuous rounded corners (`ContinuousRoundedCornerShape`), zero `HorizontalDivider`, zero strokes/shadows/blur soup. | Connected tonal rows inside groups (`24.dp` outer corners, `6.dp` inner corners, `2.dp` `GroupedRowGap`); generous vertical spacing (`20–24.dp`) between groups. |
+| **Motion** | Spring-only `YoinMotion` (`MaterialTheme.motionScheme`), zero raw `tween()` outside platform page transitions. | Morphing `MaterialShapes` breathing stage on Home (`Circle` / `SoftBurst` / `Clover4Leaf` / `Cookie9Sided`) with underdamped spring transitions and slow rotation; deferred animated `State` reads inside `drawWithCache` / `graphicsLayer`. |
+| **Icons** | `YoinSymbols` (`third_party/yoin-symbols`) everywhere; zero `material-icons`. | Custom round-pod paw adaptive launcher icon (`V1`, 38% crescent, Quiet Indigo `#1D2445`) and matching animated splash screen. |
+| **Top Bar & Chrome** | `SeamTide` top-bar seam dissolve, `PodsFloatingNavBar` (Compact), `PodsSideRail` (Medium landscape / Expanded), predictive back transitions. | Plain 3-tab shell: **Pods** / **Auto-EQ** / **Settings** (`耳机` / `自动 EQ` / `设置`). |
+| **Notifications** | — | Single silent `podspaw_live_status` channel while connected + optional once-per-cycle `podspaw_battery_alert` channel. Zero placeholder spam. |
 
-## 2. Core Surfaces & LibrePods Feature Parity
+## 2. Six Restraint Rules (All Pages)
 
-Every LibrePods feature has an intentional home inside PodsPaw:
+1. **Icons only in chrome & icon buttons**: Navigation bar/rail items and explicit icon buttons (`Back`, `Add`, `Delete`, `Close`, band steppers, edit preset). Zero decorative icons on cards, rows, notices, or headers.
+2. **No status dots, arrows, or emoji**: Except the single connection dot in the Home header, express state with quiet text or an M3 `Switch`. Zero trailing chevrons/arrows and zero decorative emoji.
+3. **Calm section labels**: One line of small `primary`-colored text (`CalmSectionLabel`), never ALL-CAPS and never with manual `letterSpacing`.
+4. **Connected tonal groups**: Rows inside a group use `groupedRowShape(index, count)` (`24.dp` outer, `6.dp` inner) separated by `GroupedRowGap` (`2.dp`). Groups are separated by generous vertical space.
+5. **Standard controls only**: Single/multi choices use connected text-only `ToggleButton` groups; toggles use M3 `Switch`; numeric controls use `GroupedSliderRow`. No invented 2D pads, lenses, pillars, matrices, or arc knobs.
+6. **One accent block per screen, zero engineering strings**: Keep telemetry (`AACP`, `BLE 1%`, firmware, serial numbers, ROM state) out of Home/Controls/Auto-EQ; place it in **Settings › Hardware info** (`ModalBottomSheet`) and **Advanced & diagnostics**.
+
+## 3. Core Surfaces & Feature Parity
 
 ### Tab 1: Pods (`feature/dashboard`)
-- **Living AirPods Hero Stage**: Morphing `MaterialShapes` backdrop (`Cookie` / `Clover` / `SoftBurst` / `Pill`) + dynamic vector/Canvas hardware illustration for the detected model (AirPods Pro 2 USB-C/Lightning, AirPods Pro 3, AirPods Pro 1, AirPods 1–4, AirPods Max) + device name + live connection & wearing-state chips.
-- **Noise Control Connected Group**: `Off` / `Transparency` / `Adaptive` / `ANC` with rich haptics and animated selection. Inline **Adaptive Strength** slider smoothly expands when `Adaptive` is active.
-- **Staggered Battery Bento**: Left bud, Right bud, and Charging Case as distinct rounded tonal blocks with animated level bars, charging pulse, and in-ear indicator.
-- **Auto-EQ Quick Card**: Live miniature FR correction curve, active target badge (e.g. `Pro 2 → JM-1`), one-tap A/B bypass toggle, and jump to Auto-EQ Studio.
-- **Smart Audio Multi-Select Group**: `Conversational Awareness`, `Personalized Volume`, `Loud Sound Reduction`.
-- **Feature Entry Blocks**:
-  - **Controls & Gestures** (`feature/controls`): Press & Hold (Left/Right), Call Controls, Camera Control, Head Tracking & Head Gestures (with live 3D orientation indicator), Microphone Side, Accessibility (press speed, press-and-hold duration, single-bud ANC, swipe volume & speed), Rename AirPods.
-  - **Hearing & Transparency** (`feature/hearing`): Transparency Customization (amplification, balance, tone, ambient noise reduction, conversation boost), Hearing Aid & Adjustments, Hearing Test / Audiogram update, Hearing Protection.
-  - **Hardware Info & Connection**: Firmware, serial/model numbers, vendor/Xposed capability state, battery/ANC widgets & QS tile entry.
+- **H1 Two-Line Header**: Small status line (single dot + `Connected` / `Connecting` / `Disconnected`) above the device name large title. Zero engineering pills, firmware badges, or battery summaries in the header.
+- **S1 Breathing Mode Stage**: One large morphing shape floating directly on the mode-tinted page wash (no card frame), displaying the current listening mode name. Horizontal swipe steps listening modes. Disconnected state renders a quiet neutral circle with **Preview mode** and **Reconnect** actions.
+  - **Off**: `Circle` (still)
+  - **Transparency**: `SoftBurst` (8-lobe, slow spin)
+  - **Adaptive**: `Clover4Leaf` (4-lobe, slow spin)
+  - **ANC**: `Cookie9Sided` (9-lobe, slow spin)
+- **Mode Control & Adaptive Strength**: One connected text-only `ToggleButton` group beneath the stage; inline **Adaptive strength** slider expands smoothly only when `Adaptive` is active (coalesced with `SliderWriteCoalescer`).
+- **Quiet Battery Columns**: Three cardless, iconless columns for Left, Right, and Case (single column for AirPods Max): small label, tabular percentage, and thin progress bar.
+- **Lower Sections**: Calm **Auto-EQ** quick row (profile name, mini curve, toggle), **Smart Audio** connected text-only toggle group (`Conversational Awareness`, `Personalized Volume`), and one full-width text-only entry block (**Controls & Gestures**) without icons or arrows.
 
-### Tab 2: Auto-EQ Studio (`feature/eq`)
-- **Interactive Logarithmic FR Canvas**: 20 Hz–20 kHz, -15 dB to +15 dB, plotting the composite RBJ biquad compensation curve, preamp headroom line, and selectable/draggable PEQ nodes.
-- **Smart Model Matching**: Auto-detects connected AirPods model (`AirPods Pro 2`, `AirPods Pro 3`, `AirPods Pro 1`, `AirPods 4 ANC`, `AirPods Max`) and applies the selected target curve automatically when audio routes to AirPods (auto-bypasses on disconnect or phone speaker route).
-- **Target Curves**: Built-in B&K 5128 / AutoEQ-grounded presets including **JM-1 (5128 Tilt)**, **JM-1 Neutral**, **Harman IE 2019v2**, **Reference Flat**, **Warm Vocal**, **Smooth Treble**.
-- **Intensity Morph Slider (0%–150%)**: Scale how strongly the compensation pulls your AirPods toward the target curve while maintaining safe automatic preamp headroom.
-- **Parametric Band Editor**: Add, edit, delete, toggle `Peaking` / `LowShelf` / `HighShelf` filters; import/export standard Equalizer APO / Squiglink / AutoEQ `.txt` presets.
-- **Engine Modes**: Global Mix (`sessionId = 0`) and Per-Session (`ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION`), Poweramp Equalizer style, with Android `DynamicsProcessing` 31-band PostEQ + `-0.5 dB` safety limiter (and graceful `Equalizer` fallback).
-- **Hardware 3-Band EQ (`CustomEq`)**: Direct access to AirPods' built-in Low / Mid / High hardware EQ packet.
+### Sub-page: Controls & Gestures (`feature/controls`)
+Organized as a calm 4-group hub with dedicated Level-2 sub-pages (pushed via the multi-level `SubDestination` navigation stack with parent-revealing predictive back):
+- **Press & hold**: Left/Right stem actions (`Noise control` / `Assistant`) and listening-mode cycle mask.
+- **Gestures & interaction**:
+  - **Head tracking & gestures** (Level-2 `HeadTrackingScreen`): concentric live head-tracking dome reticle with tabular Pitch / Yaw / Roll readouts, calibration status, `Head tracking` switch (auto-stopped on exit), and `Head gestures` switch with nested `Head gesture sound cues` toggle.
+  - **Press timing & touch** (Level-2 `StemTimingScreen`): `Press speed`, `Hold duration`, and model-gated `Volume swipe` with nested `Volume swipe speed`.
+  - Model-gated `Reverse Digital Crown` switch (AirPods Max).
+- **Calls & audio**:
+  - **Calls & microphone** (Level-2 `CallsAndMicScreen`): call actions (answer/mute/end) and microphone side (`Automatic` / `Right` / `Left`).
+  - Coalesced `Tone volume` slider, `One-bud ANC`, `Allow Off mode`, and AirPods Pro 3 `Hearing Protection (PPE)` switches.
+- **Device & battery**: `Pause on sleep`, `Optimized battery charging`, `Device name` (opens `ModalBottomSheet` rename editor), and `Disconnect AirPods` (shows a toast directing users to Bluetooth settings to disconnect audio).
+
+### Tab 2: Auto-EQ (`feature/eq`)
+- **Signature Visual**: Interactive logarithmic **FR Curve Canvas** (`20 Hz – 20 kHz`, `-15 dB` to `+15 dB`) with 4 toggleable curve layers (Raw, Target, Delta, Result) and draggable PEQ nodes in Pro mode.
+- **Simple / Pro Modes**: Connected segmented toggle in the header.
+- **Grouped Tonal Rows**: Target curve chips (built-in B&K 5128 / AutoEQ presets + custom presets), **Tone / Personal JM-1 tilt** sliders & treble guard switch, **Intensity & engine** (`0%–150%` intensity slider, Auto-match switch, Global / Per-session segmented control in Pro mode), **Parametric bands** (connected tonal list, import/export Equalizer APO `.txt`, add/edit/delete/undo), and **Hardware 3-band EQ** (master switch collapsing coalesced Low/Mid/High sliders and Reset row when disabled).
 
 ### Tab 3: Settings (`feature/settings`)
-- **Appearance**: Theme mode (System / Light / Dark), Color style (Expressive dual-seed / System dynamic / Custom seed + accent), Side Rail side on tablets.
-- **Notifications**: Live status card toggle, compact inline actions toggle (ANC cycle / Auto-EQ toggle), Low-battery alert toggle (< 15%, once per discharge cycle), Optional silent standby monitor toggle.
-- **Connection & Root/Xposed**: Bluetooth L2CAP/AACP status, Rootless/ColorOS/Pixel compatibility badge, Xposed/Vector status, Troubleshooting guide.
-- **Diagnostics & Logs**: Viewable/copyable diagnostic snapshot and crash log (Pawify rule A4).
-- **About & Version**: Version name, build code, Git commit hash (Pawify rule A3), Open Source Licenses & Attributions (LibrePods GPL-3.0, Yoin, PiliPaw, yoin-symbols).
-- **Onboarding (`feature/onboarding`)**: Smooth first-run flow for Bluetooth/Notification permissions on Android 12+, device compatibility check, and privacy note.
+Pure grouped tonal lists with zero hero graphics, organized as a 3-group hub routing to focused Level-2 sub-pages:
+- **Preferences**:
+  - **Playback & connection** (Level-2 `PlaybackSettingsScreen`): **Connection & wear** (`Auto-connect`, `Ear detection playback`) and **Conversation awareness** (`Pause media while speaking`, nested `Relative volume ducking` and `Duck target volume` slider).
+  - **Notifications & system** (Level-2 `SystemSettingsScreen`): **Status notifications** (`Live status`, `Inline controls`, `Silent standby`), **Battery alerts** (`Low battery alert`, nested `Low battery threshold` slider), and **Quick Settings & widgets** (`Quick Settings tile tap`, `Show phone battery in widget`).
+  - **Appearance** (Level-2 `AppearanceSettingsScreen`): **Theme & color** (`Theme`, `Dynamic color`, `Color style`, morphing `Seed palette` swatches) and **Effects & layout** (`Mode aura tint`, `Top-bar seam`, tablet `Side rail on right`).
+- **Diagnostics**:
+  - **Hardware info** (`ModalBottomSheet` backed by isolated `HardwareInfoSlice`): model name, model number, firmware versions, hardware revision, serial numbers (case, left, right), link status (`AACP`, `BLE 1%`), and ROM / Hidden API summary.
+  - **Advanced & diagnostics** (`AdvancedDiagnosticsScreen`): **Compatibility** (ROM, Hidden API), **Testing** (single home for `Preview mode`), and **Diagnostics** live log console (copy, share, clear).
+- **About**: Version (tap to copy), Open source licenses (`ModalBottomSheet`), Setup guide (`OnboardingScreen`).
 
-## 3. Adaptive Layout Breakpoints
+## 4. Adaptive Layout Breakpoints
 
 Priority order:
-1. **Height < 480dp** (landscape phone): keep bottom `FloatingNavBar`, compact spacing.
-2. **Compact (< 600dp)**: single-column scrolling bento + `FloatingNavBar`.
-3. **Medium (600–840dp)**: `SideRail` in landscape; generous centered reading width (`max = 840dp`) in portrait.
-4. **Expanded (≥ 840dp)**: persistent `SideRail` + two-pane layouts on Dashboard (Hero/ANC/Battery left, Auto-EQ/Smart Audio/Entries right), Auto-EQ (FR Canvas/Targets left, Band Editor/Import right), and Settings (Category list left, Detail pane right).
+1. **Height < 480dp** (landscape phone): compact spacing, two-column scrolling panes where helpful, keep bottom `PodsFloatingNavBar`.
+2. **Compact (< 600dp)**: single-column scrolling layout + `PodsFloatingNavBar`.
+3. **Medium (600–840dp)**: `PodsSideRail` in landscape; centered reading width in portrait.
+4. **Expanded (>= 840dp)**: persistent `PodsSideRail` + balanced two-pane layouts on Pods, Controls, Auto-EQ, Settings, and Advanced Diagnostics.
 
-## 4. Notification Architecture (Elegance Over Noise)
-
-LibrePods creates 3 channels including a persistent `"Useless notification, disable it by clicking on it."` foreground notice and previously risked heads-up socket-error spam.
+## 5. Notification Architecture
 
 PodsPaw uses **2 clean channels**:
-1. `podspaw_live_status` (`IMPORTANCE_LOW`, silent, no badge, no vibration):
-   - Active **only** while AirPods are connected (or if the user explicitly opts into silent standby monitoring).
-   - Title: `<Device Name>` · `<Noise Control Mode>` (displayed as separate clean fields in notification text/subtext, never cluttered).
-   - Body: `L 92%  R 89%  Case 64%` + active Auto-EQ tag (e.g. `JM-1`).
-   - Max 2 concise inline action buttons: cycle ANC mode, toggle Auto-EQ.
-2. `podspaw_battery_alert` (`IMPORTANCE_DEFAULT`, user-toggleable):
-   - Fires **at most once per discharge cycle** when either bud drops below 15% (resets only after rising above 20% or charging).
+1. `podspaw_live_status` (`IMPORTANCE_LOW`, silent, no badge, no vibration): active only while AirPods are connected (or when silent standby monitoring is enabled), with up to 2 concise actions (cycle ANC mode, toggle Auto-EQ).
+2. `podspaw_battery_alert` (`IMPORTANCE_DEFAULT`, user-toggleable): fires at most once per discharge cycle when either bud drops below 15% (resets after rising above 20% or charging).
 
-Connection retries happen silently with exponential backoff and log directly to **Settings → Diagnostics**.
+Connection retries happen silently with exponential backoff and log directly to **Settings › Advanced & diagnostics**.
 
-## 5. Brand Icon Concept
+## 6. Brand Icon (`V1` Round-Pod Paw)
 
-**PodsPaw**'s adaptive icon fuses a soft, friendly paw-pad silhouette with the minimalist silhouette of twin AirPods:
-- Three gentle rounded acoustic-wave toe pads arranged above a soft organic palm pad whose inner negative space echoes the curve of an AirPods stem/charging case silhouette.
-- Flat, expressive dual-tone geometry on a calm periwinkle-indigo/sky canvas (`ic_launcher_background`), crisp white/pearl foreground (`ic_launcher_foreground`), and a clean single-layer monochrome silhouette (`ic_launcher_monochrome`) for Android 13+ Material You themed icons.
-- Zero drop shadows, zero glossy skeuomorphism, legible from 48dp launcher grids to 108dp splash screens.
+The adaptive launcher icon (`ic_launcher_background.xml`, `ic_launcher_foreground.xml`, `ic_launcher_monochrome.xml`) and animated splash screen (`ic_splash_animated.xml`) implement the locked **V1 (38% crescent)** round-pod paw mark:
+- **Concept**: Stemless round abstract standard AirPod body with three circular sound-wave toes arranged as a paw.
+- **Orientation**: Sound axis pointing 45° up-right (body lower-left, toes upper-right), fitted with halo inside `r = 31` of the `108dp` layer (safely inside the `r = 33` adaptive mask safe zone).
+- **Proportions**: Side toes `0.39R`, middle toe `0.42R`; toe-to-body gap `0.39R` (side) / `0.54R` (middle); side toes `37°` off-axis.
+- **Body detail**: White disc (`#FFFFFF`), front crescent in light periwinkle (`#B9C6FF`, 38% of diameter, inner radius `0.95R`), dark speaker slot centered perpendicular to the axis (`0.20R` wide), accent vent dot (`#7C93FF`) on the back.
+- **Halo**: Flat offset silhouette copy (`#5D74E6`) translated `0.30R` lower-left (zero gradients, zero blur).
+- **Palette (Quiet Indigo)**: Background & splash `#1D2445`.
+- **Monochrome & status bar**: Single-color even-odd cutout of body, speaker slot, and vent dot without halo or crescent (`ic_launcher_monochrome.xml`, `ic_stat_podspaw.xml`).
 
-## 6. Copywriting Rules
+## 7. Copywriting Rules
 
-- Labels, not narration: concise UI labels, no instructional filler ("Tap here to..."), no persistent hints.
-- Never join metadata with `·`, `•`, `—`, or `|`: use separate `Text` elements with spacing, weight, and tonal color hierarchy.
+- Labels, not narration: concise UI labels, no instructional filler.
+- Never join metadata with `·`, `•`, or `|`: use separate `Text` elements with spacing, weight, and tonal color hierarchy.
 - Full bilingual parity between `res/values/strings.xml` (English) and `res/values-zh-rCN/strings.xml` (Simplified Chinese).

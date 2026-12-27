@@ -1,88 +1,75 @@
 package com.podspaw.feature.controls
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
-import com.podspaw.data.ControlsConfig
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
-import com.podspaw.data.StemPressAction
-import com.podspaw.feature.dashboard.SectionLabel
+import com.podspaw.data.SliderWriteCoalescer
+import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.HeadGesture
-import com.podspaw.ui.components.AirPodsFormFactor
+import com.podspaw.ui.components.CalmSectionLabel
+import com.podspaw.ui.components.CalmSubPageHeader
+import com.podspaw.ui.components.GroupedActionRow
+import com.podspaw.ui.components.GroupedMultiToggleRow
+import com.podspaw.ui.components.GroupedRowGap
+import com.podspaw.ui.components.GroupedSliderRow
+import com.podspaw.ui.components.GroupedSwitchRow
+import com.podspaw.ui.components.SheetButtonLabel
+import com.podspaw.ui.components.SheetInsets
 import com.podspaw.ui.components.WidthClass
+import com.podspaw.ui.components.groupedRowShape
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
+import com.podspaw.ui.components.rememberSheetFinisher
+import com.podspaw.ui.components.rememberSheetProperties
 import com.podspaw.ui.components.rememberToast
-import com.podspaw.ui.components.seam.seamGraphic
-import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.components.seam.seamViewport
+import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.rememberPodsSlice
-import com.podspaw.ui.theme.ContinuousRoundedCornerShape
-import com.podspaw.ui.theme.YoinMotion
-import com.podspaw.ui.theme.rememberRichHaptics
-import com.podspaw.ui.theme.withTabularFigures
-import java.util.Locale
+import kotlin.math.roundToInt
 
 @Immutable
 internal data class StemsAndCallsSlice(
-    val leftPressAndHold: StemPressAction,
-    val rightPressAndHold: StemPressAction,
     val listeningCycleMask: Int,
     val answerCallAction: Int,
     val muteCallAction: Int,
@@ -90,6 +77,8 @@ internal data class StemsAndCallsSlice(
     val micMode: Int,
     val pressSpeed: Int,
     val holdDuration: Int,
+    val chimeVolume: Int = 80,
+    val volumeSwipe: Boolean,
     val volumeSwipeSpeed: Int,
     val model: AirPodsModelSpec,
 )
@@ -106,6 +95,7 @@ internal data class HeadOrientationSlice(
     val rollDeg: Float,
     val calibrated: Boolean,
     val trackingEnabled: Boolean,
+    val headGesturesEnabled: Boolean,
     val lastHeadGesture: HeadGesture?,
     val showHeadTrackingAndGestures: Boolean,
 )
@@ -113,18 +103,15 @@ internal data class HeadOrientationSlice(
 @Immutable
 internal data class AccessibilitySwitchesSlice(
     val ancWithOneBud: Boolean,
-    val volumeSwipe: Boolean,
     val crownRotationReversed: Boolean,
-    val headGesturesEnabled: Boolean,
     val pauseOnSleep: Boolean,
     val allowOffListeningMode: Boolean,
-    val cameraControlEnabled: Boolean,
+    val optimizedBatteryCharging: Boolean = true,
+    val ppeWorkspaceProtection: Boolean = false,
     val model: AirPodsModelSpec,
 )
 
 internal fun PodsUiState.toStemsAndCallsSlice(): StemsAndCallsSlice = StemsAndCallsSlice(
-    leftPressAndHold = controls.leftPressAndHold,
-    rightPressAndHold = controls.rightPressAndHold,
     listeningCycleMask = controls.listeningCycleMask,
     answerCallAction = controls.answerCallAction,
     muteCallAction = controls.muteCallAction,
@@ -132,6 +119,8 @@ internal fun PodsUiState.toStemsAndCallsSlice(): StemsAndCallsSlice = StemsAndCa
     micMode = controls.micMode,
     pressSpeed = controls.pressSpeed,
     holdDuration = controls.holdDuration,
+    chimeVolume = controls.chimeVolume,
+    volumeSwipe = controls.volumeSwipe,
     volumeSwipeSpeed = controls.volumeSwipeSpeed,
     model = model,
 )
@@ -144,656 +133,499 @@ internal fun PodsUiState.toHeadOrientationSlice(): HeadOrientationSlice = HeadOr
     rollDeg = controls.headRollDeg,
     calibrated = controls.headCalibrated,
     trackingEnabled = controls.headTrackingEnabled,
+    headGesturesEnabled = controls.headGesturesEnabled,
     lastHeadGesture = controls.lastHeadGesture,
     showHeadTrackingAndGestures = controlsVisibilityFor(model).showHeadTrackingAndGestures,
 )
 
 internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSlice = AccessibilitySwitchesSlice(
     ancWithOneBud = controls.ancWithOneBud,
-    volumeSwipe = controls.volumeSwipe,
     crownRotationReversed = controls.crownRotationReversed,
-    headGesturesEnabled = controls.headGesturesEnabled,
     pauseOnSleep = controls.pauseOnSleep,
     allowOffListeningMode = controls.allowOffListeningMode,
-    cameraControlEnabled = controls.cameraControlEnabled,
+    optimizedBatteryCharging = controls.optimizedBatteryCharging,
+    ppeWorkspaceProtection = controls.ppeWorkspaceProtection,
     model = model,
 )
 
 @Composable
-fun ControlsScreen(onBack: () -> Unit) {
+fun ControlsScreen(
+    onBack: () -> Unit,
+    onOpenHeadTracking: () -> Unit,
+    onOpenStemTiming: () -> Unit,
+    onOpenCallsAndMic: () -> Unit,
+) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
+    val showNoiseAndHearing = controlsVisibilityFor(rememberPodsSlice { it.model }).showNoiseAndHearingSection
 
     if (wc == WidthClass.Expanded || shortWindow) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
-            SubPageHeader(title = stringResource(R.string.entry_controls), onBack = onBack)
+            CalmSubPageHeader(title = stringResource(R.string.entry_controls), onBack = onBack)
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
             ) {
                 LazyColumn(
                     state = leftState,
-                    modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    item { StemsAndCallsSection() }
-                    item { RenameSection() }
+                    item(key = "gestures") {
+                        ControlsAndGesturesGroup(
+                            onOpenHeadTracking = onOpenHeadTracking,
+                            onOpenStemTiming = onOpenStemTiming,
+                        )
+                    }
+                    if (showNoiseAndHearing) {
+                        item(key = "noise_hearing") { NoiseControlAndHearingGroup() }
+                    }
                 }
                 LazyColumn(
                     state = rightState,
-                    modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(rightState),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    item { HeadOrientationSection() }
-                    item { AccessibilitySwitchesSection() }
+                    item(key = "calls_tones") {
+                        CallsAndTonesGroup(onOpenCallsAndMic = onOpenCallsAndMic)
+                    }
+                    item(key = "device") { DeviceAndBatteryGroup() }
                 }
             }
         }
     } else {
-        LazyColumn(
-            state = singleState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .readingWidth(max = 760.dp)
-                .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .statusBarsPadding(),
         ) {
-            item { SubPageHeader(title = stringResource(R.string.entry_controls), onBack = onBack) }
-            item { StemsAndCallsSection() }
-            item { RenameSection() }
-            item { HeadOrientationSection() }
-            item { AccessibilitySwitchesSection() }
+            CalmSubPageHeader(
+                title = stringResource(R.string.entry_controls),
+                onBack = onBack,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            LazyColumn(
+                state = singleState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .seamViewport(singleState),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = navBottom + 32.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                item(key = "gestures") {
+                    ControlsAndGesturesGroup(
+                        onOpenHeadTracking = onOpenHeadTracking,
+                        onOpenStemTiming = onOpenStemTiming,
+                    )
+                }
+                if (showNoiseAndHearing) {
+                    item(key = "noise_hearing") { NoiseControlAndHearingGroup() }
+                }
+                item(key = "calls_tones") {
+                    CallsAndTonesGroup(onOpenCallsAndMic = onOpenCallsAndMic)
+                }
+                item(key = "device") { DeviceAndBatteryGroup() }
+            }
         }
     }
 }
 
 @Composable
-private fun StemsAndCallsSection() {
-    val slice = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
-    val visibility = controlsVisibilityFor(slice.model)
-    val stemOptions = listOf(
-        stringResource(R.string.stem_nc),
-        stringResource(R.string.stem_assistant),
-        stringResource(R.string.stem_off),
+private fun ControlsAndGesturesGroup(
+    onOpenHeadTracking: () -> Unit,
+    onOpenStemTiming: () -> Unit,
+) {
+    val head = rememberPodsSlice(PodsUiState::toHeadOrientationSlice)
+    val stems = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
+    val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
+    val visibility = controlsVisibilityFor(switches.model)
+
+    val cycleBits = remember(visibility.showCycleAdaptive) {
+        buildList {
+            add(0)
+            add(1)
+            add(2)
+            if (visibility.showCycleAdaptive) add(3)
+        }
+    }
+    val cycleItems = cycleBits.map { bit ->
+        val label = when (bit) {
+            0 -> stringResource(R.string.mode_off)
+            1 -> stringResource(R.string.mode_anc_short)
+            2 -> stringResource(R.string.mode_transparency_short)
+            else -> stringResource(R.string.mode_adaptive)
+        }
+        label to ((stems.listeningCycleMask and (1 shl bit)) != 0)
+    }
+
+    val headValue = when {
+        head.trackingEnabled && !head.calibrated -> stringResource(R.string.status_calibrating)
+        head.trackingEnabled -> stringResource(R.string.status_tracking)
+        head.headGesturesEnabled -> stringResource(R.string.status_on)
+        else -> stringResource(R.string.status_off)
+    }
+    val timingCustom = stems.pressSpeed != 0 ||
+        stems.holdDuration != 0 ||
+        (visibility.showVolumeSwipe && (!stems.volumeSwipe || stems.volumeSwipeSpeed != 0))
+    val timingSub = stringResource(
+        if (visibility.showVolumeSwipe) R.string.controls_timing_entry_sub_swipe
+        else R.string.controls_timing_entry_sub,
     )
-    val callOptions = listOf(
-        stringResource(R.string.controls_press_once),
-        stringResource(R.string.controls_press_twice),
-    )
-    val micOptions = listOf(
-        stringResource(R.string.mic_auto),
-        stringResource(R.string.mic_right),
-        stringResource(R.string.mic_left),
-    )
-    val speedOptions = listOf(
-        stringResource(R.string.speed_default),
-        stringResource(R.string.speed_slower),
-        stringResource(R.string.speed_slowest),
-    )
-    val holdOptions = listOf(
-        stringResource(R.string.speed_default),
-        stringResource(R.string.duration_shorter),
-        stringResource(R.string.duration_shortest),
+    val timingValue = stringResource(
+        if (timingCustom) R.string.status_custom else R.string.speed_default,
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SectionLabel(stringResource(R.string.controls_press_hold))
-        SegmentedSettingCard(
-            title = stringResource(R.string.battery_left),
-            options = stemOptions,
-            selectedIndex = slice.leftPressAndHold.ordinal,
-            onSelect = { idx ->
-                PodsRepository.updateControls { it.copy(leftPressAndHold = StemPressAction.entries[idx]) }
-            },
-        )
-        SegmentedSettingCard(
-            title = stringResource(R.string.battery_right),
-            options = stemOptions,
-            selectedIndex = slice.rightPressAndHold.ordinal,
-            onSelect = { idx ->
-                PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.entries[idx]) }
-            },
-        )
+    val rows = buildList<@Composable (Int, Int) -> Unit> {
         if (visibility.showCycleMask) {
-            CycleMaskCard(
-                mask = slice.listeningCycleMask,
-                showAdaptive = visibility.showCycleAdaptive,
-                onToggleBit = { bit ->
-                    PodsRepository.updateControls {
-                        val next = it.listeningCycleMask xor (1 shl bit)
-                        it.copy(listeningCycleMask = if (next == 0) it.listeningCycleMask else next)
-                    }
-                },
-            )
-        }
-        SectionLabel(stringResource(R.string.controls_calls))
-        SegmentedSettingCard(
-            title = stringResource(R.string.controls_call_answer),
-            options = callOptions,
-            selectedIndex = slice.answerCallAction.coerceIn(0, 1),
-            onSelect = { idx -> PodsRepository.updateControls { it.copy(answerCallAction = idx) } },
-        )
-        SegmentedSettingCard(
-            title = stringResource(R.string.controls_call_mute),
-            options = callOptions,
-            selectedIndex = slice.muteCallAction.coerceIn(0, 1),
-            onSelect = { idx -> PodsRepository.updateControls { it.copy(muteCallAction = idx) } },
-        )
-        SegmentedSettingCard(
-            title = stringResource(R.string.controls_call_end),
-            options = callOptions,
-            selectedIndex = slice.endCallAction.coerceIn(0, 1),
-            onSelect = { idx -> PodsRepository.updateControls { it.copy(endCallAction = idx) } },
-        )
-        SegmentedSettingCard(
-            title = stringResource(R.string.controls_mic_mode),
-            options = micOptions,
-            selectedIndex = slice.micMode.coerceIn(0, 2),
-            onSelect = { idx -> PodsRepository.updateControls { it.copy(micMode = idx) } },
-        )
-        SegmentedSettingCard(
-            title = stringResource(R.string.controls_press_speed),
-            options = speedOptions,
-            selectedIndex = slice.pressSpeed,
-            onSelect = { idx -> PodsRepository.updateControls { it.copy(pressSpeed = idx) } },
-        )
-        SegmentedSettingCard(
-            title = stringResource(R.string.controls_hold_duration),
-            options = holdOptions,
-            selectedIndex = slice.holdDuration,
-            onSelect = { idx -> PodsRepository.updateControls { it.copy(holdDuration = idx) } },
-        )
-        if (visibility.showVolumeSwipe) {
-            SegmentedSettingCard(
-                title = stringResource(R.string.controls_volume_speed),
-                options = speedOptions,
-                selectedIndex = slice.volumeSwipeSpeed,
-                onSelect = { idx -> PodsRepository.updateControls { it.copy(volumeSwipeSpeed = idx) } },
-            )
-        }
-    }
-}
-
-@Composable
-private fun RenameSection() {
-    val deviceName = rememberPodsSlice(PodsUiState::toDeviceNameSlice).deviceName
-    val toast = rememberToast()
-    val richHaptics = rememberRichHaptics()
-    val savedLabel = stringResource(R.string.controls_saved)
-    var renameInput by remember(deviceName) { mutableStateOf(deviceName) }
-    RenameCard(
-        value = renameInput,
-        onValueChange = { renameInput = it },
-        onSave = {
-            if (renameInput.isNotBlank()) {
-                PodsRepository.renameDevice(renameInput)
-                richHaptics.liftOff()
-                toast(savedLabel)
+            add { idx, count ->
+                GroupedMultiToggleRow(
+                    title = stringResource(R.string.controls_cycle_modes),
+                    items = cycleItems,
+                    onToggle = { listIdx ->
+                        val bit = cycleBits[listIdx]
+                        PodsRepository.updateControls {
+                            val next = it.listeningCycleMask xor (1 shl bit)
+                            it.copy(
+                                listeningCycleMask = if (Integer.bitCount(next and 0x0F) < 2) {
+                                    it.listeningCycleMask
+                                } else {
+                                    next
+                                },
+                            )
+                        }
+                    },
+                    shape = groupedRowShape(idx, count),
+                )
             }
-        },
-    )
-}
-
-@Composable
-private fun HeadOrientationSection() {
-    val slice = rememberPodsSlice(PodsUiState::toHeadOrientationSlice)
-    if (!slice.showHeadTrackingAndGestures) return
-    HeadOrientationCard(
-        pitchDeg = slice.pitchDeg,
-        yawDeg = slice.yawDeg,
-        rollDeg = slice.rollDeg,
-        calibrated = slice.calibrated,
-        trackingEnabled = slice.trackingEnabled,
-        lastGesture = slice.lastHeadGesture?.let { gesture ->
-            when (gesture) {
-                HeadGesture.NOD_YES -> stringResource(R.string.gesture_nod_yes)
-                HeadGesture.SHAKE_NO -> stringResource(R.string.gesture_shake_no)
-            }
-        },
-        onToggleTracking = { v -> PodsRepository.updateControls { it.copy(headTrackingEnabled = v) } },
-    )
-}
-
-@Composable
-private fun AccessibilitySwitchesSection() {
-    val slice = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
-    val visibility = controlsVisibilityFor(slice.model)
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (visibility.showAncToggles) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_anc_one_bud),
-                checked = slice.ancWithOneBud,
-                onChange = { v -> PodsRepository.updateControls { it.copy(ancWithOneBud = v) } },
-            )
         }
-        if (visibility.showVolumeSwipe) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_volume_swipe),
-                checked = slice.volumeSwipe,
-                onChange = { v -> PodsRepository.updateControls { it.copy(volumeSwipe = v) } },
+        if (visibility.showHeadTrackingAndGestures) {
+            add { idx, count ->
+                GroupedActionRow(
+                    title = stringResource(R.string.controls_head_entry),
+                    subtitle = stringResource(R.string.controls_head_entry_sub),
+                    value = headValue,
+                    onClick = onOpenHeadTracking,
+                    shape = groupedRowShape(idx, count),
+                )
+            }
+        }
+        add { idx, count ->
+            GroupedActionRow(
+                title = stringResource(R.string.controls_timing_entry),
+                subtitle = timingSub,
+                value = timingValue,
+                onClick = onOpenStemTiming,
+                shape = groupedRowShape(idx, count),
             )
         }
         if (visibility.showCrownReverse) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_crown_reverse),
-                checked = slice.crownRotationReversed,
-                onChange = { v -> PodsRepository.updateControls { it.copy(crownRotationReversed = v) } },
-            )
-        }
-        if (visibility.showHeadTrackingAndGestures) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_head_gestures),
-                checked = slice.headGesturesEnabled,
-                onChange = { v -> PodsRepository.updateControls { it.copy(headGesturesEnabled = v) } },
-            )
-        }
-        if (visibility.showPauseOnSleep) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_sleep_pause),
-                checked = slice.pauseOnSleep,
-                onChange = { v -> PodsRepository.updateControls { it.copy(pauseOnSleep = v) } },
-            )
-        }
-        if (visibility.showAncToggles) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_allow_off),
-                checked = slice.allowOffListeningMode,
-                onChange = { v -> PodsRepository.updateControls { it.copy(allowOffListeningMode = v) } },
-            )
-        }
-        if (visibility.showCameraControl) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_camera),
-                checked = slice.cameraControlEnabled,
-                onChange = { v -> PodsRepository.updateControls { it.copy(cameraControlEnabled = v) } },
-            )
-        }
-    }
-}
-
-@Composable
-private fun RenameCard(
-    value: String,
-    onValueChange: (String) -> Unit,
-    onSave: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.controls_rename))
-        Surface(
-            shape = ContinuousRoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = onValueChange,
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Button(onClick = onSave) {
-                        Text(stringResource(R.string.controls_save))
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.controls_rename_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.seamText(),
+            add { idx, count ->
+                GroupedSwitchRow(
+                    title = stringResource(R.string.controls_crown_reverse),
+                    checked = switches.crownRotationReversed,
+                    onCheckedChange = { v -> PodsRepository.updateControls { it.copy(crownRotationReversed = v) } },
+                    shape = groupedRowShape(idx, count),
                 )
             }
         }
     }
+
+    Column {
+        CalmSectionLabel(stringResource(R.string.controls_gestures_section))
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            rows.forEachIndexed { idx, row -> row(idx, rows.size) }
+        }
+    }
 }
 
 @Composable
-private fun AccessibilitySwitchesColumn(
-    c: ControlsConfig,
-    visibility: ControlsVisibility,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun NoiseControlAndHearingGroup() {
+    val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
+    val visibility = controlsVisibilityFor(switches.model)
+    val rows = buildList<@Composable (Int, Int) -> Unit> {
         if (visibility.showAncToggles) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_anc_one_bud),
-                checked = c.ancWithOneBud,
-                onChange = { v -> PodsRepository.updateControls { it.copy(ancWithOneBud = v) } },
+            add { idx, count ->
+                GroupedSwitchRow(
+                    title = stringResource(R.string.controls_anc_one_bud),
+                    checked = switches.ancWithOneBud,
+                    onCheckedChange = { v -> PodsRepository.updateControls { it.copy(ancWithOneBud = v) } },
+                    shape = groupedRowShape(idx, count),
+                )
+            }
+            add { idx, count ->
+                GroupedSwitchRow(
+                    title = stringResource(R.string.controls_allow_off),
+                    checked = switches.allowOffListeningMode,
+                    onCheckedChange = { v -> PodsRepository.updateControls { it.copy(allowOffListeningMode = v) } },
+                    shape = groupedRowShape(idx, count),
+                )
+            }
+        }
+        if (visibility.showPpeProtection) {
+            add { idx, count ->
+                GroupedSwitchRow(
+                    title = stringResource(R.string.hearing_ppe_protection),
+                    subtitle = stringResource(R.string.hearing_ppe_protection_sub),
+                    checked = switches.ppeWorkspaceProtection,
+                    onCheckedChange = { v -> PodsRepository.setPpeWorkspaceProtection(v) },
+                    shape = groupedRowShape(idx, count),
+                )
+            }
+        }
+    }
+    if (rows.isEmpty()) return
+
+    Column {
+        CalmSectionLabel(stringResource(R.string.controls_noise_hearing_section))
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            rows.forEachIndexed { idx, row -> row(idx, rows.size) }
+        }
+    }
+}
+
+@Composable
+private fun CallsAndTonesGroup(
+    onOpenCallsAndMic: () -> Unit,
+) {
+    val stems = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
+    val scope = rememberCoroutineScope()
+    var localChime by remember { mutableIntStateOf(stems.chimeVolume) }
+    var isDraggingChime by remember { mutableStateOf(false) }
+    LaunchedEffect(stems.chimeVolume) {
+        if (!isDraggingChime) localChime = stems.chimeVolume
+    }
+    val chimeCoalescer = remember(scope) {
+        SliderWriteCoalescer<Int>(scope = scope) { level -> PodsRepository.setChimeVolume(level) }
+    }
+    val micLabel = when (stems.micMode.coerceIn(0, 2)) {
+        1 -> stringResource(R.string.mic_right)
+        2 -> stringResource(R.string.mic_left)
+        else -> stringResource(R.string.mic_auto)
+    }
+
+    Column {
+        CalmSectionLabel(stringResource(R.string.controls_calls_tones_section))
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            GroupedActionRow(
+                title = stringResource(R.string.controls_calls_entry),
+                subtitle = stringResource(R.string.controls_calls_entry_sub),
+                value = micLabel,
+                onClick = onOpenCallsAndMic,
+                shape = groupedRowShape(0, 2),
+            )
+            GroupedSliderRow(
+                title = stringResource(R.string.controls_tone_volume),
+                valueLabel = "$localChime%",
+                value = localChime.toFloat(),
+                valueRange = 0f..100f,
+                onValueChange = { v ->
+                    isDraggingChime = true
+                    val level = v.roundToInt()
+                    localChime = level
+                    chimeCoalescer.onValueChanged(level)
+                },
+                onValueChangeFinished = {
+                    isDraggingChime = false
+                    chimeCoalescer.onValueChangeFinished(localChime)
+                },
+                shape = groupedRowShape(1, 2),
             )
         }
-        if (visibility.showVolumeSwipe) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_volume_swipe),
-                checked = c.volumeSwipe,
-                onChange = { v -> PodsRepository.updateControls { it.copy(volumeSwipe = v) } },
-            )
-        }
-        if (visibility.showCrownReverse) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_crown_reverse),
-                checked = c.crownRotationReversed,
-                onChange = { v -> PodsRepository.updateControls { it.copy(crownRotationReversed = v) } },
-            )
-        }
-        if (visibility.showHeadTrackingAndGestures) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_head_gestures),
-                checked = c.headGesturesEnabled,
-                onChange = { v -> PodsRepository.updateControls { it.copy(headGesturesEnabled = v) } },
+    }
+}
+
+@Composable
+private fun DeviceAndBatteryGroup() {
+    val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
+    val deviceName = rememberPodsSlice(PodsUiState::toDeviceNameSlice).deviceName
+    val visibility = controlsVisibilityFor(switches.model)
+    val scheme = MaterialTheme.colorScheme
+    var showRenameSheet by remember { mutableStateOf(false) }
+    var showDisconnectSheet by remember { mutableStateOf(false) }
+    val toast = rememberToast()
+    val savedLabel = stringResource(R.string.controls_saved)
+    val disconnectedToast = stringResource(R.string.controls_disconnected_toast)
+
+    val rows = buildList<@Composable (Int, Int) -> Unit> {
+        add { idx, count ->
+            GroupedActionRow(
+                title = stringResource(R.string.controls_device_name),
+                value = deviceName,
+                actionText = stringResource(R.string.controls_rename),
+                minHeight = 76.dp,
+                onClick = { showRenameSheet = true },
+                shape = groupedRowShape(idx, count),
             )
         }
         if (visibility.showPauseOnSleep) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_sleep_pause),
-                checked = c.pauseOnSleep,
-                onChange = { v -> PodsRepository.updateControls { it.copy(pauseOnSleep = v) } },
+            add { idx, count ->
+                GroupedSwitchRow(
+                    title = stringResource(R.string.controls_sleep_pause),
+                    checked = switches.pauseOnSleep,
+                    onCheckedChange = { v -> PodsRepository.updateControls { it.copy(pauseOnSleep = v) } },
+                    shape = groupedRowShape(idx, count),
+                )
+            }
+        }
+        add { idx, count ->
+            GroupedSwitchRow(
+                title = stringResource(R.string.controls_optimized_charging),
+                checked = switches.optimizedBatteryCharging,
+                onCheckedChange = { v -> PodsRepository.updateControls { it.copy(optimizedBatteryCharging = v) } },
+                shape = groupedRowShape(idx, count),
             )
         }
-        if (visibility.showAncToggles) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_allow_off),
-                checked = c.allowOffListeningMode,
-                onChange = { v -> PodsRepository.updateControls { it.copy(allowOffListeningMode = v) } },
-            )
-        }
-        if (visibility.showCameraControl) {
-            SwitchCardRow(
-                title = stringResource(R.string.controls_camera),
-                checked = c.cameraControlEnabled,
-                onChange = { v -> PodsRepository.updateControls { it.copy(cameraControlEnabled = v) } },
+        add { idx, count ->
+            GroupedActionRow(
+                title = stringResource(R.string.controls_disconnect),
+                containerColor = scheme.errorContainer,
+                titleColor = scheme.onErrorContainer,
+                titleFontWeight = FontWeight.Medium,
+                onClick = { showDisconnectSheet = true },
+                shape = groupedRowShape(idx, count),
             )
         }
     }
-}
 
-@Composable
-private fun HeadOrientationCard(
-    pitchDeg: Float,
-    yawDeg: Float,
-    rollDeg: Float,
-    calibrated: Boolean,
-    trackingEnabled: Boolean,
-    lastGesture: String?,
-    onToggleTracking: (Boolean) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val animPitch by animateFloatAsState(pitchDeg, YoinMotion.fastSpatialSpec(), label = "pitch")
-    val animYaw by animateFloatAsState(yawDeg, YoinMotion.fastSpatialSpec(), label = "yaw")
+    Column {
+        CalmSectionLabel(stringResource(R.string.controls_device_section))
+        Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+            rows.forEachIndexed { idx, row -> row(idx, rows.size) }
+        }
+    }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth().seamGraphic(),
-        shape = ContinuousRoundedCornerShape(26.dp),
-        color = scheme.surfaceContainerLow,
-    ) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+    if (showRenameSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val finisher = rememberSheetFinisher(sheetState) { showRenameSheet = false }
+        var draft by remember(deviceName) { mutableStateOf(deviceName) }
+        ModalBottomSheet(
+            onDismissRequest = { showRenameSheet = false },
+            sheetState = sheetState,
+            contentWindowInsets = SheetInsets,
+            properties = rememberSheetProperties(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = sheetBottomPadding(16.dp)),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(modifier = Modifier.weight(1f).seamText()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.controls_head_tracking),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (calibrated) {
-                            Surface(shape = CircleShape, color = scheme.primaryContainer) {
-                                Text(
-                                    text = stringResource(R.string.controls_head_calibrated),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = scheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = "${stringResource(R.string.controls_head_pitch)} ${String.format(Locale.US, "%+.0f°", animPitch)}",
-                            style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                            color = scheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = "${stringResource(R.string.controls_head_yaw)} ${String.format(Locale.US, "%+.0f°", animYaw)}",
-                            style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                            color = scheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = "${stringResource(R.string.controls_head_roll)} ${String.format(Locale.US, "%+.0f°", rollDeg)}",
-                            style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                            color = scheme.onSurfaceVariant,
-                        )
-                        if (lastGesture != null) {
-                            Text(lastGesture, style = MaterialTheme.typography.bodySmall, color = scheme.primary)
-                        }
-                    }
-                }
-                Switch(checked = trackingEnabled, onCheckedChange = onToggleTracking)
-            }
-            AnimatedVisibility(
-                visible = trackingEnabled,
-                enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-                exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(104.dp)
-                        .clip(ContinuousRoundedCornerShape(18.dp))
-                        .background(scheme.surfaceContainer),
-                    contentAlignment = Alignment.Center,
+                Text(
+                    text = stringResource(R.string.controls_rename),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it.take(32) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = stringResource(R.string.controls_rename_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val r = minOf(size.width, size.height) * 0.36f
-                        drawCircle(scheme.outlineVariant.copy(alpha = 0.45f), radius = r, center = Offset(cx, cy), style = Stroke(2.dp.toPx()))
-                        drawLine(scheme.outlineVariant.copy(alpha = 0.3f), Offset(cx - r * 1.6f, cy), Offset(cx + r * 1.6f, cy), 1.dp.toPx())
-                        drawLine(scheme.outlineVariant.copy(alpha = 0.3f), Offset(cx, cy - r * 1.1f), Offset(cx, cy + r * 1.1f), 1.dp.toPx())
-                        val dx = (animYaw / 90f).coerceIn(-1f, 1f) * r * 1.1f
-                        val dy = (-animPitch / 90f).coerceIn(-1f, 1f) * r * 0.85f
-                        drawCircle(
-                            color = scheme.primary,
-                            radius = 10.dp.toPx(),
-                            center = Offset(cx + dx, cy + dy),
-                        )
-                        drawCircle(
-                            color = scheme.surfaceContainerLowest,
-                            radius = 4.dp.toPx(),
-                            center = Offset(cx + dx, cy + dy),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CycleMaskCard(
-    mask: Int,
-    showAdaptive: Boolean,
-    onToggleBit: (Int) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
-    val items = buildList {
-        add(0 to stringResource(R.string.mode_off))
-        add(1 to stringResource(R.string.mode_anc_short))
-        add(2 to stringResource(R.string.mode_transparency_short))
-        if (showAdaptive) {
-            add(3 to stringResource(R.string.mode_adaptive))
-        }
-    }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = ContinuousRoundedCornerShape(22.dp),
-        color = scheme.surfaceContainer,
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                text = stringResource(R.string.controls_cycle_modes),
-                style = MaterialTheme.typography.labelLarge,
-                color = scheme.onSurfaceVariant,
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items.forEach { (bit, label) ->
-                    val on = (mask and (1 shl bit)) != 0
-                    val pillWeight = if (label.length >= 10) 1.45f else 1f
-                    Surface(
-                        modifier = Modifier.weight(pillWeight).clip(CircleShape).clickable {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onToggleBit(bit)
-                        },
-                        shape = CircleShape,
-                        color = if (on) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                    ) {
-                        Box(modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun SubPageHeader(title: String, onBack: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier.size(44.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainer),
-        ) {
-            Icon(
-                imageVector = YoinSymbols.Back,
-                contentDescription = stringResource(R.string.back),
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-internal fun SwitchCardRow(
-    title: String,
-    checked: Boolean,
-    onChange: (Boolean) -> Unit,
-    subtitle: String? = null,
-) {
-    val haptics = LocalHapticFeedback.current
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(ContinuousRoundedCornerShape(20.dp)).clickable {
-            haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-            onChange(!checked)
-        },
-        shape = ContinuousRoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f).seamText()) {
-                Text(text = title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                if (subtitle != null) {
-                    Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = {
-                    haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                    onChange(it)
-                },
-            )
-        }
-    }
-}
-
-@Composable
-internal fun SegmentedSettingCard(
-    title: String,
-    options: List<String>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val haptics = LocalHapticFeedback.current
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = ContinuousRoundedCornerShape(22.dp),
-        color = scheme.surfaceContainer,
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(text = title, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-            ) {
-                options.forEachIndexed { idx, label ->
-                    val checked = idx == selectedIndex
-                    val shapes = when (idx) {
-                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                    }
-                    ToggleButton(
-                        checked = checked,
-                        onCheckedChange = {
-                            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onSelect(idx)
-                        },
-                        shapes = shapes,
-                        colors = ToggleButtonDefaults.toggleButtonColors(
-                            containerColor = scheme.surfaceContainerHigh,
-                            checkedContainerColor = scheme.primaryContainer,
-                            checkedContentColor = scheme.onPrimaryContainer,
+                    TextButton(
+                        enabled = !finisher.finishing,
+                        onClick = { finisher.close() },
+                    ) { Text(stringResource(R.string.eq_cancel)) }
+                    FilledTonalButton(
+                        enabled = !finisher.finishing && draft.isNotBlank(),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         ),
-                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            PodsRepository.renameDevice(draft)
+                            finisher.finish("rename", savedLabel)
+                        },
                     ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        SheetButtonLabel(
+                            text = stringResource(R.string.controls_save),
+                            done = finisher.doneLabel("rename"),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDisconnectSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val finisher = rememberSheetFinisher(sheetState) { showDisconnectSheet = false }
+        ModalBottomSheet(
+            onDismissRequest = { showDisconnectSheet = false },
+            sheetState = sheetState,
+            contentWindowInsets = SheetInsets,
+            properties = rememberSheetProperties(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = sheetBottomPadding(16.dp)),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.controls_disconnect_confirm_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(R.string.controls_disconnect_confirm_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        enabled = !finisher.finishing,
+                        onClick = { finisher.close() },
+                    ) { Text(stringResource(R.string.eq_cancel)) }
+                    FilledTonalButton(
+                        enabled = !finisher.finishing,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.errorContainer,
+                            contentColor = scheme.onErrorContainer,
+                        ),
+                        onClick = {
+                            PodsRepository.requestDisconnect()
+                            finisher.close()
+                            toast(disconnectedToast)
+                        },
+                    ) {
+                        Text(stringResource(R.string.controls_disconnect_confirm_action))
                     }
                 }
             }
@@ -809,8 +641,11 @@ internal data class ControlsVisibility(
     val showPauseOnSleep: Boolean,
     val showAncToggles: Boolean,
     val showCrownReverse: Boolean,
-    val showCameraControl: Boolean,
-)
+    val showPpeProtection: Boolean,
+) {
+    val showNoiseAndHearingSection: Boolean
+        get() = showAncToggles || showPpeProtection
+}
 
 internal fun controlsVisibilityFor(model: AirPodsModelSpec): ControlsVisibility {
     val caps = model.capabilities
@@ -822,6 +657,6 @@ internal fun controlsVisibilityFor(model: AirPodsModelSpec): ControlsVisibility 
         showPauseOnSleep = Capability.SLEEP_DETECTION in caps,
         showAncToggles = Capability.LISTENING_MODE in caps,
         showCrownReverse = model.formFactor == AirPodsFormFactor.MAX,
-        showCameraControl = Capability.STEM_CONFIG in caps,
+        showPpeProtection = Capability.PPE in caps,
     )
 }

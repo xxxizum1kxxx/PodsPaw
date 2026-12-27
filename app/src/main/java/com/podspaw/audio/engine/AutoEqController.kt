@@ -3,6 +3,7 @@ package com.podspaw.audio.engine
 import androidx.compose.runtime.Immutable
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.audio.eq.BuiltInProfileOverride
 import com.podspaw.audio.eq.EqProfileStore
 import com.podspaw.audio.eq.GraphicEqProjector
 import com.podspaw.audio.eq.PeqBand
@@ -33,7 +34,7 @@ enum class EqUndoAction {
 
 @Immutable
 sealed interface AutoEqEngineStatus {
-    data object Active127Band : AutoEqEngineStatus
+    data class Active(val bandCount: Int = GraphicEqProjector.BAND_COUNT) : AutoEqEngineStatus
     data object DegradedLegacyFallback : AutoEqEngineStatus
     data class Standby(val otherOutput: Boolean = false) : AutoEqEngineStatus
     data object WaitingForPlayer : AutoEqEngineStatus
@@ -49,11 +50,14 @@ data class AutoEqUiState(
     val autoMatch: Boolean = true,
     val bypassed: Boolean = false,
     val inCallBypass: Boolean = false,
+    val systemBypassReasons: Set<String> = emptySet(),
+    val activeBandCount: Int = GraphicEqProjector.BAND_COUNT,
     val mediaPlaying: Boolean = false,
     val intensityPercent: Int = 100,
     val engineMode: EqEngineMode = EqEngineMode.GLOBAL,
     val activeProfile: AutoEqProfile = BuiltInEqCatalog.defaultForModel("airpods_pro_2"),
     val customProfiles: List<AutoEqProfile> = emptyList(),
+    val builtInOverrides: Map<String, BuiltInProfileOverride> = emptyMap(),
     val modelProfileSelection: Map<String, String> = emptyMap(),
     val tilt: PersonalTiltConfig = PersonalTiltConfig(),
     val bypassedPackages: Set<String> = emptySet(),
@@ -67,9 +71,14 @@ data class AutoEqUiState(
     val canUndo: Boolean = false,
     val lastUndoAction: EqUndoAction? = null,
 ) {
-    /** Whether the active profile is a modified custom profile that can be reset to built-in default. */
-    val isModifiedCustomProfile: Boolean
-        get() = !activeProfile.isBuiltIn
+    /** Whether the active built-in profile currently differs from its factory catalog bands. */
+    val isActiveBuiltInModified: Boolean
+        get() {
+            if (!activeProfile.isBuiltIn) return false
+            val override = builtInOverrides[activeProfile.id] ?: return false
+            val factory = BuiltInEqCatalog.byId(activeProfile.id) ?: return false
+            return override.bands != factory.bands
+        }
     /**
      * Whether a backend should remain attached to the audio HAL right now (stays `true` during
      * A/B bypass and voice-call yield so mute/unmute is click-free and instantaneous without
@@ -86,7 +95,10 @@ data class AutoEqUiState(
 
     /** Whether EQ processing is actively shaping audio output right now. */
     val isEffectivelyActive: Boolean
-        get() = shouldAttachBackend && !bypassed && !inCallBypass
+        get() = shouldAttachBackend &&
+            !bypassed &&
+            !inCallBypass &&
+            systemBypassReasons.isEmpty()
 }
 
 /**
@@ -108,6 +120,7 @@ class AutoEqController(
     private data class UndoSnapshot(
         val activeProfile: AutoEqProfile,
         val customProfiles: List<AutoEqProfile>,
+        val builtInOverrides: Map<String, BuiltInProfileOverride>,
         val modelProfileSelection: Map<String, String>,
         val action: EqUndoAction,
     )
@@ -115,6 +128,7 @@ class AutoEqController(
     private val workerScope = CoroutineScope(SupervisorJob() + workerDispatcher)
     private val backends = LinkedHashMap<Int, EqBackend>()
     private val openSessions = LinkedHashSet<Int>()
+    private val openSessionPackages = HashMap<Int, String>()
     private val undoStack = ArrayDeque<UndoSnapshot>()
     private var pendingDragSnapshot: UndoSnapshot? = null
 
@@ -127,6 +141,7 @@ class AutoEqController(
         return UndoSnapshot(
             activeProfile = current.activeProfile,
             customProfiles = current.customProfiles,
+            builtInOverrides = current.builtInOverrides,
             modelProfileSelection = current.modelProfileSelection,
             action = action,
         )
@@ -150,6 +165,7 @@ class AutoEqController(
     fun hydrate(
         rawJson: String? = null,
         enabled: Boolean? = null,
+        bypassed: Boolean? = null,
         autoMatch: Boolean? = null,
         intensityPercent: Int? = null,
         engineMode: EqEngineMode? = null,
@@ -160,28 +176,35 @@ class AutoEqController(
         val changed = synchronized(lock) {
             val current = _state.value
             val nextCustomProfiles = persisted?.customProfiles ?: current.customProfiles
+            val nextBuiltInOverrides = persisted?.builtInOverrides ?: current.builtInOverrides
             val nextModelProfileSelection = persisted?.modelProfileSelection ?: current.modelProfileSelection
             val nextTilt = persisted?.tilt ?: current.tilt
             val nextBypassedPackages = persisted?.bypassedPackages ?: current.bypassedPackages
-            val resolvedProfile = profile
+            val resolvedProfile = profile?.let { p ->
+                if (p.isBuiltIn) resolveBuiltInProfile(p.id, nextBuiltInOverrides) ?: p else p
+            }
                 ?: selectedProfileId?.let { id ->
-                    nextCustomProfiles.find { it.id == id } ?: BuiltInEqCatalog.byId(id)
+                    nextCustomProfiles.find { it.id == id } ?: resolveBuiltInProfile(id, nextBuiltInOverrides)
                 }
                 ?: run {
                     val activeId = current.activeProfile.id
                     nextCustomProfiles.find { it.id == activeId }
                         ?: nextModelProfileSelection[current.activeProfile.modelKey]?.let { selectedId ->
-                            nextCustomProfiles.find { it.id == selectedId } ?: BuiltInEqCatalog.byId(selectedId)
+                            nextCustomProfiles.find { it.id == selectedId }
+                                ?: resolveBuiltInProfile(selectedId, nextBuiltInOverrides)
                         }
+                        ?: resolveBuiltInProfile(activeId, nextBuiltInOverrides)
                         ?: current.activeProfile
                 }
             val nextBase = current.copy(
                 enabled = enabled ?: current.enabled,
+                bypassed = bypassed ?: current.bypassed,
                 autoMatch = autoMatch ?: current.autoMatch,
                 intensityPercent = intensityPercent?.coerceIn(0, 150) ?: current.intensityPercent,
                 engineMode = engineMode ?: current.engineMode,
                 activeProfile = resolvedProfile,
                 customProfiles = nextCustomProfiles,
+                builtInOverrides = nextBuiltInOverrides,
                 modelProfileSelection = nextModelProfileSelection,
                 tilt = nextTilt,
                 bypassedPackages = nextBypassedPackages,
@@ -222,6 +245,7 @@ class AutoEqController(
                 modelProfileSelection = s.modelProfileSelection,
                 tilt = s.tilt,
                 bypassedPackages = s.bypassedPackages,
+                builtInOverrides = s.builtInOverrides,
             ),
         )
     }
@@ -235,11 +259,79 @@ class AutoEqController(
         persist()
     }
 
-    /** Searches hydrated custom profiles first before falling back to [BuiltInEqCatalog.byId]. */
+    private fun resolveBuiltInProfile(
+        id: String,
+        overrides: Map<String, BuiltInProfileOverride> = _state.value.builtInOverrides,
+    ): AutoEqProfile? {
+        val factory = BuiltInEqCatalog.byId(id) ?: return null
+        val override = overrides[id] ?: return factory
+        return factory.copy(
+            bands = override.bands,
+            preampDb = override.preampDb,
+        )
+    }
+
+    /** Returns the 4 built-in profiles for [modelKey] with any local in-place overrides applied. */
+    fun builtInProfilesForModel(modelKey: String): List<AutoEqProfile> {
+        val overrides = _state.value.builtInOverrides
+        return BuiltInEqCatalog.forModel(modelKey).map { factory ->
+            val override = overrides[factory.id]
+            if (override != null) {
+                factory.copy(bands = override.bands, preampDb = override.preampDb)
+            } else {
+                factory
+            }
+        }
+    }
+
+    /** Searches hydrated custom profiles first before falling back to built-in catalog with overrides. */
     fun findProfileById(id: String): AutoEqProfile? {
         if (id.isBlank()) return null
-        return _state.value.customProfiles.find { it.id == id } ?: BuiltInEqCatalog.byId(id)
+        val current = _state.value
+        return current.customProfiles.find { it.id == id }
+            ?: resolveBuiltInProfile(id, current.builtInOverrides)
     }
+
+    /** Generates a unique numbered name (`"$cleanBase 1"`, `"$cleanBase 2"`, ...) for a new custom profile. */
+    fun uniqueNumberedCustomName(baseName: String): String {
+        val cleanBase = baseName.trim().ifEmpty { "Custom" }
+        val existing = synchronized(lock) {
+            _state.value.customProfiles
+                .map { it.name.trim().lowercase(Locale.US) }
+                .toSet()
+        }
+        var index = 1
+        while ("$cleanBase $index".lowercase(Locale.US) in existing) {
+            index++
+        }
+        return "$cleanBase $index"
+    }
+
+    /** Creates a flat 0-band, 0 dB preamp custom profile inheriting [modelKey]'s raw FR curve. */
+    fun createBlankCustomProfile(
+        modelKey: String,
+        modelDisplayName: String,
+        baseName: String,
+    ): AutoEqProfile = AutoEqProfile(
+        id = "custom_${modelKey}_${UUID.randomUUID().toString().take(8)}",
+        name = uniqueNumberedCustomName(baseName),
+        modelKey = modelKey,
+        modelDisplayName = modelDisplayName,
+        targetCurve = TargetCurve.CUSTOM,
+        preampDb = 0.0,
+        bands = emptyList(),
+        sourceNote = "User flat 0 dB custom profile",
+        isBuiltIn = false,
+        rawResponsePointsDb = BuiltInEqCatalog.defaultForModel(modelKey).rawResponsePointsDb,
+        targetResponsePointsDb = emptyList(),
+    )
+
+    /** Returns a copy of [source] with [updatedBands] and safe preamp in place (never forks built-in presets). */
+    fun withUpdatedBands(source: AutoEqProfile, updatedBands: List<PeqBand>): AutoEqProfile =
+        source.copy(
+            bands = updatedBands,
+            preampDb = GraphicEqProjector.computeSafePreamp(updatedBands),
+        )
 
     /** Generates a unique display name for a custom preset that does not collide with existing custom profiles. */
     fun uniqueCustomName(baseName: String, excludeId: String? = null): String {
@@ -257,32 +349,6 @@ class AutoEqController(
             suffix++
         }
         return "$cleanBase $suffix"
-    }
-
-    /**
-     * Produces an editable custom profile from [source] with [updatedBands].
-     * Built-in profiles are forked into a new custom preset with a unique ID, descriptive default
-     * name derived from the source curve, and [TargetCurve.CUSTOM]; existing custom profiles are
-     * updated in place with their ID and name preserved.
-     */
-    fun createEditableCopy(source: AutoEqProfile, updatedBands: List<PeqBand>): AutoEqProfile {
-        val safePreamp = GraphicEqProjector.computeSafePreamp(updatedBands)
-        if (!source.isBuiltIn) {
-            return source.copy(
-                bands = updatedBands,
-                preampDb = safePreamp,
-            )
-        }
-        val uniqueId = "custom_${source.modelKey}_${UUID.randomUUID().toString().take(8)}"
-        val derivedName = uniqueCustomName("${source.targetCurve.shortName} Custom")
-        return source.copy(
-            id = uniqueId,
-            name = derivedName,
-            targetCurve = TargetCurve.CUSTOM,
-            preampDb = safePreamp,
-            bands = updatedBands,
-            isBuiltIn = false,
-        )
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -397,11 +463,16 @@ class AutoEqController(
         var selectionChanged = false
         synchronized(lock) {
             val current = _state.value
-            profileChanged = current.activeProfile != profile
-            selectionChanged = current.modelProfileSelection[profile.modelKey] != profile.id
+            val resolved = if (profile.isBuiltIn) {
+                resolveBuiltInProfile(profile.id, current.builtInOverrides) ?: profile
+            } else {
+                current.customProfiles.find { it.id == profile.id } ?: profile
+            }
+            profileChanged = current.activeProfile != resolved
+            selectionChanged = current.modelProfileSelection[resolved.modelKey] != resolved.id
             if (!profileChanged && !selectionChanged) return
-            val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
-            _state.value = current.copy(activeProfile = profile, modelProfileSelection = updatedMap)
+            val updatedMap = current.modelProfileSelection + (resolved.modelKey to resolved.id)
+            _state.value = current.copy(activeProfile = resolved, modelProfileSelection = updatedMap)
         }
         if (profileChanged) {
             scheduleReconcile(immediateDisable = false)
@@ -449,7 +520,7 @@ class AutoEqController(
                 pushUndoLocked(captureSnapshotLocked(action))
             }
             _state.update { current ->
-                val updatedProfile = createEditableCopy(current.activeProfile, bands)
+                val updatedProfile = withUpdatedBands(current.activeProfile, bands)
                 applyUpdatedProfile(current, updatedProfile)
             }
         }
@@ -483,6 +554,7 @@ class AutoEqController(
                 current.copy(
                     activeProfile = snapshot.activeProfile,
                     customProfiles = snapshot.customProfiles,
+                    builtInOverrides = snapshot.builtInOverrides,
                     modelProfileSelection = snapshot.modelProfileSelection,
                     canUndo = undoStack.isNotEmpty(),
                     lastUndoAction = undoStack.lastOrNull()?.action,
@@ -497,13 +569,44 @@ class AutoEqController(
         return undone
     }
 
+    /** Restores the currently active built-in profile to its factory catalog bands without switching curves. */
+    fun restoreActiveBuiltInToFactory(): Boolean {
+        val changed = synchronized(lock) {
+            pendingDragSnapshot = null
+            val current = _state.value
+            if (!current.activeProfile.isBuiltIn) return false
+            val factory = BuiltInEqCatalog.byId(current.activeProfile.id) ?: return false
+            if (current.activeProfile.id !in current.builtInOverrides &&
+                current.activeProfile.bands == factory.bands
+            ) {
+                return false
+            }
+            pushUndoLocked(captureSnapshotLocked(EqUndoAction.PROFILE_RESET))
+            val updatedOverrides = current.builtInOverrides - factory.id
+            _state.update {
+                it.copy(
+                    activeProfile = factory,
+                    builtInOverrides = updatedOverrides,
+                    canUndo = undoStack.isNotEmpty(),
+                    lastUndoAction = undoStack.lastOrNull()?.action,
+                )
+            }
+            true
+        }
+        if (changed) {
+            scheduleReconcile(immediateDisable = false)
+            persist()
+        }
+        return changed
+    }
+
     fun resetToDefault(modelKey: String? = null) {
         val changed = synchronized(lock) {
             pendingDragSnapshot = null
             val current = _state.value
             val targetModelKey = modelKey ?: current.activeProfile.modelKey
             val builtIn = BuiltInEqCatalog.defaultForModel(targetModelKey)
-            if (current.activeProfile == builtIn) return
+            if (current.activeProfile == builtIn && builtIn.id !in current.builtInOverrides) return
             pushUndoLocked(captureSnapshotLocked(EqUndoAction.PROFILE_RESET))
             val customModelId = "custom_$targetModelKey"
             val cleanedCustom = if (current.activeProfile.id == customModelId) {
@@ -511,11 +614,13 @@ class AutoEqController(
             } else {
                 current.customProfiles
             }
+            val cleanedOverrides = current.builtInOverrides - builtIn.id
             val updatedMap = current.modelProfileSelection + (builtIn.modelKey to builtIn.id)
             _state.update {
                 it.copy(
                     activeProfile = builtIn,
                     customProfiles = cleanedCustom,
+                    builtInOverrides = cleanedOverrides,
                     modelProfileSelection = updatedMap,
                     canUndo = undoStack.isNotEmpty(),
                     lastUndoAction = undoStack.lastOrNull()?.action,
@@ -530,17 +635,34 @@ class AutoEqController(
     }
 
     private fun applyUpdatedProfile(current: AutoEqUiState, profile: AutoEqProfile): AutoEqUiState {
-        val updatedCustom = if (profile.isBuiltIn) {
-            current.customProfiles
-        } else if (current.customProfiles.any { it.id == profile.id }) {
-            current.customProfiles.map { if (it.id == profile.id) profile else it }
+        val updatedCustom: List<AutoEqProfile>
+        val updatedOverrides: Map<String, BuiltInProfileOverride>
+        if (profile.isBuiltIn) {
+            updatedCustom = current.customProfiles
+            val factory = BuiltInEqCatalog.byId(profile.id)
+            updatedOverrides = if (factory != null && profile.bands == factory.bands) {
+                current.builtInOverrides - profile.id
+            } else {
+                current.builtInOverrides + (
+                    profile.id to BuiltInProfileOverride(
+                        bands = profile.bands,
+                        preampDb = profile.preampDb,
+                    )
+                    )
+            }
         } else {
-            current.customProfiles + profile
+            updatedOverrides = current.builtInOverrides
+            updatedCustom = if (current.customProfiles.any { it.id == profile.id }) {
+                current.customProfiles.map { if (it.id == profile.id) profile else it }
+            } else {
+                current.customProfiles + profile
+            }
         }
         val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
         return current.copy(
             activeProfile = profile,
             customProfiles = updatedCustom,
+            builtInOverrides = updatedOverrides,
             modelProfileSelection = updatedMap,
             canUndo = undoStack.isNotEmpty(),
             lastUndoAction = undoStack.lastOrNull()?.action,
@@ -599,7 +721,8 @@ class AutoEqController(
                 deleted = true
                 val remaining = current.customProfiles.filterNot { it.id == id }
                 val nextActive = if (current.activeProfile.id == id) {
-                    BuiltInEqCatalog.defaultForModel(target.modelKey)
+                    val defaultFactory = BuiltInEqCatalog.defaultForModel(target.modelKey)
+                    resolveBuiltInProfile(defaultFactory.id, current.builtInOverrides) ?: defaultFactory
                 } else {
                     current.activeProfile
                 }
@@ -623,9 +746,11 @@ class AutoEqController(
             val matched = if (connected && current.autoMatch && eqModelKey != null) {
                 val rememberedId = current.modelProfileSelection[eqModelKey]
                 val remembered = rememberedId?.let { id ->
-                    current.customProfiles.find { it.id == id } ?: BuiltInEqCatalog.byId(id)
+                    current.customProfiles.find { it.id == id }
+                        ?: resolveBuiltInProfile(id, current.builtInOverrides)
                 }
-                remembered ?: BuiltInEqCatalog.defaultForModel(eqModelKey)
+                val defaultFactory = BuiltInEqCatalog.defaultForModel(eqModelKey)
+                remembered ?: resolveBuiltInProfile(defaultFactory.id, current.builtInOverrides) ?: defaultFactory
             } else {
                 current.activeProfile
             }
@@ -668,9 +793,16 @@ class AutoEqController(
         if (changed) scheduleReconcile(immediateDisable = inCall)
     }
 
-    fun onSessionOpened(sessionId: Int) {
+    fun onSessionOpened(sessionId: Int, packageName: String? = null) {
         if (sessionId <= 0) return
         val added = synchronized(lock) {
+            if (!packageName.isNullOrBlank()) {
+                val pkg = packageName.trim()
+                if (pkg == "com.podspaw" || pkg in _state.value.bypassedPackages) {
+                    return
+                }
+                openSessionPackages[sessionId] = pkg
+            }
             openSessions.add(sessionId)
         }
         if (added) {
@@ -681,11 +813,23 @@ class AutoEqController(
     fun onSessionClosed(sessionId: Int) {
         if (sessionId <= 0) return
         val removed = synchronized(lock) {
+            openSessionPackages.remove(sessionId)
             openSessions.remove(sessionId)
         }
         if (removed) {
             scheduleReconcile(immediateDisable = true)
         }
+    }
+
+    fun setSystemBypass(reason: String, active: Boolean) {
+        val changed = synchronized(lock) {
+            val prev = _state.value.systemBypassReasons
+            val next = if (active) prev + reason else prev - reason
+            if (prev == next) return
+            _state.update { it.copy(systemBypassReasons = next) }
+            true
+        }
+        if (changed) scheduleReconcile(immediateDisable = active)
     }
 
     fun releaseAllBackends() {
@@ -696,6 +840,7 @@ class AutoEqController(
      * Releases existing (including failed) backends and re-attaches/re-applies the active profile.
      */
     fun retryEngine() {
+        DynamicsEqEngine.clearCachedBandCount()
         val shouldLaunch = synchronized(lock) {
             pendingReleaseAll = false
             pendingRetryRelease = true
@@ -839,6 +984,7 @@ class AutoEqController(
     private fun computeEngineStatus(s: AutoEqUiState, targetSessions: Set<Int>): AutoEqEngineStatus = when {
         !s.enabled -> AutoEqEngineStatus.Disabled
         s.inCallBypass -> AutoEqEngineStatus.YieldedForCall
+        s.systemBypassReasons.isNotEmpty() -> AutoEqEngineStatus.Bypassed
         s.bypassed -> AutoEqEngineStatus.Bypassed
         s.connectionStateKnown && !s.airPodsConnected -> AutoEqEngineStatus.Standby(otherOutput = false)
         s.audioRouteKnown && !s.routedToAirPods -> AutoEqEngineStatus.Standby(otherOutput = true)
@@ -846,18 +992,24 @@ class AutoEqController(
         s.engineMode == EqEngineMode.SESSION && targetSessions.isEmpty() -> AutoEqEngineStatus.WaitingForPlayer
         else -> {
             val activeBackends = targetSessions.mapNotNull { backends[it] }
+            val healthyBackends = activeBackends.filter {
+                it.health != EqBackendHealth.FAILED && it.health != EqBackendHealth.RELEASED
+            }
             when {
                 activeBackends.isEmpty() ->
                     AutoEqEngineStatus.EngineFailed("No audio effect backend attached")
-                activeBackends.any { it.health == EqBackendHealth.FAILED || it.health == EqBackendHealth.RELEASED } -> {
-                    val reason = activeBackends.firstOrNull {
-                        it.health == EqBackendHealth.FAILED || it.health == EqBackendHealth.RELEASED
-                    }?.failureReason
+                // In SESSION mode, keep active if at least one session is healthy (stale dead session resilience).
+                healthyBackends.isEmpty() -> {
+                    val reason = activeBackends.firstOrNull()?.failureReason
                     AutoEqEngineStatus.EngineFailed(reason)
                 }
-                activeBackends.any { it.health == EqBackendHealth.DEGRADED_LEGACY_FALLBACK } ->
+                healthyBackends.any { it.health == EqBackendHealth.DEGRADED_LEGACY_FALLBACK } ->
                     AutoEqEngineStatus.DegradedLegacyFallback
-                else -> AutoEqEngineStatus.Active127Band
+                else -> {
+                    val bands = healthyBackends.minOfOrNull { it.activeBandCount }?.takeIf { it > 0 }
+                        ?: GraphicEqProjector.BAND_COUNT
+                    AutoEqEngineStatus.Active(bands)
+                }
             }
         }
     }
@@ -930,12 +1082,14 @@ class AutoEqController(
 
         val status = computeEngineStatus(s, targetSessions)
         val nextPreampDb = (projected ?: GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)).preampDb
+        val nextBandCount = (status as? AutoEqEngineStatus.Active)?.bandCount ?: s.activeBandCount
 
         synchronized(lock) {
             _state.update {
                 if (it.activeSessionsCount == openSessionsSnapshot.size &&
                     it.engineStatus == status &&
-                    it.projectedPreampDb == nextPreampDb
+                    it.projectedPreampDb == nextPreampDb &&
+                    it.activeBandCount == nextBandCount
                 ) {
                     it
                 } else {
@@ -943,6 +1097,7 @@ class AutoEqController(
                         activeSessionsCount = openSessionsSnapshot.size,
                         engineStatus = status,
                         projectedPreampDb = nextPreampDb,
+                        activeBandCount = nextBandCount,
                     )
                 }
             }

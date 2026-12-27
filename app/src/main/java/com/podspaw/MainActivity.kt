@@ -8,6 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.podspaw.audio.engine.AutoEqEngineStatus
+import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.audio.eq.BuiltInProfileOverride
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.ControlsConfig
@@ -17,13 +21,12 @@ import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
-import com.podspaw.protocol.ConnectedPeerDevice
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HeadGesture
-import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
-import com.podspaw.protocol.TransparencyConfig
 import com.podspaw.service.PodsService
+import com.podspaw.ui.shell.LocalPreviewAutoEqProMode
+import com.podspaw.ui.shell.LocalPreviewAutoEqState
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.MainShell
 import com.podspaw.ui.shell.PodsTab
@@ -61,7 +64,6 @@ class MainActivity : ComponentActivity() {
 private fun sampleConnectedState(): PodsUiState = PodsUiState(
     connectionState = ConnectionState.CONNECTED,
     aacpConnected = true,
-    attConnected = true,
     bleLidOpen = false,
     bleExactPrecision = true,
     deviceName = "AirPods Pro 2",
@@ -78,23 +80,6 @@ private fun sampleConnectedState(): PodsUiState = PodsUiState(
     adaptiveStrength = 62,
     conversationalAwareness = true,
     personalizedVolume = true,
-    loudSoundReduction = true,
-    transparencyConfig = TransparencyConfig(
-        enabled = true,
-        amplification = 0.25f,
-        balance = -0.10f,
-        tone = 0.15f,
-        ambientNoiseReduction = 0.35f,
-        conversationBoost = true,
-    ),
-    hearingAidConfig = HearingAidConfig(
-        enabled = true,
-        leftAudiogram = listOf(10f, 12f, 15f, 18f, 22f, 28f, 32f, 35f),
-        rightAudiogram = listOf(8f, 10f, 14f, 16f, 20f, 24f, 28f, 30f),
-        ownVoiceAmplification = 0.35f,
-        mediaAssist = true,
-        phoneAssist = true,
-    ),
     controls = ControlsConfig(
         headTrackingEnabled = true,
         headPitchDeg = 8f,
@@ -103,11 +88,8 @@ private fun sampleConnectedState(): PodsUiState = PodsUiState(
         headCalibrated = true,
         lastHeadGesture = HeadGesture.NOD_YES,
     ),
-    connectedPeers = listOf(ConnectedPeerDevice("AA:BB:CC:11:22:33", 0x01, 0x00, "Mac")),
     rootlessSupported = true,
     hiddenApiExempted = true,
-    xposedActive = true,
-    vendorIdHookEnabled = true,
 )
 
 private fun sampleDisconnectedState(): PodsUiState = PodsUiState(
@@ -119,16 +101,32 @@ private fun sampleDisconnectedState(): PodsUiState = PodsUiState(
     hiddenApiExempted = true,
 )
 
+private fun sampleConnectingState(): PodsUiState = PodsUiState(
+    connectionState = ConnectionState.CONNECTING,
+    disconnectReason = DisconnectReason.NONE,
+    deviceName = "AirPods Pro 3",
+    model = AirPodsModels.AirPodsPro3,
+    rootlessSupported = true,
+    hiddenApiExempted = true,
+)
+
 @Composable
 private fun PreviewShell(
     state: PodsUiState,
     dark: Boolean,
     tab: PodsTab = PodsTab.PODS,
     sub: SubDestination = SubDestination.NONE,
+    stack: List<SubDestination> = emptyList(),
+    autoEqState: AutoEqUiState? = null,
+    autoEqProMode: Boolean? = null,
 ) {
-    CompositionLocalProvider(LocalPreviewPodsState provides state) {
+    CompositionLocalProvider(
+        LocalPreviewPodsState provides state,
+        LocalPreviewAutoEqState provides autoEqState,
+        LocalPreviewAutoEqProMode provides autoEqProMode,
+    ) {
         PodsTheme(darkOverride = dark, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
-            MainShell(initialTab = tab, initialSub = sub)
+            MainShell(initialTab = tab, initialSub = sub, initialStack = stack)
         }
     }
 }
@@ -145,6 +143,127 @@ private fun DashboardPhoneDarkPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS)
 }
 
+@Preview(name = "Phone Light Transparency ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardTransparencyLightZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            listeningMode = ListeningMode.TRANSPARENCY,
+        ),
+        dark = false,
+        tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "Phone Dark Transparency ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardTransparencyDarkZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            listeningMode = ListeningMode.TRANSPARENCY,
+        ),
+        dark = true,
+        tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "Phone Dark Adaptive ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardAdaptiveDarkZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            listeningMode = ListeningMode.ADAPTIVE,
+            adaptiveStrength = 64,
+        ),
+        dark = true,
+        tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "Compact Phone Dark ZH", widthDp = 360, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardCompactPhoneZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            listeningMode = ListeningMode.TRANSPARENCY,
+        ),
+        dark = true,
+        tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "Auto-EQ Phone Light ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AutoEqPhoneLightZhPreview() {
+    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.EQ)
+}
+
+@Preview(name = "Auto-EQ Phone Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AutoEqPhoneDarkZhPreview() {
+    val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+        ),
+        dark = true,
+        tab = PodsTab.EQ,
+        autoEqState = AutoEqUiState(
+            enabled = true,
+            bypassed = false,
+            airPodsConnected = true,
+            connectionStateKnown = true,
+            routedToAirPods = true,
+            audioRouteKnown = true,
+            activeProfile = pro3,
+            engineStatus = AutoEqEngineStatus.Active(127),
+            projectedPreampDb = pro3.preampDb,
+        ),
+        autoEqProMode = false,
+    )
+}
+
+@Preview(name = "Auto-EQ Pro Dark ZH", widthDp = 412, heightDp = 1600, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AutoEqProPro3DarkZhPreview() {
+    val factory = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+    val modifiedBands = factory.bands.mapIndexed { idx, band ->
+        if (idx == 0) band.copy(gainDb = 1.2) else band
+    }
+    val modified = factory.copy(bands = modifiedBands, preampDb = -3.0)
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+        ),
+        dark = true,
+        tab = PodsTab.EQ,
+        autoEqState = AutoEqUiState(
+            enabled = true,
+            bypassed = false,
+            airPodsConnected = true,
+            connectionStateKnown = true,
+            routedToAirPods = true,
+            audioRouteKnown = true,
+            activeProfile = modified,
+            builtInOverrides = mapOf(factory.id to BuiltInProfileOverride(modifiedBands, -3.0)),
+            engineStatus = AutoEqEngineStatus.Active(127),
+            projectedPreampDb = -3.0,
+            canUndo = true,
+        ),
+        autoEqProMode = true,
+    )
+}
+
 @Preview(name = "Phone Light Disconnected", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 private fun DashboardPhoneLightDisconnectedPreview() {
@@ -155,6 +274,12 @@ private fun DashboardPhoneLightDisconnectedPreview() {
 @Composable
 private fun DashboardPhoneDarkDisconnectedPreview() {
     PreviewShell(sampleDisconnectedState(), dark = true, tab = PodsTab.PODS)
+}
+
+@Preview(name = "Phone Dark Connecting", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun DashboardPhoneDarkConnectingPreview() {
+    PreviewShell(sampleConnectingState(), dark = true, tab = PodsTab.PODS)
 }
 
 @Preview(name = "Landscape Short Window", widthDp = 840, heightDp = 390, showBackground = true)
@@ -181,12 +306,6 @@ private fun ControlsTabletDarkPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
 }
 
-@Preview(name = "Tablet Hearing Light", widthDp = 1280, heightDp = 800, showBackground = true)
-@Composable
-private fun HearingTabletLightPreview() {
-    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.PODS, sub = SubDestination.HEARING)
-}
-
 @Preview(name = "Tablet Settings ZH", widthDp = 1280, heightDp = 800, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun SettingsTabletZhPreview() {
@@ -199,14 +318,111 @@ private fun ControlsPhoneDarkPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
 }
 
-@Preview(name = "Hearing Phone Light", widthDp = 412, heightDp = 915, showBackground = true)
+@Preview(name = "Controls Phone Dark ZH", widthDp = 412, heightDp = 1240, locale = "zh-rCN", showBackground = true)
 @Composable
-private fun HearingPhoneLightPreview() {
-    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.PODS, sub = SubDestination.HEARING)
+private fun ControlsPhoneDarkZhPreview() {
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
 }
 
 @Preview(name = "Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun SettingsPhoneZhPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.SETTINGS)
+}
+
+@Preview(name = "Head Tracking Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun HeadTrackingPhoneDarkPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.CONTROLS, SubDestination.HEAD_TRACKING),
+    )
+}
+
+@Preview(name = "Head Tracking Calibrating Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun HeadTrackingCalibratingDarkZhPreview() {
+    val base = sampleConnectedState()
+    PreviewShell(
+        base.copy(
+            controls = base.controls.copy(
+                headTrackingEnabled = true,
+                headCalibrated = false,
+                headPitchDeg = 0f,
+                headYawDeg = 0f,
+                headRollDeg = 0f,
+            ),
+        ),
+        dark = true,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.CONTROLS, SubDestination.HEAD_TRACKING),
+    )
+}
+
+@Preview(name = "Stem Timing Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun StemTimingPhoneDarkPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.CONTROLS, SubDestination.STEM_TIMING),
+    )
+}
+
+@Preview(name = "Calls And Mic Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun CallsAndMicPhoneDarkPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.PODS,
+        stack = listOf(SubDestination.CONTROLS, SubDestination.CALLS_AND_MIC),
+    )
+}
+
+@Preview(name = "Playback Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun PlaybackSettingsPhoneZhPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.SETTINGS_PLAYBACK),
+    )
+}
+
+@Preview(name = "System Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun SystemSettingsPhoneZhPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.SETTINGS_SYSTEM),
+    )
+}
+
+@Preview(name = "Appearance Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AppearanceSettingsPhoneZhPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.SETTINGS_APPEARANCE),
+    )
+}
+
+@Preview(name = "Advanced Diagnostics Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
+@Composable
+private fun AdvancedDiagnosticsPhoneDarkPreview() {
+    PreviewShell(
+        sampleConnectedState(),
+        dark = true,
+        tab = PodsTab.SETTINGS,
+        stack = listOf(SubDestination.ADVANCED_DIAGNOSTICS),
+    )
 }

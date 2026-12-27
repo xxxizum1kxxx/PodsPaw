@@ -38,6 +38,7 @@ object AppSettings {
 
     // Auto-EQ
     val autoEqEnabled: Key<Boolean> = register("auto_eq_enabled", true)
+    val autoEqBypassed: Key<Boolean> = register("auto_eq_bypassed", false)
     val autoEqAutoMatch: Key<Boolean> = register("auto_eq_auto_match", true)
     val autoEqProMode: Key<Boolean> = register("auto_eq_pro_mode", false)
     val autoEqSelectedProfileId: Key<String> = register("auto_eq_profile_id", "pro2_jm1_tilt")
@@ -45,16 +46,23 @@ object AppSettings {
     val autoEqEngineMode: Key<String> = register("auto_eq_engine_mode", "GLOBAL") // GLOBAL | SESSION
     val autoEqCustomProfilesJson: Key<String> = register("auto_eq_custom_profiles_json", "[]")
 
+    // Conversational Awareness & automation
+    val caPauseMusic: Key<Boolean> = register("ca_pause_music", false)
+    val caRelativeVolume: Key<Boolean> = register("ca_relative_volume", true)
+    val caTargetVolumePercent: Key<Int> = register("ca_target_volume_percent", 43)
+    val qsClickBehavior: Key<String> = register("qs_click_behavior", "cycle") // cycle | sheet
+    val headGestureSoundFeedback: Key<Boolean> = register("head_gesture_sound_feedback", true)
+
     // Device & onboarding
     val onboardingCompleted: Key<Boolean> = register("onboarding_completed", false)
     val autoConnectEnabled: Key<Boolean> = register("auto_connect_enabled", true)
     val earDetectionAutoPlayPause: Key<Boolean> = register("ear_detection_play_pause", true)
     val headGesturesEnabled: Key<Boolean> = register("head_gestures_enabled", true)
-    val cameraControlEnabled: Key<Boolean> = register("camera_control_enabled", false)
-    val vendorIdHookEnabled: Key<Boolean> = register("vendor_id_hook", false)
+    val allowOffListeningMode: Key<Boolean> = register("allow_off_listening_mode", true)
     val lastDeviceName: Key<String> = register("last_device_name", "")
     val lastDeviceAddress: Key<String> = register("last_device_address", "")
     val lastDeviceModel: Key<String> = register("last_device_model", "")
+    val deviceModelsByAddress: Key<String> = register("device_models_by_address", "")
     val widgetMobileBatteryEnabled: Key<Boolean> = register("widget_mobile_battery", false)
 
     @Synchronized

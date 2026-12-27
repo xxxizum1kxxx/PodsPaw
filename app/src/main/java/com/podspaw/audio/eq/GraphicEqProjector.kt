@@ -1,5 +1,6 @@
 package com.podspaw.audio.eq
 
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -19,16 +20,89 @@ object GraphicEqProjector {
     private const val MAX_CENTER_HZ = 20000.0
     private const val TOP_CUTOFF_HZ = 24000.0f
 
-    val CenterFrequenciesHz: DoubleArray = DoubleArray(BAND_COUNT) { i ->
-        MIN_FREQ_HZ * (MAX_CENTER_HZ / MIN_FREQ_HZ).pow(i.toDouble() / (BAND_COUNT - 1))
+    val CenterFrequenciesHz: DoubleArray = centerFrequencies(BAND_COUNT)
+
+    val UpperCutoffFrequenciesHz: FloatArray = upperCutoffFrequencies(BAND_COUNT, sampleRateHz = 48000)
+
+    /** Log-spaced center frequencies across 20 Hz – 20 kHz for any [bandCount] >= 2. */
+    fun centerFrequencies(bandCount: Int): DoubleArray {
+        val count = bandCount.coerceAtLeast(2)
+        return DoubleArray(count) { i ->
+            MIN_FREQ_HZ * (MAX_CENTER_HZ / MIN_FREQ_HZ).pow(i.toDouble() / (count - 1))
+        }
     }
 
-    val UpperCutoffFrequenciesHz: FloatArray = FloatArray(BAND_COUNT) { i ->
-        if (i < BAND_COUNT - 1) {
-            sqrt(CenterFrequenciesHz[i] * CenterFrequenciesHz[i + 1]).toFloat()
-        } else {
-            TOP_CUTOFF_HZ
+    /**
+     * Strictly monotonic geometric upper-edge cutoffs safe for [sampleRateHz]
+     * (clamped to `sampleRateHz / 2`, max 24000 Hz).
+     */
+    fun upperCutoffFrequencies(bandCount: Int, sampleRateHz: Int = 48000): FloatArray {
+        val count = bandCount.coerceAtLeast(2)
+        val centers = if (count == BAND_COUNT) CenterFrequenciesHz else centerFrequencies(count)
+        val nyquistHz = (sampleRateHz / 2.0f).coerceIn(20050f, TOP_CUTOFF_HZ)
+        return FloatArray(count) { i ->
+            if (i < count - 1) {
+                sqrt(centers[i] * centers[i + 1]).toFloat().coerceAtMost(nyquistHz - 1f)
+            } else {
+                nyquistHz
+            }
         }
+    }
+
+    /**
+     * Resamples a [ProjectedEq] onto [targetBandCount] using linear-in-log-frequency interpolation
+     * so HALs capped below 127 bands (e.g., Android 17 AIDL `DynamicsProcessing` max 32 bands)
+     * preserve the target curve shape and preamp headroom.
+     */
+    fun resampleToBandCount(
+        projected: ProjectedEq,
+        targetBandCount: Int,
+        sampleRateHz: Int = 48000,
+    ): ProjectedEq {
+        val count = targetBandCount.coerceAtLeast(2)
+        val srcCenters = projected.centerFrequenciesHz
+        val srcGains = projected.bandGainsDb
+        val cutoffs = upperCutoffFrequencies(count, sampleRateHz)
+        if (count == srcGains.size && srcCenters.size == count) {
+            return projected.copy(upperCutoffFrequenciesHz = cutoffs)
+        }
+        if (srcCenters.isEmpty() || srcGains.isEmpty()) {
+            return ProjectedEq(
+                centerFrequenciesHz = centerFrequencies(count),
+                upperCutoffFrequenciesHz = cutoffs,
+                bandGainsDb = DoubleArray(count),
+                preampDb = projected.preampDb,
+            )
+        }
+        val dstCenters = if (count == BAND_COUNT) CenterFrequenciesHz else centerFrequencies(count)
+        val srcLogs = DoubleArray(srcCenters.size) { ln(srcCenters[it].coerceAtLeast(1.0)) }
+        val dstGains = DoubleArray(count) { i ->
+            val targetLog = ln(dstCenters[i].coerceAtLeast(1.0))
+            val lastIdx = minOf(srcLogs.lastIndex, srcGains.lastIndex)
+            when {
+                targetLog <= srcLogs[0] -> srcGains[0]
+                targetLog >= srcLogs[lastIdx] -> srcGains[lastIdx]
+                else -> {
+                    var lo = 0
+                    var hi = lastIdx
+                    while (hi - lo > 1) {
+                        val mid = (lo + hi) ushr 1
+                        if (srcLogs[mid] <= targetLog) lo = mid else hi = mid
+                    }
+                    val span = (srcLogs[hi] - srcLogs[lo]).coerceAtLeast(1e-9)
+                    val t = (targetLog - srcLogs[lo]) / span
+                    val g0 = srcGains[lo]
+                    val g1 = srcGains[hi]
+                    (g0 + (g1 - g0) * t).coerceIn(-18.0, 18.0)
+                }
+            }
+        }
+        return ProjectedEq(
+            centerFrequenciesHz = dstCenters,
+            upperCutoffFrequenciesHz = cutoffs,
+            bandGainsDb = dstGains,
+            preampDb = projected.preampDb,
+        )
     }
 
     /** Legacy 31 ISO 1/3-octave centers retained for compact visualizations/tests. */

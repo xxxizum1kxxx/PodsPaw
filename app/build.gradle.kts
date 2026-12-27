@@ -101,7 +101,6 @@ android {
     lint {
         abortOnError = false
         checkReleaseBuilds = false
-        disable += setOf("ProtectedPermissions")
     }
 }
 
@@ -143,9 +142,6 @@ dependencies {
     implementation(libs.graphics.shapes)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
-
-    compileOnly(libs.libxposed.api)
-    implementation(libs.libxposed.service)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

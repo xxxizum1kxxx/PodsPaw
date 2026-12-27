@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,10 +24,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,6 +54,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -74,13 +79,18 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.feature.controls.CallsAndMicScreen
 import com.podspaw.feature.controls.ControlsScreen
+import com.podspaw.feature.controls.HeadTrackingScreen
+import com.podspaw.feature.controls.StemTimingScreen
 import com.podspaw.feature.dashboard.DashboardScreen
 import com.podspaw.feature.eq.AutoEqScreen
-import com.podspaw.feature.hearing.HearingScreen
 import com.podspaw.feature.onboarding.OnboardingScreen
 import com.podspaw.feature.settings.AdvancedDiagnosticsScreen
+import com.podspaw.feature.settings.AppearanceSettingsScreen
+import com.podspaw.feature.settings.PlaybackSettingsScreen
 import com.podspaw.feature.settings.SettingsScreen
+import com.podspaw.feature.settings.SystemSettingsScreen
 import com.podspaw.ui.components.ExpressivePageBackground
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.LocalSnackbarHost
@@ -93,10 +103,17 @@ import com.podspaw.ui.components.seam.SeamBarFieldShown
 import com.podspaw.ui.components.seam.seamBarSource
 import com.podspaw.ui.components.useSideRail
 import com.podspaw.ui.theme.BackMotionTokens
+import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.MorphShape
+import com.podspaw.ui.theme.PageBackdrop
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.cardBorderColor
+import com.podspaw.ui.theme.cardContainerColor
+import com.podspaw.ui.theme.modeTintedBackdrop
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
+import com.podspaw.ui.theme.subPageBackgroundColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -105,6 +122,12 @@ import kotlinx.coroutines.flow.map
 
 /** Optional override for deterministic Connected/Disconnected @Preview rendering. */
 val LocalPreviewPodsState = staticCompositionLocalOf<PodsUiState?> { null }
+
+/** Optional override for deterministic Auto-EQ @Preview rendering. */
+val LocalPreviewAutoEqState = staticCompositionLocalOf<AutoEqUiState?> { null }
+
+/** Optional override for deterministic Simple/Pro Auto-EQ @Preview rendering. */
+val LocalPreviewAutoEqProMode = staticCompositionLocalOf<Boolean?> { null }
 
 /**
  * Projects a [StateFlow] into a deduplicated slice [Flow] that emits only when
@@ -136,9 +159,14 @@ fun <T> rememberPodsSlice(selector: (PodsUiState) -> T): T {
  */
 @Composable
 fun <T> rememberAutoEqSlice(selector: (AutoEqUiState) -> T): T {
-    val initial = remember(selector) { selector(PodsRepository.autoEq.state.value) }
-    val flow = remember(selector) { PodsRepository.autoEq.state.selectDistinct(selector) }
-    return flow.collectAsState(initial = initial).value
+    val preview = LocalPreviewAutoEqState.current
+    return if (preview != null) {
+        selector(preview)
+    } else {
+        val initial = remember(selector) { selector(PodsRepository.autoEq.state.value) }
+        val flow = remember(selector) { PodsRepository.autoEq.state.selectDistinct(selector) }
+        flow.collectAsState(initial = initial).value
+    }
 }
 
 enum class PodsTab(
@@ -154,18 +182,88 @@ enum class PodsTab(
 enum class SubDestination {
     NONE,
     CONTROLS,
-    HEARING,
+    HEAD_TRACKING,
+    STEM_TIMING,
+    CALLS_AND_MIC,
     ONBOARDING,
+    SETTINGS_PLAYBACK,
+    SETTINGS_SYSTEM,
+    SETTINGS_APPEARANCE,
     ADVANCED_DIAGNOSTICS,
 }
+
+internal fun pushSubDestination(
+    stack: List<SubDestination>,
+    destination: SubDestination,
+): List<SubDestination> {
+    if (destination == SubDestination.NONE) return stack
+    if (stack.lastOrNull() == destination) return stack
+    return stack + destination
+}
+
+internal fun popSubDestination(stack: List<SubDestination>): List<SubDestination> =
+    if (stack.isEmpty()) stack else stack.dropLast(1)
+
+private val SubDestinationStackSaver = listSaver<List<SubDestination>, String>(
+    save = { list -> list.map { it.name } },
+    restore = { names ->
+        names.mapNotNull { name ->
+            runCatching { SubDestination.valueOf(name) }.getOrNull()
+                ?.takeIf { it != SubDestination.NONE }
+        }
+    },
+)
+
+private class NavTransitionState(
+    var lastSize: Int,
+    var lastNonEmptySub: SubDestination,
+)
 
 @Composable
 fun MainShell(
     initialTab: PodsTab = PodsTab.PODS,
     initialSub: SubDestination = SubDestination.NONE,
+    initialStack: List<SubDestination> = emptyList(),
 ) {
+    val seedStack = remember(initialSub, initialStack) {
+        if (initialStack.isNotEmpty()) {
+            initialStack.filter { it != SubDestination.NONE }
+        } else if (initialSub != SubDestination.NONE) {
+            listOf(initialSub)
+        } else {
+            emptyList()
+        }
+    }
     var currentTab by rememberSaveable { mutableStateOf(initialTab) }
-    var subDestination by rememberSaveable { mutableStateOf(initialSub) }
+    var navStack by rememberSaveable(stateSaver = SubDestinationStackSaver) {
+        mutableStateOf(seedStack)
+    }
+    val navTransition = remember {
+        NavTransitionState(
+            lastSize = seedStack.size,
+            lastNonEmptySub = seedStack.lastOrNull() ?: SubDestination.NONE,
+        )
+    }
+    val topSub = navStack.lastOrNull() ?: SubDestination.NONE
+    if (topSub != SubDestination.NONE) {
+        navTransition.lastNonEmptySub = topSub
+    }
+    val isPopping = navStack.size < navTransition.lastSize
+    navTransition.lastSize = navStack.size
+    val displayedSub = if (topSub != SubDestination.NONE) topSub else navTransition.lastNonEmptySub
+
+    val pushSub: (SubDestination) -> Unit = { dest ->
+        val next = pushSubDestination(navStack, dest)
+        if (next != navStack) {
+            navStack = next
+        }
+    }
+    val popSub: () -> Unit = {
+        if (navStack.isNotEmpty()) {
+            navStack = popSubDestination(navStack)
+        }
+    }
+
     val showSideRail = useSideRail()
     val shortWindow = isShortWindow()
     val railRight by SideRailRight.state.collectAsState()
@@ -173,13 +271,41 @@ fun MainShell(
     val toastScope = rememberCoroutineScope()
     val richHaptics = rememberRichHaptics()
     val onboardingCompleted by AppSettings.onboardingCompleted.state.collectAsState()
+    val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
+    val modeAuraState = rememberPodsSlice { it.isConnected to it.listeningMode }
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val baseBackdrop = LocalPageBackdrop.current ?: PageBackdrop(
+        base = scheme.primary,
+        accent = scheme.tertiary,
+        surfaceContainer = scheme.surfaceContainer,
+        surface = scheme.surface,
+        dark = dark,
+    )
+    val tintedBackdrop = remember(
+        baseBackdrop,
+        modeAuraState.first,
+        modeAuraState.second,
+        ancAuraTint,
+        scheme.outline,
+        scheme.outlineVariant,
+        scheme.surfaceContainerLow,
+    ) {
+        modeTintedBackdrop(
+            baseBackdrop = baseBackdrop,
+            listeningMode = modeAuraState.second,
+            connected = modeAuraState.first,
+            ancAuraTint = ancAuraTint,
+            scheme = scheme,
+        )
+    }
 
     // Real AOSP-grade edge-swipe predictive back state for pushed sub-destinations
     var backProgress by remember { mutableFloatStateOf(0f) }
     var backEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
     val backSettle = remember { Animatable(0f) }
-    val canDismissSub = subDestination != SubDestination.NONE &&
-        (subDestination != SubDestination.ONBOARDING || onboardingCompleted)
+    val canDismissSub = navStack.isNotEmpty() &&
+        (topSub != SubDestination.ONBOARDING || onboardingCompleted)
 
     PredictiveBackHandler(enabled = canDismissSub) { progressFlow ->
         try {
@@ -188,7 +314,7 @@ fun MainShell(
                 backProgress = YoinMotion.backGestureEasing.transform(event.progress)
             }
             backProgress = 0f
-            subDestination = SubDestination.NONE
+            popSub()
             richHaptics.liftOff()
         } catch (_: CancellationException) {
             backSettle.snapTo(backProgress)
@@ -201,16 +327,18 @@ fun MainShell(
     CompositionLocalProvider(
         LocalSnackbarHost provides snackbarHostState,
         LocalToastScope provides toastScope,
+        LocalPageBackdrop provides tintedBackdrop,
     ) {
         ProvideSeamBarField {
-            SeamBarFieldShown(shown = !showSideRail && subDestination == SubDestination.NONE)
+            SeamBarFieldShown(shown = !showSideRail && navStack.isEmpty())
             ExpressivePageBackground(modifier = Modifier.fillMaxSize()) {
+                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Box(modifier = Modifier.fillMaxSize()) {
                     val contentBlock: @Composable (Modifier) -> Unit = { mod ->
                         val bottomInset = when {
-                            showSideRail -> 0.dp
-                            shortWindow -> 76.dp
-                            else -> 96.dp
+                            showSideRail -> navBottom
+                            shortWindow -> navBottom + 76.dp
+                            else -> navBottom + 96.dp
                         }
                         CompositionLocalProvider(LocalBottomBarInset provides bottomInset) {
                             Box(modifier = mod) {
@@ -230,22 +358,30 @@ fun MainShell(
                                             },
                                             onOpenControls = {
                                                 richHaptics.liftOff()
-                                                subDestination = SubDestination.CONTROLS
-                                            },
-                                            onOpenHearing = {
-                                                richHaptics.liftOff()
-                                                subDestination = SubDestination.HEARING
+                                                pushSub(SubDestination.CONTROLS)
                                             },
                                         )
                                         PodsTab.EQ -> AutoEqScreen()
                                         PodsTab.SETTINGS -> SettingsScreen(
+                                            onOpenPlayback = {
+                                                richHaptics.liftOff()
+                                                pushSub(SubDestination.SETTINGS_PLAYBACK)
+                                            },
+                                            onOpenSystem = {
+                                                richHaptics.liftOff()
+                                                pushSub(SubDestination.SETTINGS_SYSTEM)
+                                            },
+                                            onOpenAppearance = {
+                                                richHaptics.liftOff()
+                                                pushSub(SubDestination.SETTINGS_APPEARANCE)
+                                            },
                                             onOpenOnboarding = {
                                                 richHaptics.liftOff()
-                                                subDestination = SubDestination.ONBOARDING
+                                                pushSub(SubDestination.ONBOARDING)
                                             },
                                             onOpenAdvancedDiagnostics = {
                                                 richHaptics.liftOff()
-                                                subDestination = SubDestination.ADVANCED_DIAGNOSTICS
+                                                pushSub(SubDestination.ADVANCED_DIAGNOSTICS)
                                             },
                                         )
                                     }
@@ -254,13 +390,15 @@ fun MainShell(
                         }
                     }
 
-                    // Beneath layer (main tabs) with gentle parallax reveal during predictive back
-                    val beneathMod = if (subDestination != SubDestination.NONE && backProgress > 0f) {
-                        Modifier.graphicsLayer {
-                            val dir = if (backEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
-                            translationX = dir * (1f - backProgress) * 48.dp.toPx()
-                            alpha = 0.72f + 0.28f * backProgress
-                        }
+                    val beneathParallaxMod: Modifier = Modifier.graphicsLayer {
+                        val dir = if (backEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
+                        translationX = dir * (1f - backProgress) * 48.dp.toPx()
+                        alpha = 0.72f + 0.28f * backProgress
+                    }
+
+                    // Beneath layer (main tabs) with gentle parallax reveal during predictive back from depth 1
+                    val beneathMod = if (navStack.size == 1 && backProgress > 0f) {
+                        beneathParallaxMod
                     } else {
                         Modifier
                     }
@@ -291,8 +429,7 @@ fun MainShell(
                                             ),
                                         ),
                                     )
-                                    .navigationBarsPadding()
-                                    .height(if (shortWindow) 72.dp else 92.dp),
+                                    .height(navBottom + if (shortWindow) 72.dp else 92.dp),
                             )
                             PodsFloatingNavBar(
                                 currentTab = currentTab,
@@ -311,12 +448,30 @@ fun MainShell(
 
                     // Pushed sub-destination layer with animated enter/exit AND live predictive-back transform
                     AnimatedVisibility(
-                        visible = subDestination != SubDestination.NONE,
+                        visible = navStack.isNotEmpty(),
                         enter = YoinMotion.fadeIn(YoinMotionRole.Expressive) +
                             YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 4 },
                         exit = YoinMotion.fadeOut(YoinMotionRole.Expressive) +
                             YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { it / 3 },
                     ) {
+                        // Show the real parent sub-page beneath during multi-level predictive back
+                        if (navStack.size >= 2 && backProgress > 0f) {
+                            val parentSub = navStack[navStack.size - 2]
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(beneathParallaxMod)
+                                    .background(MaterialTheme.colorScheme.subPageBackgroundColor(dark)),
+                            ) {
+                                SubDestinationContent(
+                                    destination = parentSub,
+                                    onBack = {},
+                                    onPush = {},
+                                    onOnboardingDone = {},
+                                )
+                            }
+                        }
+
                         val scale = 1f - backProgress * (1f - BackMotionTokens.PopPageScaleTarget)
                         val corner = BackMotionTokens.PopPageCornerRadius * backProgress
                         val shiftDir = if (backEdge == BackEventCompat.EDGE_LEFT) 1f else -1f
@@ -330,26 +485,40 @@ fun MainShell(
                                     clip = backProgress > 0.005f
                                     shape = RoundedCornerShape(corner)
                                 }
-                                .background(MaterialTheme.colorScheme.surface),
+                                .background(MaterialTheme.colorScheme.subPageBackgroundColor(dark)),
                         ) {
-                            when (subDestination) {
-                                SubDestination.CONTROLS -> ControlsScreen(onBack = {
-                                    richHaptics.liftOff()
-                                    subDestination = SubDestination.NONE
-                                })
-                                SubDestination.HEARING -> HearingScreen(onBack = {
-                                    richHaptics.liftOff()
-                                    subDestination = SubDestination.NONE
-                                })
-                                SubDestination.ONBOARDING -> OnboardingScreen(onDone = {
-                                    richHaptics.celebrate()
-                                    subDestination = SubDestination.NONE
-                                })
-                                SubDestination.ADVANCED_DIAGNOSTICS -> AdvancedDiagnosticsScreen(onBack = {
-                                    richHaptics.liftOff()
-                                    subDestination = SubDestination.NONE
-                                })
-                                SubDestination.NONE -> Unit
+                            AnimatedContent(
+                                targetState = displayedSub,
+                                transitionSpec = {
+                                    if (isPopping) {
+                                        (YoinMotion.fadeIn(YoinMotionRole.Standard) +
+                                            YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { -it / 5 }) togetherWith
+                                            (YoinMotion.fadeOut(YoinMotionRole.Expressive) +
+                                                YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { it / 4 })
+                                    } else {
+                                        (YoinMotion.fadeIn(YoinMotionRole.Expressive) +
+                                            YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 4 }) togetherWith
+                                            (YoinMotion.fadeOut(YoinMotionRole.Standard) +
+                                                YoinMotion.slideOutHorizontally(YoinMotionRole.Expressive) { -it / 6 })
+                                    }
+                                },
+                                label = "subDestinationContent",
+                            ) { dest ->
+                                SubDestinationContent(
+                                    destination = dest,
+                                    onBack = {
+                                        richHaptics.liftOff()
+                                        popSub()
+                                    },
+                                    onPush = { next ->
+                                        richHaptics.liftOff()
+                                        pushSub(next)
+                                    },
+                                    onOnboardingDone = {
+                                        richHaptics.celebrate()
+                                        popSub()
+                                    },
+                                )
                             }
                         }
                     }
@@ -404,6 +573,32 @@ fun MainShell(
     }
 }
 
+@Composable
+private fun SubDestinationContent(
+    destination: SubDestination,
+    onBack: () -> Unit,
+    onPush: (SubDestination) -> Unit,
+    onOnboardingDone: () -> Unit,
+) {
+    when (destination) {
+        SubDestination.CONTROLS -> ControlsScreen(
+            onBack = onBack,
+            onOpenHeadTracking = { onPush(SubDestination.HEAD_TRACKING) },
+            onOpenStemTiming = { onPush(SubDestination.STEM_TIMING) },
+            onOpenCallsAndMic = { onPush(SubDestination.CALLS_AND_MIC) },
+        )
+        SubDestination.HEAD_TRACKING -> HeadTrackingScreen(onBack = onBack)
+        SubDestination.STEM_TIMING -> StemTimingScreen(onBack = onBack)
+        SubDestination.CALLS_AND_MIC -> CallsAndMicScreen(onBack = onBack)
+        SubDestination.ONBOARDING -> OnboardingScreen(onDone = onOnboardingDone)
+        SubDestination.SETTINGS_PLAYBACK -> PlaybackSettingsScreen(onBack = onBack)
+        SubDestination.SETTINGS_SYSTEM -> SystemSettingsScreen(onBack = onBack)
+        SubDestination.SETTINGS_APPEARANCE -> AppearanceSettingsScreen(onBack = onBack)
+        SubDestination.ADVANCED_DIAGNOSTICS -> AdvancedDiagnosticsScreen(onBack = onBack)
+        SubDestination.NONE -> Unit
+    }
+}
+
 /**
  * Authentic Yoin / PiliPaw shape-morphing floating navigation bar:
  * - Opaque flat surface with `seamBarSource` halftone dissolve feed.
@@ -417,7 +612,9 @@ fun PodsFloatingNavBar(
     modifier: Modifier = Modifier,
     compactBar: Boolean = false,
 ) {
-    val barColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val barColor = scheme.cardContainerColor(dark)
     val haptics = LocalHapticFeedback.current
     val barHeight = if (compactBar) 58.dp else 68.dp
     val btnHeight = if (compactBar) 42.dp else 48.dp
@@ -427,6 +624,7 @@ fun PodsFloatingNavBar(
             .seamBarSource(MaterialTheme.shapes.extraLarge, barColor),
         shape = MaterialTheme.shapes.extraLarge,
         color = barColor,
+        border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
     ) {
@@ -503,9 +701,11 @@ fun PodsSideRail(
             )
         }
         Spacer(Modifier.height(12.dp))
+        val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
-            color = scheme.surfaceContainerHigh,
+            color = scheme.cardContainerColor(dark),
+            border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
             shadowElevation = 0.dp,
         ) {
             Column(
@@ -564,7 +764,7 @@ private fun MorphNavButton(
     )
     val colors = MaterialTheme.colorScheme
     val container = lerp(
-        lerp(colors.surfaceContainerHighest, colors.primaryContainer, sel),
+        lerp(Color.Transparent, colors.primaryContainer, sel),
         colors.tertiaryContainer,
         pressTint,
     )

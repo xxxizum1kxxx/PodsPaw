@@ -1,10 +1,14 @@
 package com.podspaw
 
 import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.audio.eq.BuiltInProfileOverride
 import com.podspaw.audio.eq.EqProfileStore
+import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.GraphicEqProjector
+import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersistedEqState
 import com.podspaw.audio.eq.PersonalTiltConfig
+import com.podspaw.audio.eq.TargetCurve
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -99,5 +103,65 @@ class EqProfileStoreAndTiltTest {
         assertEquals(64, pro2.rawResponsePointsDb.size)
         assertEquals(64, pro2.targetResponsePointsDb.size)
         assertEquals(64, pro1.rawResponsePointsDb.size)
+    }
+
+    @Test
+    fun allFiveModelsExposeFourCanonicalBuiltInCurvesWith64PointFrData() {
+        val expectedOrder = listOf(
+            TargetCurve.JM1_TILT,
+            TargetCurve.JM1_NEUTRAL,
+            TargetCurve.HARMAN_2019,
+            TargetCurve.SMOOTH_TREBLE,
+        )
+        val modelKeys = listOf(
+            "airpods_pro_3",
+            "airpods_pro_2",
+            "airpods_pro_1",
+            "airpods_4_anc",
+            "airpods_max",
+        )
+        for (modelKey in modelKeys) {
+            val profiles = BuiltInEqCatalog.forModel(modelKey)
+            assertEquals("Expected 4 curves for $modelKey", 4, profiles.size)
+            assertEquals("Unexpected curve order for $modelKey", expectedOrder, profiles.map { it.targetCurve })
+            for (profile in profiles) {
+                assertTrue("${profile.id} must be built-in", profile.isBuiltIn)
+                assertEquals("${profile.id} raw FR length", 64, profile.rawResponsePointsDb.size)
+                assertEquals("${profile.id} target FR length", 64, profile.targetResponsePointsDb.size)
+                assertTrue("${profile.id} raw FR finite", profile.rawResponsePointsDb.all { it.isFinite() })
+                assertTrue("${profile.id} target FR finite", profile.targetResponsePointsDb.all { it.isFinite() })
+            }
+        }
+    }
+
+    @Test
+    fun builtInOverridesRoundTripRecoverPartiallyAndStayBackwardCompatible() {
+        val overrideBands = listOf(
+            PeqBand(FilterType.LOW_SHELF, 105.0, 2.5, 0.71),
+            PeqBand(FilterType.PEAKING, 1000.0, -1.5, 1.4),
+        )
+        val state = PersistedEqState(
+            builtInOverrides = mapOf(
+                "pro3_harman_2019" to BuiltInProfileOverride(bands = overrideBands, preampDb = -3.0),
+            ),
+        )
+        val encoded = EqProfileStore.encode(state)
+        val decoded = EqProfileStore.decode(encoded)
+        assertEquals(1, decoded.builtInOverrides.size)
+        assertEquals(overrideBands, decoded.builtInOverrides["pro3_harman_2019"]?.bands)
+        assertEquals(-3.0, decoded.builtInOverrides["pro3_harman_2019"]!!.preampDb, 1e-6)
+
+        // Partial recovery keeps valid override when customProfiles contains a corrupt entry
+        val withCorruptProfile = encoded.replace(
+            "\"customProfiles\":[]",
+            "\"customProfiles\":[{\"id\":999,\"bands\":\"bad\"}]",
+        )
+        val salvaged = EqProfileStore.decode(withCorruptProfile)
+        assertEquals(overrideBands, salvaged.builtInOverrides["pro3_harman_2019"]?.bands)
+
+        // Backward compatibility: older JSON lacking builtInOverrides decodes cleanly
+        val legacyJson = """{"customProfiles":[],"modelProfileSelection":{},"tilt":{},"bypassedPackages":[],"schemaVersion":1}"""
+        val legacy = EqProfileStore.decode(legacyJson)
+        assertTrue(legacy.builtInOverrides.isEmpty())
     }
 }

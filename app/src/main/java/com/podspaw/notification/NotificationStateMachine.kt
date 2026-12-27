@@ -17,6 +17,7 @@ sealed interface NotificationActionEffect {
         val caseBattery: BatteryReading,
         val eqCurve: TargetCurve?,
         val showActions: Boolean,
+        val eqCustomName: String? = null,
     ) : NotificationActionEffect
 
     data object ShowStandbyStatus : NotificationActionEffect
@@ -53,6 +54,7 @@ class NotificationStateMachine {
         lowBatteryAlertEnabled: Boolean,
         lowBatteryThreshold: Int,
         activeEqCurve: TargetCurve?,
+        activeEqCustomName: String? = null,
     ): List<NotificationActionEffect> {
         val effects = mutableListOf<NotificationActionEffect>()
         val threshold = lowBatteryThreshold.coerceIn(5, 50)
@@ -76,6 +78,7 @@ class NotificationStateMachine {
                 caseBattery = state.caseBattery,
                 eqCurve = activeEqCurve,
                 showActions = liveActionsEnabled,
+                eqCustomName = activeEqCustomName,
             )
         } else if (silentStandbyEnabled) {
             NotificationActionEffect.ShowStandbyStatus

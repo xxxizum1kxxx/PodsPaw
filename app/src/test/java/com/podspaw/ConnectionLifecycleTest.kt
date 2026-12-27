@@ -4,13 +4,9 @@ import com.podspaw.data.ConnectionState
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
-import com.podspaw.data.StemPressAction
 import com.podspaw.protocol.AirPodsModels
-import com.podspaw.protocol.AttHandle
 import com.podspaw.protocol.HardwareCustomEq
-import com.podspaw.protocol.HearingAidConfig
 import com.podspaw.protocol.ListeningMode
-import com.podspaw.protocol.TransparencyConfig
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,26 +17,21 @@ import org.junit.Test
 
 class ConnectionLifecycleTest {
     private val sentAacp = mutableListOf<ByteArray>()
-    private val sentAtt = mutableListOf<Pair<AttHandle, ByteArray>>()
 
     @Before
     fun setUp() {
         sentAacp.clear()
-        sentAtt.clear()
         PodsRepository.onSendAacpPacket = { sentAacp += it }
-        PodsRepository.onSendAttWrite = { h, d -> sentAtt += h to d }
         if (PodsRepository.state.value.previewDemoMode) {
             PodsRepository.toggleDemoPreview()
         }
         PodsRepository.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
         sentAacp.clear()
-        sentAtt.clear()
     }
 
     @After
     fun tearDown() {
         PodsRepository.onSendAacpPacket = null
-        PodsRepository.onSendAttWrite = null
         if (PodsRepository.state.value.previewDemoMode) {
             PodsRepository.toggleDemoPreview()
         }
@@ -68,14 +59,10 @@ class ConnectionLifecycleTest {
         PodsRepository.setAdaptiveStrength((before.adaptiveStrength + 17) % 100)
         PodsRepository.setConversationalAwareness(!before.conversationalAwareness)
         PodsRepository.setPersonalizedVolume(!before.personalizedVolume)
-        PodsRepository.setLoudSoundReduction(!before.loudSoundReduction)
         PodsRepository.updateHardwareEq(HardwareCustomEq(enabled = true, low = 65, mid = 40, high = 70))
-        PodsRepository.updateTransparency(TransparencyConfig(enabled = !before.transparencyConfig.enabled, amplification = 0.75f))
-        PodsRepository.updateHearingAid(HearingAidConfig(enabled = !before.hearingAidConfig.enabled))
         PodsRepository.setChimeVolume(42)
         PodsRepository.updateControls {
             it.copy(
-                leftPressAndHold = StemPressAction.OFF,
                 ancWithOneBud = !it.ancWithOneBud,
                 headTrackingEnabled = !it.headTrackingEnabled,
             )
@@ -84,7 +71,6 @@ class ConnectionLifecycleTest {
 
         assertEquals(before, PodsRepository.state.value)
         assertTrue("Disconnected writes must emit zero AACP packets", sentAacp.isEmpty())
-        assertTrue("Disconnected writes must emit zero ATT writes", sentAtt.isEmpty())
     }
 
     @Test

@@ -11,11 +11,18 @@ import java.io.File
 import java.io.FileOutputStream
 
 @Serializable
+data class BuiltInProfileOverride(
+    val bands: List<PeqBand>,
+    val preampDb: Double,
+)
+
+@Serializable
 data class PersistedEqState(
     val customProfiles: List<AutoEqProfile> = emptyList(),
     val modelProfileSelection: Map<String, String> = emptyMap(),
     val tilt: PersonalTiltConfig = PersonalTiltConfig(),
     val bypassedPackages: Set<String> = emptySet(),
+    val builtInOverrides: Map<String, BuiltInProfileOverride> = emptyMap(),
     val schemaVersion: Int = EqProfileStore.CURRENT_SCHEMA_VERSION,
 )
 
@@ -60,12 +67,19 @@ object EqProfileStore {
                 val bypassed = obj["bypassedPackages"]?.let {
                     runCatching { json.decodeFromJsonElement<Set<String>>(it) }.getOrNull()
                 } ?: emptySet()
+                val overrides = (obj["builtInOverrides"] as? JsonObject)?.entries
+                    ?.mapNotNull { (key, value) ->
+                        runCatching {
+                            key to json.decodeFromJsonElement<BuiltInProfileOverride>(value)
+                        }.getOrNull()
+                    }?.toMap() ?: emptyMap()
                 return sanitize(
                     PersistedEqState(
                         customProfiles = profiles,
                         modelProfileSelection = selections,
                         tilt = tilt,
                         bypassedPackages = bypassed,
+                        builtInOverrides = overrides,
                         schemaVersion = CURRENT_SCHEMA_VERSION,
                     ),
                 )
@@ -105,12 +119,20 @@ object EqProfileStore {
         val cleanBypassed = state.bypassedPackages
             .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
             .toSet()
+        val cleanOverrides = LinkedHashMap<String, BuiltInProfileOverride>()
+        for ((id, override) in state.builtInOverrides) {
+            val cleanId = id.trim()
+            if (cleanId.isEmpty()) continue
+            val safePreamp = (if (override.preampDb.isFinite()) override.preampDb else 0.0).coerceIn(-24.0, 12.0)
+            cleanOverrides[cleanId] = override.copy(preampDb = safePreamp)
+        }
 
         return PersistedEqState(
             customProfiles = dedupedProfiles.values.toList(),
             modelProfileSelection = cleanSelections,
             tilt = state.tilt.sanitized(),
             bypassedPackages = cleanBypassed,
+            builtInOverrides = cleanOverrides,
             schemaVersion = CURRENT_SCHEMA_VERSION,
         )
     }

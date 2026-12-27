@@ -22,15 +22,11 @@ import com.podspaw.feature.eq.toIntensityAndEngineSlice
 import com.podspaw.feature.eq.toParametricBandsSlice
 import com.podspaw.feature.eq.toPersonalTiltSlice
 import com.podspaw.feature.eq.toTargetCurveSlice
-import com.podspaw.feature.hearing.toHearingAidSlice
-import com.podspaw.feature.hearing.toLoudSoundProtectionSlice
-import com.podspaw.feature.hearing.toTransparencySlice
 import com.podspaw.feature.settings.toConnectionHealthSlice
+import com.podspaw.feature.settings.toHardwareInfoSlice
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
-import com.podspaw.protocol.HearingAidConfig
-import com.podspaw.protocol.TransparencyConfig
 import com.podspaw.ui.shell.selectDistinct
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,14 +65,12 @@ class StateSliceSelectorsTest {
         val (smartAudio, _) = collectSliceCount(flow, PodsUiState::toSmartAudioSlice)
         val (eqModelKey, _) = collectSliceCount(flow, PodsUiState::toEqModelKey)
         val (hardwareEq, _) = collectSliceCount(flow, PodsUiState::toHardwareEqSlice)
-        val (transparency, _) = collectSliceCount(flow, PodsUiState::toTransparencySlice)
-        val (hearingAid, _) = collectSliceCount(flow, PodsUiState::toHearingAidSlice)
-        val (loudSound, _) = collectSliceCount(flow, PodsUiState::toLoudSoundProtectionSlice)
         val (headOrientation, _) = collectSliceCount(flow, PodsUiState::toHeadOrientationSlice)
         val (deviceName, _) = collectSliceCount(flow, PodsUiState::toDeviceNameSlice)
         val (accessibility, _) = collectSliceCount(flow, PodsUiState::toAccessibilitySwitchesSlice)
         val (stemsAndCalls, _) = collectSliceCount(flow, PodsUiState::toStemsAndCallsSlice)
         val (connectionHealth, _) = collectSliceCount(flow, PodsUiState::toConnectionHealthSlice)
+        val (hardwareInfo, _) = collectSliceCount(flow, PodsUiState::toHardwareInfoSlice)
 
         // Emit three battery telemetry frames
         flow.value = flow.value.copy(
@@ -96,14 +90,12 @@ class StateSliceSelectorsTest {
         assertEquals("SmartAudioSlice should not emit on battery updates", 1, smartAudio.size)
         assertEquals("EqModelKey should not emit on battery updates", 1, eqModelKey.size)
         assertEquals("HardwareEqSlice should not emit on battery updates", 1, hardwareEq.size)
-        assertEquals("TransparencySlice should not emit on battery updates", 1, transparency.size)
-        assertEquals("HearingAidSlice should not emit on battery updates", 1, hearingAid.size)
-        assertEquals("LoudSoundProtectionSlice should not emit on battery updates", 1, loudSound.size)
         assertEquals("HeadOrientationSlice should not emit on battery updates", 1, headOrientation.size)
         assertEquals("DeviceNameSlice should not emit on battery updates", 1, deviceName.size)
         assertEquals("AccessibilitySwitchesSlice should not emit on battery updates", 1, accessibility.size)
         assertEquals("StemsAndCallsSlice should not emit on battery updates", 1, stemsAndCalls.size)
         assertEquals("ConnectionHealthSlice should not emit on battery updates", 1, connectionHealth.size)
+        assertEquals("HardwareInfoSlice should not emit on battery updates", 1, hardwareInfo.size)
     }
 
     @Test
@@ -152,34 +144,6 @@ class StateSliceSelectorsTest {
         assertEquals(2, bands.size)
         assertEquals(3, intensity.size)
         assertEquals(1, tilt.size)
-    }
-
-    @Test
-    fun hearingSliderDragsEmitOnlyActiveSectionSlice() = runTest {
-        val flow = MutableStateFlow(PodsUiState())
-
-        val (transparency, _) = collectSliceCount(flow, PodsUiState::toTransparencySlice)
-        val (hearingAid, _) = collectSliceCount(flow, PodsUiState::toHearingAidSlice)
-        val (loudSound, _) = collectSliceCount(flow, PodsUiState::toLoudSoundProtectionSlice)
-
-        flow.value = flow.value.copy(
-            transparencyConfig = TransparencyConfig(enabled = true, amplification = 0.4f),
-        )
-        flow.value = flow.value.copy(
-            transparencyConfig = TransparencyConfig(enabled = true, amplification = 0.6f),
-        )
-
-        assertEquals(3, transparency.size)
-        assertEquals("HearingAidSlice must not emit during transparency slider drags", 1, hearingAid.size)
-        assertEquals("LoudSoundProtectionSlice must not emit during transparency slider drags", 1, loudSound.size)
-
-        flow.value = flow.value.copy(
-            hearingAidConfig = HearingAidConfig(enabled = true, ownVoiceAmplification = 0.5f),
-        )
-
-        assertEquals(3, transparency.size)
-        assertEquals(2, hearingAid.size)
-        assertEquals(1, loudSound.size)
     }
 
     @Test
@@ -255,8 +219,14 @@ class StateSliceSelectorsTest {
             "dashboard/DashboardScreen.kt" to "fun DashboardScreen(",
             "eq/AutoEqScreen.kt" to "fun AutoEqScreen(",
             "settings/SettingsScreen.kt" to "fun SettingsScreen(",
-            "hearing/HearingScreen.kt" to "fun HearingScreen(",
+            "settings/SettingsSubScreens.kt" to "fun PlaybackSettingsScreen(",
+            "settings/SettingsSubScreens.kt" to "fun SystemSettingsScreen(",
+            "settings/SettingsSubScreens.kt" to "fun AppearanceSettingsScreen(",
+            "settings/AdvancedDiagnosticsScreen.kt" to "fun AdvancedDiagnosticsScreen(",
             "controls/ControlsScreen.kt" to "fun ControlsScreen(",
+            "controls/ControlsSubScreens.kt" to "fun HeadTrackingScreen(",
+            "controls/ControlsSubScreens.kt" to "fun StemTimingScreen(",
+            "controls/ControlsSubScreens.kt" to "fun CallsAndMicScreen(",
         )
 
         for ((relPath, signature) in screens) {

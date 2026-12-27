@@ -8,18 +8,23 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,22 +32,31 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
@@ -59,22 +73,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.eq.AutoEqProfile
@@ -86,13 +99,15 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.feature.eq.FrCurveCanvas
+import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
-import com.podspaw.ui.components.AirPodsHeroArtwork
-import com.podspaw.ui.components.ListeningAuraMode
+import com.podspaw.ui.components.BreathingModeStage
+import com.podspaw.ui.components.CalmSectionLabel
+import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.LocalBottomBarInset
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.centered
@@ -106,8 +121,16 @@ import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberAutoEqSlice
 import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
+import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.YoinMotion
-import com.podspaw.ui.theme.localizedDisplayName
+import com.podspaw.ui.theme.YoinMotionRole
+import com.podspaw.ui.theme.YoinMotionSpeed
+import com.podspaw.ui.theme.cardBorderColor
+import com.podspaw.ui.theme.cardContainerColor
+import com.podspaw.ui.theme.localizedFriendlyName
+import com.podspaw.ui.theme.modeActivePillColors
+import com.podspaw.ui.theme.nestedControlContainerColor
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
 
@@ -119,13 +142,8 @@ internal data class HeroStageSlice(
     val previewDemoMode: Boolean,
     val listeningMode: ListeningMode,
     val model: AirPodsModelSpec,
-    val leftInEar: Boolean,
-    val rightInEar: Boolean,
-    val bleLidOpen: Boolean,
-    val caseIsCharging: Boolean,
+    val allowOffListeningMode: Boolean,
     val deviceName: String,
-    val deviceAddress: String?,
-    val firmwareVersion: String?,
 )
 
 @Immutable
@@ -139,11 +157,10 @@ internal data class ListeningModeSlice(
 
 @Immutable
 internal data class BatteryBentoSlice(
+    val formFactor: AirPodsFormFactor,
     val leftBattery: BatteryReading,
     val rightBattery: BatteryReading,
     val caseBattery: BatteryReading,
-    val leftInEar: Boolean,
-    val rightInEar: Boolean,
 )
 
 @Immutable
@@ -162,7 +179,12 @@ internal data class SmartAudioSlice(
     val isConnected: Boolean,
     val conversationalAwareness: Boolean,
     val personalizedVolume: Boolean,
-    val loudSoundReduction: Boolean,
+)
+
+@Immutable
+internal data class EntryPortalSlice(
+    val isConnected: Boolean,
+    val headTrackingEnabled: Boolean,
 )
 
 internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice = HeroStageSlice(
@@ -172,13 +194,8 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice = HeroStageSlice(
     previewDemoMode = previewDemoMode,
     listeningMode = listeningMode,
     model = model,
-    leftInEar = earDetection.leftInEar,
-    rightInEar = earDetection.rightInEar,
-    bleLidOpen = bleLidOpen,
-    caseIsCharging = caseBattery.isCharging,
+    allowOffListeningMode = controls.allowOffListeningMode,
     deviceName = deviceName,
-    deviceAddress = deviceAddress,
-    firmwareVersion = firmwareVersion,
 )
 
 internal fun PodsUiState.toListeningModeSlice(): ListeningModeSlice = ListeningModeSlice(
@@ -190,11 +207,10 @@ internal fun PodsUiState.toListeningModeSlice(): ListeningModeSlice = ListeningM
 )
 
 internal fun PodsUiState.toBatteryBentoSlice(): BatteryBentoSlice = BatteryBentoSlice(
+    formFactor = model.formFactor,
     leftBattery = leftBattery,
     rightBattery = rightBattery,
     caseBattery = caseBattery,
-    leftInEar = earDetection.leftInEar,
-    rightInEar = earDetection.rightInEar,
 )
 
 internal fun AutoEqUiState.toQuickAutoEqSlice(): QuickAutoEqSlice = QuickAutoEqSlice(
@@ -211,27 +227,30 @@ internal fun PodsUiState.toSmartAudioSlice(): SmartAudioSlice = SmartAudioSlice(
     isConnected = isConnected,
     conversationalAwareness = conversationalAwareness,
     personalizedVolume = personalizedVolume,
-    loudSoundReduction = loudSoundReduction,
+)
+
+internal fun PodsUiState.toEntryPortalSlice(): EntryPortalSlice = EntryPortalSlice(
+    isConnected = isConnected,
+    headTrackingEnabled = controls.headTrackingEnabled,
 )
 
 @Composable
 fun DashboardScreen(
     onOpenEq: () -> Unit,
     onOpenControls: () -> Unit,
-    onOpenHearing: () -> Unit,
 ) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
     val bottomInset = LocalBottomBarInset.current
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
-    val singleState = rememberLazyListState()
+    val phoneScrollState = rememberScrollState()
     val caps = rememberPodsSlice { it.model.capabilities }
-    val showListeningModes = Capability.LISTENING_MODE in caps
     val smartAudioCaps = remember(caps) { supportedSmartAudioCapabilities(caps) }
 
     val setQuickEqEnabled: (Boolean) -> Unit = { enabled ->
         PodsRepository.autoEq.setQuickEnabled(enabled)
+        AppSettings.set(AppSettings.autoEqBypassed, !enabled)
         if (enabled && PodsRepository.autoEq.state.value.enabled) {
             AppSettings.set(AppSettings.autoEqEnabled, true)
         }
@@ -239,83 +258,102 @@ fun DashboardScreen(
     }
 
     if (wc == WidthClass.Expanded || shortWindow) {
-        val outerPadH = if (shortWindow) 16.dp else 24.dp
-        val topPad = if (shortWindow) 8.dp else 16.dp
-        val gap = if (shortWindow) 14.dp else 20.dp
-        Row(
+        val outerPadH = if (shortWindow) 16.dp else 28.dp
+        val gap = if (shortWindow) 14.dp else 24.dp
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .padding(horizontal = outerPadH),
-            horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
-            LazyColumn(
-                state = leftState,
-                modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState, underStatusBar = true),
-                contentPadding = PaddingValues(top = topPad, bottom = bottomInset + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(gap),
+            CalmHomeHeader(
+                compact = shortWindow,
+                modifier = Modifier.padding(
+                    top = if (shortWindow) 8.dp else 16.dp,
+                    bottom = if (shortWindow) 8.dp else 14.dp,
+                ),
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
-                item(key = "hero") { HeroStageCard(compact = shortWindow) }
-                if (showListeningModes) {
-                    item(key = "listening") { ListeningModeSection() }
+                LazyColumn(
+                    state = leftState,
+                    modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomInset + 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
+                ) {
+                    item(key = "stage") { CalmModeStageSection(compact = shortWindow) }
+                    item(key = "battery") { QuietBatterySection() }
                 }
-                item(key = "battery") { BatteryBentoSection() }
-            }
-            LazyColumn(
-                state = rightState,
-                modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState, underStatusBar = true),
-                contentPadding = PaddingValues(top = topPad, bottom = bottomInset + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                item(key = "quick_eq") {
-                    QuickAutoEqCard(
-                        onOpenEq = onOpenEq,
-                        onSetQuickEnabled = setQuickEqEnabled,
-                    )
-                }
-                if (smartAudioCaps.isNotEmpty()) {
-                    item(key = "smart_audio") { SmartAudioSection(supportedCapabilities = smartAudioCaps) }
-                }
-                item(key = "features") {
-                    FeatureBentoSection(
-                        onOpenControls = onOpenControls,
-                        onOpenHearing = onOpenHearing,
-                    )
+                LazyColumn(
+                    state = rightState,
+                    modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomInset + 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
+                ) {
+                    item(key = "quick_eq") {
+                        QuickAutoEqRow(
+                            onOpenEq = onOpenEq,
+                            onSetQuickEnabled = setQuickEqEnabled,
+                        )
+                    }
+                    if (smartAudioCaps.isNotEmpty()) {
+                        item(key = "smart_audio") { SmartAudioSection(supportedCapabilities = smartAudioCaps) }
+                    }
+                    item(key = "features") {
+                        FeatureEntrySection(onOpenControls = onOpenControls)
+                    }
                 }
             }
         }
     } else {
-        LazyColumn(
-            state = singleState,
+        // Fixed non-scrolling phone layout when content fits the viewport (standard phones),
+        // automatically unlocking vertical scroll with a pinned header + seam when content overflows
+        // (e.g. Adaptive strength slider open, split-screen, or larger font scales).
+        val config = LocalConfiguration.current
+        val tightPhone = config.screenHeightDp < 840 || config.screenWidthDp < 380
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
                 .readingWidth(max = 720.dp)
-                .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomInset + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .statusBarsPadding(),
         ) {
-            item(key = "hero") { HeroStageCard(compact = false) }
-            if (showListeningModes) {
-                item(key = "listening") { ListeningModeSection() }
-            }
-            item(key = "battery") { BatteryBentoSection() }
-            item(key = "quick_eq") {
-                QuickAutoEqCard(
+            CalmHomeHeader(
+                compact = false,
+                modifier = Modifier.padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (tightPhone) 12.dp else 14.dp,
+                    bottom = if (tightPhone) 10.dp else 12.dp,
+                ),
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .seamViewport(phoneScrollState)
+                    .verticalScroll(phoneScrollState, enabled = phoneScrollState.maxValue > 0)
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = bottomInset + if (tightPhone) 12.dp else 14.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
+            ) {
+                CalmModeStageSection(compact = false)
+                QuietBatterySection()
+                QuickAutoEqRow(
                     onOpenEq = onOpenEq,
                     onSetQuickEnabled = setQuickEqEnabled,
                 )
-            }
-            if (smartAudioCaps.isNotEmpty()) {
-                item(key = "smart_audio") { SmartAudioSection(supportedCapabilities = smartAudioCaps) }
-            }
-            item(key = "features") {
-                FeatureBentoSection(
-                    onOpenControls = onOpenControls,
-                    onOpenHearing = onOpenHearing,
-                )
+                if (smartAudioCaps.isNotEmpty()) {
+                    SmartAudioSection(supportedCapabilities = smartAudioCaps)
+                }
+                FeatureEntrySection(onOpenControls = onOpenControls)
             }
         }
     }
@@ -341,17 +379,110 @@ private fun openDashboardBluetoothSettings(context: Context) {
     }
 }
 
+/** H1 calm two-line header: one tiny connection dot + status text, then the device name. */
 @Composable
-private fun HeroStageCard(
-    compact: Boolean = false,
+private fun CalmHomeHeader(
+    compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val slice = rememberPodsSlice(PodsUiState::toHeroStageSlice)
+    val scheme = MaterialTheme.colorScheme
+    val richHaptics = rememberRichHaptics()
+    val isConnecting = slice.connectionState == ConnectionState.CONNECTING
+    val dotColor by animateColorAsState(
+        targetValue = when {
+            slice.previewDemoMode -> scheme.tertiary
+            slice.isConnected -> Color(0xFF4CC38A)
+            isConnecting -> scheme.secondary
+            else -> scheme.outline
+        },
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "headerDotColor",
+    )
+    val statusText = when {
+        slice.previewDemoMode -> stringResource(R.string.status_demo)
+        slice.isConnected -> stringResource(R.string.status_connected)
+        isConnecting -> stringResource(R.string.status_connecting)
+        else -> stringResource(R.string.status_disconnected)
+    }
+    val title = when {
+        slice.deviceName.isNotBlank() -> slice.deviceName
+        isConnecting -> stringResource(R.string.status_connecting)
+        else -> stringResource(R.string.hero_not_connected_title)
+    }
+
+    val titleStyle = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                AnimatedContent(
+                    targetState = statusText,
+                    transitionSpec = {
+                        YoinMotion.fadeIn(YoinMotionRole.Expressive, YoinMotionSpeed.Fast)
+                            .togetherWith(YoinMotion.fadeOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast))
+                    },
+                    label = "headerStatusText",
+                ) { text ->
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = titleStyle,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (slice.previewDemoMode) {
+            TextButton(
+                onClick = {
+                    richHaptics.liftOff()
+                    PodsRepository.toggleDemoPreview()
+                },
+            ) {
+                Text(
+                    text = stringResource(R.string.action_exit_demo),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.primary,
+                )
+            }
+        }
+    }
+}
+
+/** S1 breathing mode stage floating directly on the page wash, plus mode controls / disconnected CTA. */
+@Composable
+private fun CalmModeStageSection(compact: Boolean) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isPreview = LocalPreviewPodsState.current != null
     val slice = rememberPodsSlice(PodsUiState::toHeroStageSlice)
     val auraTintEnabled by AppSettings.ancAuraTint.state.collectAsState()
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val haptic = LocalHapticFeedback.current
     val richHaptics = rememberRichHaptics()
 
     var btGranted by remember {
@@ -403,410 +534,444 @@ private fun HeroStageCard(
         !isPreview && !btGranted -> DisconnectReason.MISSING_PERMISSION
         else -> slice.disconnectReason
     }
-    val auraMode = when (slice.listeningMode) {
-        ListeningMode.OFF -> ListeningAuraMode.OFF
-        ListeningMode.TRANSPARENCY -> ListeningAuraMode.TRANSPARENCY
-        ListeningMode.ADAPTIVE -> ListeningAuraMode.ADAPTIVE
-        ListeningMode.ANC -> ListeningAuraMode.ANC
-    }
-    val artworkAlpha by animateFloatAsState(
-        targetValue = when (slice.connectionState) {
-            ConnectionState.CONNECTED -> 1f
-            ConnectionState.CONNECTING -> 0.72f
-            ConnectionState.DISCONNECTED -> 0.42f
-        },
-        animationSpec = YoinMotion.defaultEffectsSpec(),
-        label = "heroArtworkAlpha",
-    )
-    Surface(
-        modifier = modifier.fillMaxWidth().seamGraphic(),
-        shape = ContinuousRoundedCornerShape(if (compact) 26.dp else 32.dp),
-        color = scheme.surfaceContainerLow,
-        tonalElevation = 0.dp,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (compact) 16.dp else 24.dp, vertical = if (compact) 14.dp else 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StatusPill(
-                    text = when {
-                        slice.previewDemoMode -> stringResource(R.string.status_demo)
-                        slice.isConnected -> stringResource(R.string.status_connected)
-                        isConnecting -> stringResource(R.string.status_connecting)
-                        else -> stringResource(R.string.status_disconnected)
-                    },
-                    active = slice.isConnected,
-                    connecting = isConnecting,
-                )
-                if (slice.previewDemoMode) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.surfaceContainerHighest,
-                        modifier = Modifier.clip(CircleShape).clickable {
-                            richHaptics.liftOff()
-                            PodsRepository.toggleDemoPreview()
-                        },
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_exit_demo),
-                            style = MaterialTheme.typography.labelMedium.centered(),
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
-            AirPodsHeroArtwork(
-                formFactor = slice.model.formFactor,
-                auraMode = if (slice.isConnected && auraTintEnabled) auraMode else ListeningAuraMode.OFF,
-                leftInEar = slice.isConnected && slice.leftInEar,
-                rightInEar = slice.isConnected && slice.rightInEar,
-                chargingCaseOpen = slice.isConnected && (slice.bleLidOpen || slice.caseIsCharging),
-                auraTintEnabled = auraTintEnabled && slice.isConnected,
-                modifier = Modifier.alpha(artworkAlpha),
-                size = if (compact) 132.dp else 192.dp,
-            )
-            Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
-
-            val heroTitle = when {
-                slice.deviceName.isNotBlank() -> slice.deviceName
-                isConnecting -> stringResource(R.string.status_connecting)
-                else -> stringResource(R.string.hero_not_connected_title)
-            }
-            val showModelSubtitle = (slice.isConnected || isConnecting || slice.deviceAddress != null) &&
-                !heroTitle.equals(slice.model.shortName, ignoreCase = true)
-
-            Column(
-                modifier = Modifier.seamText(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = heroTitle,
-                    style = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (showModelSubtitle || slice.firmwareVersion != null || slice.isConnected) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (showModelSubtitle) {
-                            Text(
-                                text = slice.model.shortName,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        if (slice.firmwareVersion != null) {
-                            Surface(shape = CircleShape, color = scheme.surfaceContainerHighest) {
-                                Text(
-                                    text = slice.firmwareVersion,
-                                    style = MaterialTheme.typography.labelSmall.centered(),
-                                    color = scheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
-                        if (slice.isConnected) {
-                            val wearing = slice.leftInEar || slice.rightInEar
-                            Text(
-                                text = if (wearing) stringResource(R.string.status_in_ear) else stringResource(R.string.status_out_of_ear),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (wearing) scheme.primary else scheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
-                }
-
-                if (!slice.isConnected) {
-                    Spacer(Modifier.height(8.dp))
-                    val guidanceText = when {
-                        isConnecting -> stringResource(R.string.connecting_desc)
-                        disconnectReason == DisconnectReason.MISSING_PERMISSION ->
-                            stringResource(R.string.disconnect_missing_permission_desc)
-                        disconnectReason == DisconnectReason.BLUETOOTH_OFF ->
-                            stringResource(R.string.disconnect_bluetooth_off_desc)
-                        disconnectReason == DisconnectReason.NO_PAIRED_DEVICE ->
-                            stringResource(R.string.disconnect_no_paired_desc)
-                        disconnectReason == DisconnectReason.CONNECTION_FAILED ->
-                            stringResource(R.string.disconnect_connection_failed_desc)
-                        else -> stringResource(R.string.disconnect_ready_desc)
-                    }
-                    Text(
-                        text = guidanceText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                    if (!isConnecting) {
-                        Spacer(Modifier.height(12.dp))
-                        val (ctaLabel, ctaAction) = when (disconnectReason) {
-                            DisconnectReason.MISSING_PERMISSION -> if (btDenied) {
-                                stringResource(R.string.action_open_app_settings) to { openDashboardAppSettings(context) }
-                            } else {
-                                stringResource(R.string.action_grant_permission) to {
-                                    btLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.BLUETOOTH_CONNECT,
-                                            Manifest.permission.BLUETOOTH_SCAN,
-                                        ),
-                                    )
-                                }
-                            }
-                            DisconnectReason.BLUETOOTH_OFF,
-                            DisconnectReason.NO_PAIRED_DEVICE,
-                            -> stringResource(R.string.action_open_bt_settings) to { openDashboardBluetoothSettings(context) }
-                            DisconnectReason.CONNECTION_FAILED,
-                            DisconnectReason.NONE,
-                            -> stringResource(R.string.action_reconnect) to { PodsService.requestReconnect(context) }
-                        }
-                        Button(
-                            onClick = {
-                                richHaptics.liftOff()
-                                ctaAction()
-                            },
-                        ) {
-                            Text(ctaLabel)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StatusPill(text: String, active: Boolean, connecting: Boolean = false) {
-    val scheme = MaterialTheme.colorScheme
-    val bg by animateColorAsState(
-        targetValue = when {
-            active -> scheme.primaryContainer
-            connecting -> scheme.secondaryContainer
-            else -> scheme.surfaceContainerHighest
-        },
-        animationSpec = YoinMotion.fastEffectsSpec(),
-        label = "statusBg",
-    )
-    val dot by animateColorAsState(
-        targetValue = when {
-            active -> scheme.onPrimaryContainer
-            connecting -> scheme.onSecondaryContainer
-            else -> scheme.outline
-        },
-        animationSpec = YoinMotion.fastEffectsSpec(),
-        label = "statusDot",
-    )
-    val fg by animateColorAsState(
-        targetValue = when {
-            active -> scheme.onPrimaryContainer
-            connecting -> scheme.onSecondaryContainer
-            else -> scheme.onSurfaceVariant
-        },
-        animationSpec = YoinMotion.fastEffectsSpec(),
-        label = "statusFg",
-    )
-    Row(
-        modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(dot))
-        Text(text = text, style = MaterialTheme.typography.labelMedium.centered(), fontWeight = FontWeight.Medium, color = fg)
-    }
-}
-
-@Composable
-private fun ListeningModeSection() {
-    val slice = rememberPodsSlice(PodsUiState::toListeningModeSlice)
-    val haptic = LocalHapticFeedback.current
-    val scheme = MaterialTheme.colorScheme
-    val enabled = slice.isConnected
-    val supported = supportedListeningModes(
-        capabilities = slice.capabilities,
+    val supportedModes = supportedListeningModes(
+        capabilities = slice.model.capabilities,
         allowOff = slice.allowOffListeningMode,
         currentMode = slice.listeningMode,
     )
-    if (supported.isEmpty()) return
-    val modes = supported.map { mode ->
-        val label = when (mode) {
+    val stageLabel = when {
+        isConnecting -> stringResource(R.string.status_connecting)
+        !slice.isConnected -> stringResource(R.string.status_disconnected)
+        else -> when (slice.listeningMode) {
             ListeningMode.OFF -> stringResource(R.string.mode_off)
             ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
             ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive)
             ListeningMode.ANC -> stringResource(R.string.mode_anc_short)
         }
-        mode to label
+    }
+
+    val slotPhase = when {
+        slice.isConnected && supportedModes.isNotEmpty() -> HeroSlotPhase.CONNECTED
+        isConnecting -> HeroSlotPhase.CONNECTING
+        else -> HeroSlotPhase.DISCONNECTED
+    }
+
+    val config = LocalConfiguration.current
+    val tightHero = compact || config.screenWidthDp < 380 || config.screenHeightDp < 840
+    val stageSize = when {
+        compact -> 148.dp
+        tightHero -> 176.dp
+        else -> 208.dp
+    }
+    val maxModeLabelLength = listOf(
+        stringResource(R.string.mode_off),
+        stringResource(R.string.mode_transparency_short),
+        stringResource(R.string.mode_adaptive),
+        stringResource(R.string.mode_anc_short),
+    ).maxOf { it.length }
+    val modeColWidth = verticalModeColumnWidth(maxLabelLength = maxModeLabelLength, compact = tightHero)
+
+    val guidanceText = when (disconnectReason) {
+        DisconnectReason.MISSING_PERMISSION ->
+            stringResource(R.string.disconnect_missing_permission_desc)
+        DisconnectReason.BLUETOOTH_OFF ->
+            stringResource(R.string.disconnect_bluetooth_off_desc)
+        DisconnectReason.NO_PAIRED_DEVICE ->
+            stringResource(R.string.disconnect_no_paired_desc)
+        DisconnectReason.CONNECTION_FAILED ->
+            stringResource(R.string.disconnect_connection_failed_desc)
+        DisconnectReason.NONE ->
+            stringResource(R.string.disconnect_ready_desc)
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (tightHero) 12.dp else 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = stageSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                BreathingModeStage(
+                    mode = slice.listeningMode,
+                    modeLabel = stageLabel,
+                    connected = slice.isConnected,
+                    connecting = isConnecting,
+                    auraTintEnabled = auraTintEnabled,
+                    availableModes = supportedModes,
+                    onSelectMode = { PodsRepository.setListeningMode(it) },
+                    size = stageSize,
+                    modifier = Modifier.seamGraphic(),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(modeColWidth)
+                    .heightIn(min = stageSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedContent(
+                    targetState = slotPhase,
+                    transitionSpec = {
+                        (YoinMotion.fadeIn(YoinMotionRole.Expressive, YoinMotionSpeed.Default) +
+                            YoinMotion.scaleIn(YoinMotionRole.Expressive, YoinMotionSpeed.Default, initialScale = 0.95f))
+                            .togetherWith(
+                                YoinMotion.fadeOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast) +
+                                    YoinMotion.scaleOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast, targetScale = 0.97f),
+                            )
+                            .using(SizeTransform(clip = false))
+                    },
+                    label = "heroSlotPhase",
+                ) { phase ->
+                    when (phase) {
+                        HeroSlotPhase.CONNECTED -> {
+                            ModeControlStack(compact = tightHero)
+                        }
+                        HeroSlotPhase.CONNECTING -> {
+                            ConnectingWavyIndicator()
+                        }
+                        HeroSlotPhase.DISCONNECTED -> {
+                            val (ctaLabel, ctaAction) = when (disconnectReason) {
+                                DisconnectReason.MISSING_PERMISSION -> if (btDenied) {
+                                    stringResource(R.string.action_open_app_settings) to { openDashboardAppSettings(context) }
+                                } else {
+                                    stringResource(R.string.action_grant_permission) to {
+                                        btLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.BLUETOOTH_CONNECT,
+                                                Manifest.permission.BLUETOOTH_SCAN,
+                                            ),
+                                        )
+                                    }
+                                }
+                                DisconnectReason.BLUETOOTH_OFF,
+                                DisconnectReason.NO_PAIRED_DEVICE,
+                                -> stringResource(R.string.action_open_bt_settings) to { openDashboardBluetoothSettings(context) }
+                                DisconnectReason.CONNECTION_FAILED,
+                                DisconnectReason.NONE,
+                                -> stringResource(R.string.action_reconnect) to { PodsService.requestReconnect(context) }
+                            }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        richHaptics.liftOff()
+                                        ctaAction()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = ctaLabel,
+                                        style = MaterialTheme.typography.labelMedium.centered(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        richHaptics.liftOff()
+                                        PodsRepository.toggleDemoPreview()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.action_preview_demo),
+                                        style = MaterialTheme.typography.labelMedium.centered(),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        when (slotPhase) {
+            HeroSlotPhase.CONNECTED -> AdaptiveStrengthSliderStrip(compact = tightHero)
+            HeroSlotPhase.CONNECTING -> {
+                Text(
+                    text = stringResource(R.string.connecting_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, start = 8.dp, end = 8.dp),
+                )
+            }
+            HeroSlotPhase.DISCONNECTED -> {
+                Text(
+                    text = guidanceText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, start = 8.dp, end = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+private enum class HeroSlotPhase {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ConnectingWavyIndicator() {
+    LinearWavyProgressIndicator(
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** Vertical connected listening-mode button stack aligned beside the BreathingModeStage. */
+@Composable
+private fun ModeControlStack(compact: Boolean) {
+    val slice = rememberPodsSlice(PodsUiState::toListeningModeSlice)
+    val auraTintEnabled by AppSettings.ancAuraTint.state.collectAsState()
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    val haptic = LocalHapticFeedback.current
+    val supportedModes = supportedListeningModes(
+        capabilities = slice.capabilities,
+        allowOff = slice.allowOffListeningMode,
+        currentMode = slice.listeningMode,
+    )
+    if (supportedModes.isEmpty()) return
+    val (activeBg, activeFg) = modeActivePillColors(
+        mode = slice.listeningMode,
+        connected = slice.isConnected,
+        ancAuraTint = auraTintEnabled,
+        scheme = scheme,
+        dark = dark,
+    )
+    val inactiveBg = scheme.cardContainerColor(dark)
+    val inactiveBorder = BorderStroke(1.dp, scheme.cardBorderColor(dark))
+    val buttonHeight = when {
+        compact && supportedModes.size >= 4 -> 40.dp
+        supportedModes.size >= 4 -> 44.dp
+        compact -> 42.dp
+        else -> 46.dp
     }
     Column(
-        modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(GroupedRowGap, Alignment.CenterVertically),
     ) {
-        SectionLabel(stringResource(R.string.section_listening))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-        ) {
-            modes.forEachIndexed { index, (mode, label) ->
-                val checked = slice.listeningMode == mode
-                val shapes = when (index) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                }
-                ToggleButton(
-                    checked = checked,
-                    enabled = enabled,
-                    onCheckedChange = {
-                        if (!enabled) return@ToggleButton
-                        haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                        PodsRepository.setListeningMode(mode)
-                    },
-                    shapes = shapes,
-                    colors = ToggleButtonDefaults.toggleButtonColors(
-                        containerColor = scheme.surfaceContainer,
-                        contentColor = scheme.onSurfaceVariant,
-                        checkedContainerColor = scheme.primaryContainer,
-                        checkedContentColor = scheme.onPrimaryContainer,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 6.dp),
-                    modifier = Modifier.weight(1f).height(52.dp),
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        supportedModes.forEachIndexed { index, mode ->
+            val checked = slice.listeningMode == mode
+            val label = when (mode) {
+                ListeningMode.OFF -> stringResource(R.string.mode_off)
+                ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
+                ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive)
+                ListeningMode.ANC -> stringResource(R.string.mode_anc_short)
             }
-        }
-
-        AnimatedVisibility(
-            visible = supportsAdaptiveStrengthSlider(slice.capabilities, slice.listeningMode),
-            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
-            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
-        ) {
-            val scope = rememberCoroutineScope()
-            var localAdaptiveStrength by remember { mutableIntStateOf(slice.adaptiveStrength) }
-            var isDraggingAdaptive by remember { mutableStateOf(false) }
-            LaunchedEffect(slice.adaptiveStrength) {
-                if (!isDraggingAdaptive) {
-                    localAdaptiveStrength = slice.adaptiveStrength
-                }
-            }
-            val adaptiveCoalescer = remember(scope) {
-                SliderWriteCoalescer<Int>(scope = scope) { strength ->
-                    PodsRepository.setAdaptiveStrength(strength)
-                }
-            }
-            Surface(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                shape = ContinuousRoundedCornerShape(22.dp),
-                color = scheme.surfaceContainer,
+            ToggleButton(
+                checked = checked,
+                onCheckedChange = {
+                    haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                    PodsRepository.setListeningMode(mode)
+                },
+                shapes = verticalModeButtonShapes(index, supportedModes.size),
+                border = if (checked) null else inactiveBorder,
+                colors = ToggleButtonDefaults.toggleButtonColors(
+                    containerColor = inactiveBg,
+                    contentColor = scheme.onSurfaceVariant,
+                    checkedContainerColor = activeBg,
+                    checkedContentColor = activeFg,
+                ),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.fillMaxWidth().height(buttonHeight),
             ) {
-                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stringResource(R.string.adaptive_strength), style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            text = "$localAdaptiveStrength%",
-                            style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.primary,
-                        )
-                    }
-                    Slider(
-                        value = localAdaptiveStrength.toFloat(),
-                        enabled = enabled,
-                        onValueChange = { raw ->
-                            if (!enabled) return@Slider
-                            val next = raw.toInt()
-                            isDraggingAdaptive = true
-                            localAdaptiveStrength = next
-                            adaptiveCoalescer.onValueChanged(next)
-                        },
-                        onValueChangeFinished = {
-                            if (!enabled) return@Slider
-                            isDraggingAdaptive = false
-                            adaptiveCoalescer.onValueChangeFinished(localAdaptiveStrength)
-                        },
-                        valueRange = 0f..100f,
-                    )
-                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge.centered(),
+                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
 }
 
+/** Inline borderless Adaptive strength slider isolated in its own slice below the mode hero. */
 @Composable
-private fun BatteryBentoSection() {
-    val slice = rememberPodsSlice(PodsUiState::toBatteryBentoSlice)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel(stringResource(R.string.section_battery))
-        // Asymmetric bento: Buds paired together (wider), Case distinct on the right
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Surface(
-                modifier = Modifier.weight(1.45f),
-                shape = ContinuousRoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    InlineBatteryMeter(
-                        label = stringResource(R.string.battery_left),
-                        reading = slice.leftBattery,
-                        inEar = slice.leftInEar,
-                        modifier = Modifier.weight(1f),
-                    )
-                    InlineBatteryMeter(
-                        label = stringResource(R.string.battery_right),
-                        reading = slice.rightBattery,
-                        inEar = slice.rightInEar,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
+    val slice = rememberPodsSlice(PodsUiState::toListeningModeSlice)
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    // Critically damped effects spring + symmetric top padding keeps spacing optically balanced
+    // between the floating mode stage above and the battery card below without any outer box border.
+    AnimatedVisibility(
+        visible = supportsAdaptiveStrengthSlider(slice.capabilities, slice.listeningMode),
+        enter = expandVertically(
+            animationSpec = YoinMotion.defaultEffectsSpec(),
+            expandFrom = Alignment.Top,
+        ) + fadeIn(YoinMotion.fastEffectsSpec()),
+        exit = shrinkVertically(
+            animationSpec = YoinMotion.defaultEffectsSpec(),
+            shrinkTowards = Alignment.Top,
+        ) + fadeOut(YoinMotion.fastEffectsSpec()),
+    ) {
+        val scope = rememberCoroutineScope()
+        var localStrength by remember { mutableIntStateOf(slice.adaptiveStrength) }
+        var isDragging by remember { mutableStateOf(false) }
+        LaunchedEffect(slice.adaptiveStrength) {
+            if (!isDragging) localStrength = slice.adaptiveStrength
+        }
+        val coalescer = remember(scope) {
+            SliderWriteCoalescer<Int>(scope = scope) { strength ->
+                PodsRepository.setAdaptiveStrength(strength)
             }
-            Surface(
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = 6.dp,
+                    end = 6.dp,
+                    top = if (compact) 8.dp else 12.dp,
+                )
+                .graphicsLayer(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.adaptive_strength),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+            )
+            Slider(
+                value = localStrength.toFloat(),
+                onValueChange = { raw ->
+                    val next = raw.toInt()
+                    isDragging = true
+                    localStrength = next
+                    coalescer.onValueChanged(next)
+                },
+                onValueChangeFinished = {
+                    isDragging = false
+                    coalescer.onValueChangeFinished(localStrength)
+                },
+                valueRange = 0f..100f,
+                colors = SliderDefaults.colors(inactiveTrackColor = scheme.nestedControlContainerColor(dark)),
                 modifier = Modifier.weight(1f),
-                shape = ContinuousRoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+            )
+            Text(
+                text = "$localStrength",
+                style = MaterialTheme.typography.labelLarge.withTabularFigures(),
+                color = scheme.onSurface,
+            )
+        }
+    }
+}
+
+/** Sleek column width for the vertical listening-mode buttons beside the large mode emblem. */
+internal fun verticalModeColumnWidth(maxLabelLength: Int, compact: Boolean): Dp = when {
+    maxLabelLength <= 4 -> if (compact) 98.dp else 108.dp
+    else -> if (compact) 122.dp else 132.dp
+}
+
+/** Vertical connected button shapes matching Yoin/PodsPaw tonal groups; checked morphs into a pill. */
+internal fun verticalModeButtonShapes(index: Int, count: Int): ToggleButtonShapes {
+    val restShape = when {
+        count <= 1 -> RoundedCornerShape(20.dp)
+        index == 0 -> RoundedCornerShape(
+            topStart = 20.dp,
+            topEnd = 20.dp,
+            bottomStart = 6.dp,
+            bottomEnd = 6.dp,
+        )
+        index == count - 1 -> RoundedCornerShape(
+            topStart = 6.dp,
+            topEnd = 6.dp,
+            bottomStart = 20.dp,
+            bottomEnd = 20.dp,
+        )
+        else -> RoundedCornerShape(6.dp)
+    }
+    return ToggleButtonShapes(
+        shape = restShape,
+        pressedShape = RoundedCornerShape(12.dp),
+        checkedShape = CircleShape,
+    )
+}
+
+/** Calm tonal battery readout card (no decorative icons or emoji). */
+@Composable
+private fun QuietBatterySection() {
+    val slice = rememberPodsSlice(PodsUiState::toBatteryBentoSlice)
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = ContinuousRoundedCornerShape(24.dp),
+        color = scheme.cardContainerColor(dark),
+        border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
+    ) {
+        if (slice.formFactor == AirPodsFormFactor.MAX) {
+            QuietBatteryColumn(
+                label = stringResource(R.string.section_battery),
+                reading = slice.leftBattery,
+                dark = dark,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Box(modifier = Modifier.padding(14.dp)) {
-                    InlineBatteryMeter(
-                        label = stringResource(R.string.battery_case),
-                        reading = slice.caseBattery,
-                        inEar = false,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                QuietBatteryColumn(
+                    label = stringResource(R.string.battery_left),
+                    reading = slice.leftBattery,
+                    dark = dark,
+                    modifier = Modifier.weight(1f),
+                )
+                QuietBatteryColumn(
+                    label = stringResource(R.string.battery_right),
+                    reading = slice.rightBattery,
+                    dark = dark,
+                    modifier = Modifier.weight(1f),
+                )
+                QuietBatteryColumn(
+                    label = stringResource(R.string.battery_case),
+                    reading = slice.caseBattery,
+                    dark = dark,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun InlineBatteryMeter(
+private fun QuietBatteryColumn(
     label: String,
     reading: BatteryReading,
-    inEar: Boolean,
+    dark: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -814,146 +979,109 @@ private fun InlineBatteryMeter(
     val progress by animateFloatAsState(
         targetValue = (level / 100f).coerceIn(0f, 1f),
         animationSpec = YoinMotion.defaultSpatialSpec(),
-        label = "batteryLevel",
+        label = "quietBatteryLevel",
     )
     val fillColor = when {
-        !reading.isAvailable -> scheme.surfaceContainerHighest
-        reading.isCharging -> scheme.tertiary
+        !reading.isAvailable -> scheme.nestedControlContainerColor(dark)
         level <= 15 -> scheme.error
         else -> scheme.primary
     }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-                if (inEar) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = YoinSymbols.Headphones,
-                            contentDescription = stringResource(R.string.status_in_ear),
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
-                }
-            }
-            if (reading.isCharging) {
-                Icon(
-                    imageVector = ChargingBoltIcon,
-                    contentDescription = stringResource(R.string.status_charging),
-                    tint = scheme.tertiary,
-                    modifier = Modifier.size(14.dp),
+            Text(
+                text = if (reading.isAvailable) "$level" else "—",
+                style = MaterialTheme.typography.headlineSmall.withTabularFigures(),
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
+            )
+            if (reading.isAvailable) {
+                Text(
+                    text = "%",
+                    style = MaterialTheme.typography.labelSmall.withTabularFigures(),
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 3.dp),
                 )
             }
         }
-        Text(
-            text = if (reading.isAvailable) "$level%" else "—",
-            style = MaterialTheme.typography.headlineSmall.withTabularFigures(),
-            fontWeight = FontWeight.SemiBold,
-            color = scheme.onSurface,
-        )
         Box(
-            modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(scheme.surfaceContainerHighest),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(scheme.nestedControlContainerColor(dark)),
         ) {
             Box(
-                modifier = Modifier.fillMaxWidth(progress).fillMaxHeight().clip(CircleShape).background(fillColor),
+                modifier = Modifier
+                    .fillMaxWidth(progress)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(fillColor),
+            )
+        }
+        if (reading.isCharging) {
+            Text(
+                text = stringResource(R.string.status_charging),
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.primary,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
             )
         }
     }
 }
 
+/** Calm Auto-EQ row: overline, target name, tiny curve preview, and Switch (zero decorative icon). */
 @Composable
-private fun QuickAutoEqCard(
+private fun QuickAutoEqRow(
     onOpenEq: () -> Unit,
     onSetQuickEnabled: (Boolean) -> Unit,
 ) {
     val eqSlice = rememberAutoEqSlice(AutoEqUiState::toQuickAutoEqSlice)
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val isOn = eqSlice.enabled && !eqSlice.bypassed && !eqSlice.inCallBypass
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(ContinuousRoundedCornerShape(26.dp))
+            .clip(ContinuousRoundedCornerShape(24.dp))
             .clickable { onOpenEq() },
-        shape = ContinuousRoundedCornerShape(26.dp),
-        color = if (isOn) scheme.primaryContainer.copy(alpha = 0.55f) else scheme.surfaceContainer,
+        shape = ContinuousRoundedCornerShape(24.dp),
+        color = scheme.cardContainerColor(dark),
+        border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
     ) {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(ContinuousRoundedCornerShape(12.dp))
-                            .background(if (isOn) scheme.primary else scheme.surfaceContainerHighest),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = YoinSymbols.Equalizer,
-                            contentDescription = null,
-                            tint = if (isOn) scheme.onPrimary else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = eqSlice.activeProfile.targetCurve.localizedDisplayName(),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = eqSlice.activeProfile.modelDisplayName,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = scheme.onSurfaceVariant,
-                            )
-                            Text(
-                                text = if (eqSlice.inCallBypass) {
-                                    stringResource(R.string.eq_status_yielded_call)
-                                } else {
-                                    "${eqSlice.intensityPercent}%"
-                                },
-                                style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                                color = if (eqSlice.inCallBypass) scheme.onSurfaceVariant else scheme.primary,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
-                }
-                Switch(
-                    checked = isOn,
-                    enabled = !eqSlice.inCallBypass,
-                    onCheckedChange = onSetQuickEnabled,
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f).seamText()) {
+                Text(
+                    text = stringResource(R.string.tab_eq),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                Text(
+                    text = eqSlice.activeProfile.localizedFriendlyName(),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp)
-                    .clip(ContinuousRoundedCornerShape(16.dp))
-                    .background(scheme.surface.copy(alpha = 0.65f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .width(68.dp)
+                    .height(28.dp),
             ) {
                 FrCurveCanvas(
                     bands = eqSlice.activeProfile.bands,
@@ -964,10 +1092,16 @@ private fun QuickAutoEqCard(
                     active = isOn,
                 )
             }
+            Switch(
+                checked = isOn,
+                enabled = !eqSlice.inCallBypass,
+                onCheckedChange = onSetQuickEnabled,
+            )
         }
     }
 }
 
+/** Smart audio as one calm connected text-only toggle group (zero icons, zero dots). */
 @Composable
 private fun SmartAudioSection(
     supportedCapabilities: List<Capability>,
@@ -975,245 +1109,144 @@ private fun SmartAudioSection(
     if (supportedCapabilities.isEmpty()) return
     val slice = rememberPodsSlice(PodsUiState::toSmartAudioSlice)
     val haptic = LocalHapticFeedback.current
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val enabled = slice.isConnected
+    val inactiveBg = scheme.cardContainerColor(dark)
+    val inactiveBorder = BorderStroke(1.dp, scheme.cardBorderColor(dark))
     Column(
         modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        SectionLabel(stringResource(R.string.section_smart_audio))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            supportedCapabilities.forEach { capability ->
-                when (capability) {
-                    Capability.CONVERSATION_AWARENESS -> SmartChipTile(
-                        icon = YoinSymbols.Mic,
-                        label = stringResource(R.string.toggle_conversation_awareness),
-                        checked = slice.conversationalAwareness,
-                        enabled = enabled,
-                        onClick = {
-                            if (!enabled) return@SmartChipTile
-                            haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                            PodsRepository.setConversationalAwareness(!slice.conversationalAwareness)
-                        },
-                        modifier = Modifier.weight(1f),
+        CalmSectionLabel(stringResource(R.string.section_smart_audio))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
+            supportedCapabilities.forEachIndexed { index, capability ->
+                val (label, checked, setChecked) = when (capability) {
+                    Capability.CONVERSATION_AWARENESS -> Triple<String, Boolean, (Boolean) -> Unit>(
+                        stringResource(R.string.toggle_conversation_awareness),
+                        slice.conversationalAwareness,
+                        { next -> PodsRepository.setConversationalAwareness(next) },
                     )
-                    Capability.ADAPTIVE_VOLUME -> SmartChipTile(
-                        icon = YoinSymbols.VolumeUp,
-                        label = stringResource(R.string.toggle_personalized_volume),
-                        checked = slice.personalizedVolume,
-                        enabled = enabled,
-                        onClick = {
-                            if (!enabled) return@SmartChipTile
-                            haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                            PodsRepository.setPersonalizedVolume(!slice.personalizedVolume)
-                        },
-                        modifier = Modifier.weight(1f),
+                    Capability.ADAPTIVE_VOLUME -> Triple<String, Boolean, (Boolean) -> Unit>(
+                        stringResource(R.string.toggle_personalized_volume),
+                        slice.personalizedVolume,
+                        { next -> PodsRepository.setPersonalizedVolume(next) },
                     )
-                    Capability.LOUD_SOUND_REDUCTION -> SmartChipTile(
-                        icon = YoinSymbols.Waves,
-                        label = stringResource(R.string.toggle_loud_sound),
-                        checked = slice.loudSoundReduction,
-                        enabled = enabled,
-                        onClick = {
-                            if (!enabled) return@SmartChipTile
-                            haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                            PodsRepository.setLoudSoundReduction(!slice.loudSoundReduction)
-                        },
-                        modifier = Modifier.weight(1f),
+                    else -> return@forEachIndexed
+                }
+                val shapes = when (index) {
+                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    supportedCapabilities.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                }
+                ToggleButton(
+                    checked = checked,
+                    enabled = enabled,
+                    onCheckedChange = { next ->
+                        if (!enabled) return@ToggleButton
+                        haptic.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                        setChecked(next)
+                    },
+                    shapes = shapes,
+                    border = if (checked) null else inactiveBorder,
+                    colors = ToggleButtonDefaults.toggleButtonColors(
+                        containerColor = inactiveBg,
+                        contentColor = scheme.onSurfaceVariant,
+                        checkedContainerColor = scheme.primary,
+                        checkedContentColor = scheme.onPrimary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier.weight(1f).height(46.dp),
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.centered(),
+                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    else -> Unit
                 }
             }
         }
     }
 }
 
+/** Quiet full-width text-only entry block (zero icons, zero arrows/chevrons). */
 @Composable
-private fun SmartChipTile(
-    icon: ImageVector,
-    label: String,
-    checked: Boolean,
+private fun FeatureEntrySection(
+    onOpenControls: () -> Unit,
+) {
+    val slice = rememberPodsSlice(PodsUiState::toEntryPortalSlice)
+    val enabled = slice.isConnected
+    val controlsSub = if (slice.headTrackingEnabled) {
+        stringResource(R.string.controls_head_tracking)
+    } else {
+        stringResource(R.string.entry_controls_sub)
+    }
+    QuietEntryBlock(
+        title = stringResource(R.string.entry_controls),
+        subtitle = controlsSub,
+        enabled = enabled,
+        onClick = onOpenControls,
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(if (enabled) 1f else 0.45f),
+    )
+}
+
+@Composable
+private fun QuietEntryBlock(
+    title: String,
+    subtitle: String,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val bg by animateColorAsState(
-        targetValue = if (enabled && checked) scheme.primaryContainer else scheme.surfaceContainer,
-        animationSpec = YoinMotion.fastEffectsSpec(),
-        label = "smartBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (enabled && checked) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-        animationSpec = YoinMotion.fastEffectsSpec(),
-        label = "smartFg",
-    )
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
         modifier = modifier
-            .height(78.dp)
-            .clip(ContinuousRoundedCornerShape(22.dp))
+            .clip(ContinuousRoundedCornerShape(24.dp))
             .clickable(enabled = enabled) { onClick() },
-        shape = ContinuousRoundedCornerShape(22.dp),
-        color = bg,
+        shape = ContinuousRoundedCornerShape(24.dp),
+        color = scheme.cardContainerColor(dark),
+        border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
     ) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .seamText(),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
-                color = fg,
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = scheme.onSurface,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
-@Composable
-private fun FeatureBentoSection(
-    onOpenControls: () -> Unit,
-    onOpenHearing: () -> Unit,
-) {
-    val enabled = rememberPodsSlice { it.isConnected }
-    Column(
-        modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        SectionLabel(stringResource(R.string.section_more))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BentoSquareCard(
-                icon = YoinSymbols.Headphones,
-                title = stringResource(R.string.entry_controls),
-                subtitle = stringResource(R.string.entry_controls_sub),
-                enabled = enabled,
-                onClick = onOpenControls,
-                modifier = Modifier.weight(1f),
-            )
-            BentoSquareCard(
-                icon = YoinSymbols.Sparkle,
-                title = stringResource(R.string.entry_hearing),
-                subtitle = stringResource(R.string.entry_hearing_sub),
-                enabled = enabled,
-                onClick = onOpenHearing,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun BentoSquareCard(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier
-            .height(124.dp)
-            .clip(ContinuousRoundedCornerShape(24.dp))
-            .clickable(enabled = enabled) { onClick() },
-        shape = ContinuousRoundedCornerShape(24.dp),
-        color = scheme.surfaceContainer,
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(ContinuousRoundedCornerShape(13.dp))
-                        .background(scheme.surfaceContainerHighest),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(imageVector = icon, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(20.dp))
-                }
-                Icon(imageVector = YoinSymbols.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun EntryRow(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    topRounded: Boolean,
-    bottomRounded: Boolean,
-    onClick: () -> Unit,
-) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = when {
-        topRounded && bottomRounded -> ContinuousRoundedCornerShape(22.dp)
-        topRounded -> androidx.compose.foundation.shape.RoundedCornerShape(
-            topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp,
-        )
-        bottomRounded -> androidx.compose.foundation.shape.RoundedCornerShape(
-            topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp,
-        )
-        else -> ContinuousRoundedCornerShape(6.dp)
-    }
-    Surface(
-        modifier = Modifier.fillMaxWidth().clip(shape).clickable { onClick() },
-        shape = shape,
-        color = scheme.surfaceContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                modifier = Modifier.size(40.dp).clip(ContinuousRoundedCornerShape(14.dp)).background(scheme.surfaceContainerHighest),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(imageVector = icon, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(20.dp))
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
-                Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(imageVector = YoinSymbols.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        }
-    }
-}
-
-@Composable
-internal fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(horizontal = 6.dp),
-    )
-}
+/**
+ * Balanced button weight for listening mode segments:
+ * short CJK/Latin labels (<= 4 chars, e.g. "关闭", "通透", "自适应", "降噪", "Off", "ANC")
+ * get equal width (1f), while longer English labels like "Transparency" expand smoothly to avoid clipping.
+ */
+internal fun listeningModeButtonWeight(label: String): Float =
+    if (label.length <= 4) 1f else (0.72f + label.length * 0.06f).coerceIn(1f, 1.50f)
 
 internal fun supportedListeningModes(
     capabilities: Set<Capability>,
@@ -1242,25 +1275,4 @@ internal fun supportedSmartAudioCapabilities(capabilities: Set<Capability>): Lis
     listOf(
         Capability.CONVERSATION_AWARENESS,
         Capability.ADAPTIVE_VOLUME,
-        Capability.LOUD_SOUND_REDUCTION,
     ).filter { it in capabilities }
-
-private val ChargingBoltIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "ChargingBolt",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        path(fill = SolidColor(Color.Black)) {
-            moveTo(13.2f, 2.5f)
-            lineTo(5.6f, 13.0f)
-            horizontalLineTo(11.4f)
-            lineTo(10.4f, 21.5f)
-            lineTo(18.4f, 10.6f)
-            horizontalLineTo(12.5f)
-            close()
-        }
-    }.build()
-}

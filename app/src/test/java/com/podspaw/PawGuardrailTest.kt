@@ -140,7 +140,6 @@ class PawGuardrailTest {
             "PodsWidgets.kt",
             "BootReceiver.kt",
             "PodsQuickSettingsService.kt",
-            "PodsXposedModule.kt",
         )
         val visited = allKt.filter { it.name in entryNames }.toMutableSet()
         val queue = ArrayDeque(visited)
@@ -163,48 +162,100 @@ class PawGuardrailTest {
     }
 
     @Test
-    fun airPodsArtworkMemoizesShapesAndDefersAnimatedReads() {
-        val artworkFile = File(projectRoot(), "app/src/main/java/com/podspaw/ui/components/AirPodsArtwork.kt")
+    fun breathingModeStageMemoizesShapesAndDefersAnimatedReads() {
+        val stageFile = File(projectRoot(), "app/src/main/java/com/podspaw/ui/components/BreathingModeStage.kt")
         val blockComment = Regex("""/\*[\s\S]*?\*/""")
         val lineComment = Regex("""//.*$""", RegexOption.MULTILINE)
-        val code = artworkFile.readText().replace(blockComment, "").replace(lineComment, "")
+        val code = stageFile.readText().replace(blockComment, "").replace(lineComment, "")
         val violations = mutableListOf<String>()
 
         if (code.contains("MaterialShapes.Circle.toShape(")) {
-            violations += "AirPodsArtwork.kt must use CircleShape instead of MaterialShapes.Circle.toShape()"
+            violations += "BreathingModeStage.kt must not call MaterialShapes.Circle.toShape()"
         }
         if (Regex("""\.toShape\s*\(""").containsMatchIn(code)) {
-            // If toShape() is ever introduced, ensure every call is inside a remember(...) block
-            var depth = 0
-            var rememberDepth: Int? = null
-            code.lines().forEachIndexed { idx, line ->
-                if (rememberDepth == null && Regex("""\bremember\s*\(""").containsMatchIn(line)) {
-                    rememberDepth = depth
-                }
-                if (Regex("""\.toShape\s*\(""").containsMatchIn(line) && rememberDepth == null) {
-                    violations += "AirPodsArtwork.kt:${idx + 1}: un-memoized toShape() call outside remember(...)"
-                }
-                depth += line.count { it == '{' } - line.count { it == '}' }
-                val activeRememberDepth = rememberDepth
-                if (activeRememberDepth != null && depth <= activeRememberDepth) {
-                    rememberDepth = null
-                }
-            }
+            violations += "BreathingModeStage.kt must draw memoized Morph paths instead of un-memoized toShape()"
         }
         val delegatedAnimRegex = Regex("""\bby\s+animate(?:Color|Float|Dp)AsState\s*\(""")
         if (delegatedAnimRegex.containsMatchIn(code)) {
-            violations += "AirPodsArtwork.kt must hold State references instead of delegating animated states in composition"
+            violations += "BreathingModeStage.kt must hold State references instead of delegating animated states in composition"
         }
-        val drawMaxIdx = code.indexOf("private fun DrawScope.drawAirPodsMax(")
-        if (drawMaxIdx >= 0) {
-            val drawMaxBody = code.substring(drawMaxIdx)
-            if (Regex("""\bPath\s*\(""").containsMatchIn(drawMaxBody)) {
-                violations += "drawAirPodsMax must reuse cached Path from drawWithCache instead of allocating Path()"
-            }
-            if (Regex("""\bStroke\s*\(""").containsMatchIn(drawMaxBody)) {
-                violations += "drawAirPodsMax must reuse cached Stroke from drawWithCache instead of allocating Stroke()"
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun zeroDoubleStatusBarSeamInset() {
+        val srcRoot = File(projectRoot(), "app/src/main/java/com/podspaw")
+        val roots = listOf(File(srcRoot, "ui"), File(srcRoot, "feature"))
+        val doubleInsetRegex = Regex(
+            """\.statusBarsPadding\s*\(\s*\)(?:[^;{}]*?)\.seamViewport\s*\([^)]*underStatusBar\s*=\s*true""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        val violations = mutableListOf<String>()
+        roots.forEach { dir ->
+            dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.forEach { file ->
+                val text = file.readText()
+                if (doubleInsetRegex.containsMatchIn(text)) {
+                    violations += "${file.relativeTo(srcRoot)}: combines .statusBarsPadding() with .seamViewport(..., underStatusBar = true)"
+                }
             }
         }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun scrollableScreensPinHeadersOutsideLazyColumn() {
+        val srcRoot = File(projectRoot(), "app/src/main/java/com/podspaw")
+        val files = listOf(
+            "feature/dashboard/DashboardScreen.kt",
+            "feature/eq/AutoEqScreen.kt",
+            "feature/settings/SettingsScreen.kt",
+            "feature/controls/ControlsScreen.kt",
+            "feature/controls/ControlsSubScreens.kt",
+            "feature/settings/SettingsSubScreens.kt",
+            "feature/settings/AdvancedDiagnosticsScreen.kt",
+        )
+        val scrollingHeaderRegex = Regex(
+            """item\s*\(\s*key\s*=\s*"header"\s*\)|item\s*\{\s*(?:CalmSubPageHeader|AutoEqHeader|SettingsHeader|CalmHomeHeader)\s*\(""",
+        )
+        val verticalScrollHeaderRegex = Regex(
+            """\.verticalScroll\s*\([^)]*\)[^{]*\{[^}]*\b(?:CalmSubPageHeader|AutoEqHeader|SettingsHeader|CalmHomeHeader)\s*\(""",
+            RegexOption.DOT_MATCHES_ALL,
+        )
+        val violations = mutableListOf<String>()
+        files.forEach { rel ->
+            val file = File(srcRoot, rel)
+            val text = file.readText()
+            if (scrollingHeaderRegex.containsMatchIn(text)) {
+                violations += "$rel: places top page header inside a scrolling LazyColumn item"
+            }
+            if (verticalScrollHeaderRegex.containsMatchIn(text)) {
+                violations += "$rel: places top page header inside a verticalScroll container"
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun zeroXposedReferencesInMainSources() {
+        val root = projectRoot()
+        val mainDir = File(root, "app/src/main")
+        assertTrue(
+            "app/src/main/resources/META-INF/xposed must not exist",
+            !File(mainDir, "resources/META-INF/xposed").exists(),
+        )
+        val forbidden = listOf("io.github.libxposed", "l2c_fcr_hook")
+        val exts = setOf("kt", "xml", "cpp", "h", "txt")
+        val violations = mutableListOf<String>()
+        mainDir.walkTopDown()
+            .filter { it.isFile && it.extension in exts }
+            .forEach { file ->
+                val text = file.readText()
+                for (token in forbidden) {
+                    if (text.contains(token)) {
+                        violations += "${file.relativeTo(root)}: contains forbidden Xposed reference '$token'"
+                    }
+                }
+            }
         assertTrue(violations.joinToString("\n"), violations.isEmpty())
     }
 

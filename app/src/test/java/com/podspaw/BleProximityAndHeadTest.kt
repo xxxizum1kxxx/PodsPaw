@@ -2,6 +2,7 @@ package com.podspaw
 
 import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AppleProximityDecoder
+import com.podspaw.protocol.BluetoothCryptography
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadGestureEngine
 import com.podspaw.protocol.RomCompatibilityReason
@@ -39,6 +40,60 @@ class BleProximityAndHeadTest {
     }
 
     @Test
+    fun unencryptedNullCaseBatteryClearsChargingFlag() {
+        val mfg = ByteArray(27)
+        mfg[0] = 0x07
+        mfg[1] = 0x19
+        mfg[2] = 0x01
+        mfg[3] = 0x27 // AirPods Pro 3 (0x2720)
+        mfg[4] = 0x20
+        mfg[5] = 0x20 // primaryLeft=1
+        mfg[6] = 0xFF.toByte() // both buds unknown
+        mfg[7] = 0x7F // case nibble = 0xF (unknown), all charging bits set (0x07)
+        mfg[8] = 0x08 // lid shut
+
+        val status = AppleProximityDecoder.decode("AA:BB:CC:DD:EE:FF", mfg)
+        assertNotNull(status)
+        assertEquals(null, status!!.leftBattery)
+        assertEquals(null, status.rightBattery)
+        assertEquals(null, status.caseBattery)
+        assertFalse(status.leftCharging)
+        assertFalse(status.rightCharging)
+        assertFalse(status.caseCharging)
+    }
+
+    @Test
+    fun decryptedSentinelFFClearsBatteryAndChargingFlags() {
+        val encKey = ByteArray(16) { (it + 1).toByte() }
+        val plain = ByteArray(16)
+        plain[1] = 0xFF.toByte() // left unknown (0xFF has bit 7 set)
+        plain[2] = 94.toByte()   // right 94% discharging
+        plain[3] = 0xFF.toByte() // case unknown (must NOT report charging=true)
+        // Encrypt with AES/ECB/NoPadding so decryptProximityTail recovers `plain`.
+        val cipher = javax.crypto.Cipher.getInstance("AES/ECB/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, javax.crypto.spec.SecretKeySpec(encKey, "AES"))
+        val encrypted = cipher.doFinal(plain)
+        val mfg = ByteArray(27)
+        mfg[0] = 0x07
+        mfg[1] = 0x19
+        mfg[3] = 0x27
+        mfg[4] = 0x20
+        mfg[5] = 0x20 // primaryLeft=1 (flipped=false)
+        encrypted.copyInto(mfg, mfg.size - 16)
+
+        val status = AppleProximityDecoder.decode("AA:BB:CC:DD:EE:FF", mfg, encKey)
+        assertNotNull(status)
+        assertTrue(status!!.exactPrecision)
+        assertEquals(null, status.leftBattery)
+        assertFalse(status.leftCharging)
+        assertEquals(94, status.rightBattery)
+        assertFalse(status.rightCharging)
+        assertEquals(null, status.caseBattery)
+        assertFalse(status.caseCharging)
+        assertNotNull(BluetoothCryptography.decryptProximityTail(mfg, encKey))
+    }
+
+    @Test
     fun headGestureEngineCalibratesAndDetectsNod() {
         val gestures = mutableListOf<HeadGesture>()
         val engine = HeadGestureEngine { gestures += it }
@@ -62,12 +117,35 @@ class BleProximityAndHeadTest {
         val calibratedSample = engine.processPacket(makePacket(0, 2000, 2000, 0, 0), nowMs = 300L)
         assertTrue(calibratedSample!!.calibrated)
 
-        // Strong vertical oscillation triggers NOD_YES
-        val vSeq = listOf(800, -800, 900, -900, 800)
+        // Realistic ~25 Hz smooth vertical nod triggers NOD_YES
+        val vSeq = listOf(0, 300, 700, 1100, 1200, 1000, 400, -200, -800, -1200, -1000, -300, 400, 1000, 1200, 800, 0)
         vSeq.forEachIndexed { idx, v ->
-            engine.processPacket(makePacket(0, 0, 0, 0, v), nowMs = 500L + idx * 120L)
+            engine.processPacket(makePacket(0, 0, 0, 0, v), nowMs = 500L + idx * 50L)
         }
-        assertTrue(gestures.contains(HeadGesture.NOD_YES))
+        assertTrue("Expected NOD_YES on smooth nod wave", gestures.contains(HeadGesture.NOD_YES))
+    }
+
+    @Test
+    fun headGestureEngineRejectsOutliersAndStartupJitter() {
+        val gestures = mutableListOf<HeadGesture>()
+        val engine = HeadGestureEngine { gestures += it }
+
+        fun makePacket(hAccel: Int, vAccel: Int): ByteArray {
+            val pkt = ByteArray(56)
+            pkt[4] = AacpOpcodes.HEAD_TRACKING
+            pkt[51] = (hAccel and 0xFF).toByte(); pkt[52] = (hAccel shr 8).toByte()
+            pkt[53] = (vAccel and 0xFF).toByte(); pkt[54] = (vAccel shr 8).toByte()
+            return pkt
+        }
+
+        repeat(10) { engine.processPacket(makePacket(0, 0), nowMs = it * 20L) }
+
+        // Huge calibration spikes (> 6000) and small oscillating jitter (±250) must never fire
+        val noisy = listOf(9000, -9500, 12000, 250, -250, 240, -240, 260, -260, 250, -250)
+        noisy.forEachIndexed { idx, h ->
+            engine.processPacket(makePacket(h, 0), nowMs = 500L + idx * 50L)
+        }
+        assertTrue("Noise/outliers must not trigger gestures, got $gestures", gestures.isEmpty())
     }
 
     @Test
@@ -89,16 +167,16 @@ class BleProximityAndHeadTest {
 
         repeat(10) { engine.processPacket(makePacket(0, 0, 0, 0, 0), nowMs = it * 20L) }
 
-        val vSeq = listOf(800, -800, 900, -900, 800)
+        val vSeq = listOf(0, 300, 700, 1100, 1200, 1000, 400, -200, -800, -1200, -1000, -300, 400, 1000, 1200, 800, 0)
         vSeq.forEachIndexed { idx, v ->
-            val sample = engine.processPacket(makePacket(0, 2000, 2000, 0, v), nowMs = 500L + idx * 120L)
+            val sample = engine.processPacket(makePacket(0, 2000, 2000, 0, v), nowMs = 500L + idx * 50L)
             assertTrue(sample!!.calibrated)
         }
         assertTrue("Gestures must be suppressed when headGesturesEnabled is false", gestures.isEmpty())
 
         enabled = true
         vSeq.forEachIndexed { idx, v ->
-            engine.processPacket(makePacket(0, 0, 0, 0, v), nowMs = 3000L + idx * 120L)
+            engine.processPacket(makePacket(0, 0, 0, 0, v), nowMs = 3000L + idx * 50L)
         }
         assertTrue("Gestures must resume when headGesturesEnabled is re-enabled", gestures.contains(HeadGesture.NOD_YES))
     }
@@ -119,6 +197,6 @@ class BleProximityAndHeadTest {
 
         val legacy = RootlessCompatibility.evaluate(manufacturer = "Samsung", sdkInt = 34, buildId = "UP1A")
         assertFalse(legacy.rootlessSupported)
-        assertEquals(RomCompatibilityReason.REQUIRES_XPOSED_HOOK, legacy.reason)
+        assertEquals(RomCompatibilityReason.UNSUPPORTED_ROM, legacy.reason)
     }
 }

@@ -11,6 +11,7 @@ import android.widget.RemoteViews
 import com.podspaw.MainActivity
 import com.podspaw.QuickSettingsSheetActivity
 import com.podspaw.R
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BatteryReading
@@ -52,9 +53,15 @@ object PodsWidgetUpdater {
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val baseTitle = state.deviceName.ifBlank { context.getString(R.string.app_name) }
+        val widgetTitle = if (AppSettings.widgetMobileBatteryEnabled.value && state.phoneBatteryLevel != null) {
+            "$baseTitle  ${state.phoneBatteryLevel}%"
+        } else {
+            baseTitle
+        }
         val rv = RemoteViews(context.packageName, R.layout.widget_battery).apply {
             setOnClickPendingIntent(R.id.widget_battery_root, openPending)
-            setTextViewText(R.id.widget_device_name, state.deviceName.ifBlank { context.getString(R.string.app_name) })
+            setTextViewText(R.id.widget_device_name, widgetTitle)
             setTextViewText(R.id.widget_left_label, context.getString(R.string.battery_left))
             setTextViewText(R.id.widget_right_label, context.getString(R.string.battery_right))
             setTextViewText(R.id.widget_case_label, context.getString(R.string.battery_case))

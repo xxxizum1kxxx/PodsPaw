@@ -1,23 +1,44 @@
 package com.podspaw
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.RootlessCompatibility
-import com.podspaw.protocol.XposedState
-import io.github.libxposed.service.XposedService
-import io.github.libxposed.service.XposedServiceHelper
 
-class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener {
-    @Volatile
-    private var xposedService: XposedService? = null
-
+class PodsPawApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppSettings.init(this)
-        runCatching { XposedServiceHelper.registerListener(this) }
+
+        registerActivityLifecycleCallbacks(
+            object : ActivityLifecycleCallbacks {
+                private var startedCount = 0
+
+                override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+
+                override fun onActivityStarted(activity: Activity) {
+                    startedCount = (startedCount + 1).coerceAtLeast(1)
+                    hasVisibleActivity = true
+                }
+
+                override fun onActivityResumed(activity: Activity) = Unit
+
+                override fun onActivityPaused(activity: Activity) = Unit
+
+                override fun onActivityStopped(activity: Activity) {
+                    startedCount = (startedCount - 1).coerceAtLeast(0)
+                    hasVisibleActivity = startedCount > 0
+                }
+
+                override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+                override fun onActivityDestroyed(activity: Activity) = Unit
+            },
+        )
 
         // Capture uncaught exceptions into DiagnosticsLog (Pawify rule A4)
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -36,6 +57,7 @@ class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener 
         PodsRepository.autoEq.hydrate(
             rawJson = AppSettings.autoEqCustomProfilesJson.value,
             enabled = AppSettings.autoEqEnabled.value,
+            bypassed = AppSettings.autoEqBypassed.value,
             autoMatch = AppSettings.autoEqAutoMatch.value,
             intensityPercent = AppSettings.autoEqIntensityPercent.value,
             engineMode = mode,
@@ -45,28 +67,9 @@ class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener 
         // Hydrate persisted local controls
         PodsRepository.hydrateLocalControls(
             headGestures = AppSettings.headGesturesEnabled.value,
-            cameraControl = AppSettings.cameraControlEnabled.value,
+            allowOffListeningMode = AppSettings.allowOffListeningMode.value,
         )
 
-        refreshCompatibilityState()
-    }
-
-    override fun onServiceBind(service: XposedService) {
-        xposedService = service
-        val bluetoothScoped = service.scope.any {
-            it == "com.android.bluetooth" || it == "com.google.android.bluetooth"
-        }
-        XposedState.active = bluetoothScoped
-        XposedState.vendorIdHookEnabled = runCatching {
-            service.getRemotePreferences("podspaw_settings").getBoolean("vendor_id_hook", false)
-        }.getOrDefault(AppSettings.vendorIdHookEnabled.value)
-        refreshCompatibilityState()
-        DiagnosticsLog.log("Xposed", "Bound LSPosed/Vector service (btScope=$bluetoothScoped)")
-    }
-
-    override fun onServiceDied(service: XposedService) {
-        xposedService = null
-        XposedState.active = false
         refreshCompatibilityState()
     }
 
@@ -75,13 +78,17 @@ class PodsPawApplication : Application(), XposedServiceHelper.OnServiceListener 
         PodsRepository.updateCompatibilityState(
             rootless = compat.rootlessSupported,
             hiddenApi = compat.hiddenApiExempted,
-            xposed = compat.xposedActive,
-            vendorHook = compat.vendorIdHookActive,
         )
         DiagnosticsLog.log(
             "App",
             "PodsPaw ${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_HASH}) | " +
-                "rootless=${compat.rootlessSupported} hiddenApi=${compat.hiddenApiExempted} xposed=${compat.xposedActive}",
+                "rootless=${compat.rootlessSupported} hiddenApi=${compat.hiddenApiExempted}",
         )
+    }
+
+    companion object {
+        @Volatile
+        var hasVisibleActivity: Boolean = false
+            internal set
     }
 }

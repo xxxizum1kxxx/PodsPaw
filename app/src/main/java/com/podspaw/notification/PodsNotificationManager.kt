@@ -22,7 +22,7 @@ import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.formatBatterySummary
-import com.podspaw.ui.theme.localizedShortName
+import com.podspaw.ui.theme.localizedSimpleName
 
 /**
  * Clean 2-channel notification manager for PodsPaw.
@@ -156,12 +156,18 @@ class PodsNotificationManager(private val context: Context) {
         caseBattery: BatteryReading,
         eqCurve: TargetCurve?,
         showActions: Boolean,
+        eqCustomName: String? = null,
     ): LiveRenderKey {
+        val eqTag = when {
+            eqCurve == null -> null
+            !eqCustomName.isNullOrBlank() -> eqCustomName
+            else -> eqCurve.localizedSimpleName(context)
+        }
         val (title, body) = formatLiveNotificationContent(
             deviceName = deviceName.ifBlank { context.getString(R.string.app_name) },
             modeLabel = listeningMode.localizedLabel(context),
             batterySummary = formatBatterySummary(context, leftBattery, rightBattery, caseBattery),
-            eqTag = eqCurve?.localizedShortName(context),
+            eqTag = eqTag,
             connectedFallback = context.getString(R.string.status_connected),
         )
         return LiveRenderKey(title = title, body = body, showActions = showActions)
@@ -177,6 +183,7 @@ class PodsNotificationManager(private val context: Context) {
         state: PodsUiState,
         activeEqCurve: TargetCurve?,
         showActions: Boolean = AppSettings.liveNotificationActions.value,
+        activeEqCustomName: String? = null,
     ): Notification {
         val key = if (state.isConnected) {
             formatLiveStatus(
@@ -187,6 +194,7 @@ class PodsNotificationManager(private val context: Context) {
                 caseBattery = state.caseBattery,
                 eqCurve = activeEqCurve,
                 showActions = showActions,
+                eqCustomName = activeEqCustomName,
             )
         } else {
             formatStandbyStatus()
@@ -225,13 +233,13 @@ class PodsNotificationManager(private val context: Context) {
     }
 
     private fun notificationIdFor(component: BatteryComponent): Int = when (component) {
-        BatteryComponent.LEFT -> NOTIF_ID_BATTERY_ALERT_LEFT
+        BatteryComponent.LEFT, BatteryComponent.HEADSET -> NOTIF_ID_BATTERY_ALERT_LEFT
         BatteryComponent.RIGHT -> NOTIF_ID_BATTERY_ALERT_RIGHT
         BatteryComponent.CASE -> NOTIF_ID_BATTERY_ALERT_CASE
     }
 
     private fun openBatteryAlertPendingIntentFor(component: BatteryComponent): PendingIntent = when (component) {
-        BatteryComponent.LEFT -> openBatteryAlertLeftPendingIntent
+        BatteryComponent.LEFT, BatteryComponent.HEADSET -> openBatteryAlertLeftPendingIntent
         BatteryComponent.RIGHT -> openBatteryAlertRightPendingIntent
         BatteryComponent.CASE -> openBatteryAlertCasePendingIntent
     }
@@ -245,6 +253,7 @@ class PodsNotificationManager(private val context: Context) {
         state: PodsUiState,
         activeEqCurve: TargetCurve?,
         showActions: Boolean = AppSettings.liveNotificationActions.value,
+        activeEqCustomName: String? = null,
     ) {
         lastLiveKey = formatLiveStatus(
             deviceName = state.deviceName,
@@ -254,6 +263,7 @@ class PodsNotificationManager(private val context: Context) {
             caseBattery = state.caseBattery,
             eqCurve = activeEqCurve,
             showActions = showActions,
+            eqCustomName = activeEqCustomName,
         )
         liveNotificationDismissed = false
     }
@@ -295,6 +305,7 @@ class PodsNotificationManager(private val context: Context) {
         state: PodsUiState,
         activeEqCurve: TargetCurve?,
         fallbackLiveNotification: Notification? = null,
+        activeEqCustomName: String? = null,
     ) {
         val effects = stateMachine.evaluate(
             state = state,
@@ -304,6 +315,7 @@ class PodsNotificationManager(private val context: Context) {
             lowBatteryAlertEnabled = AppSettings.lowBatteryAlertEnabled.value,
             lowBatteryThreshold = AppSettings.lowBatteryThreshold.value,
             activeEqCurve = activeEqCurve,
+            activeEqCustomName = activeEqCustomName,
         )
 
         val manager = nm ?: return
@@ -326,6 +338,7 @@ class PodsNotificationManager(private val context: Context) {
                         caseBattery = effect.caseBattery,
                         eqCurve = effect.eqCurve,
                         showActions = effect.showActions,
+                        eqCustomName = effect.eqCustomName,
                     )
                     postLiveNotificationIfChanged(manager, key, fallbackLiveNotification)
                 }
@@ -358,7 +371,7 @@ class PodsNotificationManager(private val context: Context) {
         } else if (allowedToPost && lowBatteryAlerts.isNotEmpty()) {
             for (alert in lowBatteryAlerts) {
                 val componentLabel = when (alert.component) {
-                    BatteryComponent.LEFT -> context.getString(R.string.battery_left)
+                    BatteryComponent.LEFT, BatteryComponent.HEADSET -> context.getString(R.string.battery_left)
                     BatteryComponent.RIGHT -> context.getString(R.string.battery_right)
                     BatteryComponent.CASE -> context.getString(R.string.battery_case)
                 }

@@ -98,7 +98,7 @@ class AutoEqControllerTest {
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_3")
         assertEquals("pro3_jm1_tilt", controller.state.value.activeProfile.id)
         assertTrue(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
         assertEquals(1, created.size)
         assertTrue(created.first().lastEnabled)
 
@@ -119,7 +119,7 @@ class AutoEqControllerTest {
 
         controller.onAudioRouteChanged(routedToAirPods = true)
         assertTrue(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
         assertEquals(1, created.size)
 
         // Switching to phone speaker bypasses & releases session 0 backend
@@ -141,7 +141,7 @@ class AutoEqControllerTest {
         // Call ends -> resumes cleanly on the same backend
         controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
         assertTrue(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
         assertTrue(duringCallBackend.lastEnabled)
     }
 
@@ -155,7 +155,7 @@ class AutoEqControllerTest {
 
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
         assertTrue(created.containsKey(0))
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.setEngineMode(EqEngineMode.SESSION)
         assertTrue("Global session 0 backend must be released", created[0]?.released == true)
@@ -164,17 +164,17 @@ class AutoEqControllerTest {
         controller.onSessionOpened(42)
         assertTrue(created[42]?.lastEnabled == true)
         assertEquals(1, controller.state.value.activeSessionsCount)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.onSessionOpened(43)
         assertEquals(2, controller.state.value.activeSessionsCount)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         // Closing one of two sessions stays active
         controller.onSessionClosed(42)
         assertTrue(created[42]?.released == true)
         assertEquals(1, controller.state.value.activeSessionsCount)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         // Closing the last session returns to WaitingForPlayer
         controller.onSessionClosed(43)
@@ -210,7 +210,7 @@ class AutoEqControllerTest {
         controller.retryEngine()
         assertTrue("Broken backend must be released on retryEngine()", failedBackend.released)
         assertEquals(2, created.size)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
         assertTrue(created.last().lastEnabled)
     }
 
@@ -273,7 +273,7 @@ class AutoEqControllerTest {
         )
         controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
         assertTrue(controller.state.value.isEffectivelyActive)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.toggleBypass()
         assertFalse(controller.state.value.isEffectivelyActive)
@@ -283,7 +283,7 @@ class AutoEqControllerTest {
         controller.toggleBypass()
         assertTrue(controller.state.value.isEffectivelyActive)
         assertTrue(created.first().lastEnabled)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.setEnabled(false)
         assertFalse(controller.state.value.isEffectivelyActive)
@@ -291,7 +291,7 @@ class AutoEqControllerTest {
         assertTrue(created.first().released)
 
         controller.setEnabled(true)
-        assertEquals(AutoEqEngineStatus.Active127Band, controller.state.value.engineStatus)
+        assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
 
         controller.setIntensityPercent(200) // clamped to 150
         assertEquals(150, controller.state.value.intensityPercent)
@@ -301,6 +301,47 @@ class AutoEqControllerTest {
         // Disabling EQ detaches and releases the active backend
         controller.setEnabled(false)
         assertTrue(created.last().released)
+    }
+
+    @Test
+    fun reportsNegotiatedBandCountAndResistsStaleFailedSession() {
+        var sessionCounter = 0
+        val created = mutableMapOf<Int, FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { id ->
+                val health = if (id == 99) EqBackendHealth.FAILED else EqBackendHealth.ACTIVE_127_BAND
+                object : EqBackend {
+                    override val backendName = "Fake32($id)"
+                    override val health = health
+                    override val activeBandCount = 32
+                    override val failureReason = if (id == 99) "stale" else null
+                    override fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) = Unit
+                    override fun release() { sessionCounter++ }
+                }
+            },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_3")
+        assertEquals(AutoEqEngineStatus.Active(32), controller.state.value.engineStatus)
+        assertEquals(32, controller.state.value.activeBandCount)
+
+        // Reference-counted system bypass (e.g. Find My chime)
+        controller.setSystemBypass("find_my", true)
+        assertFalse(controller.state.value.isEffectivelyActive)
+        controller.setSystemBypass("find_my", false)
+        assertTrue(controller.state.value.isEffectivelyActive)
+
+        // SESSION mode: one failed stale session (99) does NOT fail healthy session (42)
+        controller.setEngineMode(EqEngineMode.SESSION)
+        controller.onSessionOpened(42, "com.spotify.music")
+        controller.onSessionOpened(99, "com.dead.player")
+        assertEquals(AutoEqEngineStatus.Active(32), controller.state.value.engineStatus)
+
+        // Own package is always ignored in SESSION mode
+        controller.onSessionOpened(77, "com.podspaw")
+        assertEquals(2, controller.state.value.activeSessionsCount)
+        assertTrue(created.isEmpty() && sessionCounter >= 1)
     }
 
     @Test
@@ -526,7 +567,7 @@ class AutoEqControllerTest {
     }
 
     @Test
-    fun forkingMultipleBuiltInPresetsCreatesUniqueCustomIdsAndNames() {
+    fun editingMultipleProfilesInPlaceUpdatesOverridesAndCustomProfilesWithoutForking() {
         val controller = AutoEqController(
             backendFactory = { FakeBackend(it) },
             workerDispatcher = Dispatchers.Unconfined,
@@ -534,32 +575,28 @@ class AutoEqControllerTest {
         val jm1 = BuiltInEqCatalog.byId("pro2_jm1_tilt")!!
         val harman = BuiltInEqCatalog.byId("pro2_harman_2019")!!
 
-        val fork1 = controller.createEditableCopy(jm1, jm1.bands + PeqBand(FilterType.PEAKING, 1000.0, 1.5, 1.4))
-        controller.updateActiveProfileBands(fork1)
+        val editedJm1 = controller.withUpdatedBands(jm1, jm1.bands + PeqBand(FilterType.PEAKING, 1000.0, 1.5, 1.4))
+        controller.updateActiveProfileBands(editedJm1)
 
-        val fork2 = controller.createEditableCopy(harman, harman.bands + PeqBand(FilterType.PEAKING, 2000.0, -1.0, 1.2))
-        controller.updateActiveProfileBands(fork2)
+        val editedHarman = controller.withUpdatedBands(harman, harman.bands + PeqBand(FilterType.PEAKING, 2000.0, -1.0, 1.2))
+        controller.updateActiveProfileBands(editedHarman)
 
-        val fork3 = controller.createEditableCopy(jm1, jm1.bands)
-        controller.updateActiveProfileBands(fork3)
-
-        assertNotEquals(fork1.id, fork2.id)
-        assertNotEquals(fork1.id, fork3.id)
-        assertEquals(TargetCurve.CUSTOM, fork1.targetCurve)
-        assertEquals(TargetCurve.CUSTOM, fork2.targetCurve)
-        assertFalse(fork1.isBuiltIn)
-        assertEquals("JM-1 Custom", fork1.name)
-        assertEquals("Harman Custom", fork2.name)
-        assertEquals("JM-1 Custom 2", fork3.name)
-        assertEquals(3, controller.state.value.customProfiles.size)
+        assertTrue(editedJm1.isBuiltIn)
+        assertTrue(editedHarman.isBuiltIn)
+        assertEquals(TargetCurve.JM1_TILT, editedJm1.targetCurve)
+        assertEquals(TargetCurve.HARMAN_2019, editedHarman.targetCurve)
+        assertTrue(controller.state.value.customProfiles.isEmpty())
+        assertEquals(2, controller.state.value.builtInOverrides.size)
 
         // Editing an existing custom profile updates it in place without creating duplicates
-        val editedFork1 = controller.createEditableCopy(fork1, fork1.bands.dropLast(1))
-        controller.updateActiveProfileBands(editedFork1)
-        assertEquals(fork1.id, editedFork1.id)
-        assertEquals(fork1.name, editedFork1.name)
-        assertEquals(3, controller.state.value.customProfiles.size)
-        assertEquals(fork1.id, controller.state.value.customProfiles.first().id)
+        val custom = controller.createBlankCustomProfile("airpods_pro_2", "AirPods Pro 2", "Custom")
+        controller.addCustomProfile(custom)
+        val editedCustom = controller.withUpdatedBands(custom, listOf(PeqBand(FilterType.PEAKING, 500.0, 2.0, 1.2)))
+        controller.updateActiveProfileBands(editedCustom)
+        assertEquals(custom.id, editedCustom.id)
+        assertEquals(custom.name, editedCustom.name)
+        assertEquals(1, controller.state.value.customProfiles.size)
+        assertEquals(custom.id, controller.state.value.customProfiles.first().id)
     }
 
     @Test
@@ -571,8 +608,8 @@ class AutoEqControllerTest {
             workerDispatcher = Dispatchers.Unconfined,
         )
         val pro3BuiltIn = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
-        val forkedPro3 = controller.createEditableCopy(pro3BuiltIn, pro3BuiltIn.bands)
-        controller.updateActiveProfileBands(forkedPro3)
+        val customPro3 = controller.createBlankCustomProfile("airpods_pro_3", "AirPods Pro 3", "Custom")
+        controller.addCustomProfile(customPro3)
 
         // Built-in presets cannot be renamed or deleted
         val persistBeforeBuiltIn = persistCount
@@ -581,15 +618,15 @@ class AutoEqControllerTest {
         assertEquals(persistBeforeBuiltIn, persistCount)
 
         // Blank rename rejected
-        assertFalse(controller.renameCustomProfile(forkedPro3.id, "   "))
+        assertFalse(controller.renameCustomProfile(customPro3.id, "   "))
 
         // Valid rename updates custom list, activeProfile, and persists
-        assertTrue(controller.renameCustomProfile(forkedPro3.id, "Late Night Pro 3"))
+        assertTrue(controller.renameCustomProfile(customPro3.id, "Late Night Pro 3"))
         assertEquals("Late Night Pro 3", controller.state.value.activeProfile.name)
         assertEquals("Late Night Pro 3", controller.state.value.customProfiles.single().name)
 
         // Deleting active Pro 3 custom preset falls back to Pro 3 default (not hardcoded Pro 2)
-        controller.deleteCustomProfile(forkedPro3.id)
+        controller.deleteCustomProfile(customPro3.id)
         assertTrue(controller.state.value.customProfiles.isEmpty())
         assertEquals("pro3_jm1_tilt", controller.state.value.activeProfile.id)
         assertEquals("airpods_pro_3", controller.state.value.activeProfile.modelKey)
@@ -657,7 +694,7 @@ class AutoEqControllerTest {
     }
 
     @Test
-    fun updateActiveProfileBandsForksBuiltInProfileAndPersists() {
+    fun updateActiveProfileBandsOverridesBuiltInProfileInPlaceAndPersists() {
         var persistCount = 0
         var lastPersistedJson: String? = null
         val controller = AutoEqController(
@@ -676,24 +713,25 @@ class AutoEqControllerTest {
         controller.updateActiveProfileBands(editedBands)
 
         val state = controller.state.value
-        val forked = state.activeProfile
-        assertTrue(forked.id.startsWith("custom_${original.modelKey}_"))
-        assertFalse(forked.isBuiltIn)
-        assertEquals(editedBands, forked.bands)
-        assertEquals("${original.targetCurve.shortName} Custom", forked.name)
-        assertEquals(TargetCurve.CUSTOM, forked.targetCurve)
-        assertEquals(GraphicEqProjector.computeSafePreamp(editedBands), forked.preampDb, 1e-6)
-        assertEquals(original.modelKey, forked.modelKey)
-        assertEquals(original.modelDisplayName, forked.modelDisplayName)
-        assertEquals(original.sourceNote, forked.sourceNote)
-        assertEquals(original.rawResponsePointsDb, forked.rawResponsePointsDb)
-        assertEquals(original.targetResponsePointsDb, forked.targetResponsePointsDb)
+        val updated = state.activeProfile
+        assertEquals(original.id, updated.id)
+        assertTrue(updated.isBuiltIn)
+        assertEquals(editedBands, updated.bands)
+        assertEquals(original.name, updated.name)
+        assertEquals(original.targetCurve, updated.targetCurve)
+        assertEquals(GraphicEqProjector.computeSafePreamp(editedBands), updated.preampDb, 1e-6)
+        assertEquals(original.modelKey, updated.modelKey)
+        assertEquals(original.modelDisplayName, updated.modelDisplayName)
+        assertEquals(original.sourceNote, updated.sourceNote)
+        assertEquals(original.rawResponsePointsDb, updated.rawResponsePointsDb)
+        assertEquals(original.targetResponsePointsDb, updated.targetResponsePointsDb)
 
-        assertEquals(1, state.customProfiles.size)
-        assertEquals(forked, state.customProfiles.single())
-        assertEquals(forked.id, state.modelProfileSelection[original.modelKey])
+        assertTrue(state.customProfiles.isEmpty())
+        assertTrue(state.isActiveBuiltInModified)
+        assertEquals(editedBands, state.builtInOverrides[original.id]?.bands)
+        assertEquals(original.id, state.modelProfileSelection[original.modelKey])
         assertEquals(1, persistCount)
-        assertTrue(lastPersistedJson != null && lastPersistedJson!!.contains(forked.id))
+        assertTrue(lastPersistedJson?.contains(original.id) == true)
     }
 
     @Test
@@ -828,17 +866,17 @@ class AutoEqControllerTest {
             isBuiltIn = false,
         )
         controller.updateActiveProfileBands(modified, recordUndo = true, action = EqUndoAction.BAND_DELETED)
-        assertTrue(controller.state.value.isModifiedCustomProfile)
+        assertFalse(controller.state.value.activeProfile.isBuiltIn)
 
         controller.resetToDefault("airpods_pro_2")
         assertEquals(builtIn, controller.state.value.activeProfile)
-        assertFalse(controller.state.value.isModifiedCustomProfile)
+        assertTrue(controller.state.value.activeProfile.isBuiltIn)
         assertEquals(EqUndoAction.PROFILE_RESET, controller.state.value.lastUndoAction)
 
         // Undo restores the modified profile
         assertTrue(controller.undo())
         assertEquals(modified, controller.state.value.activeProfile)
-        assertTrue(controller.state.value.isModifiedCustomProfile)
+        assertFalse(controller.state.value.activeProfile.isBuiltIn)
     }
 
     @Test
@@ -846,7 +884,7 @@ class AutoEqControllerTest {
         assertEquals("JM-1 (5128 Tilt)", TargetCurve.JM1_TILT.displayName)
         assertEquals("Balanced", TargetCurve.JM1_TILT.simpleName)
         assertEquals("Neutral", TargetCurve.JM1_NEUTRAL.simpleName)
-        assertEquals("Harman", TargetCurve.HARMAN_2019.simpleName)
+        assertEquals("Dynamic (Harman)", TargetCurve.HARMAN_2019.simpleName)
         assertEquals("Warm", TargetCurve.WARM_VOCAL.simpleName)
 
         assertEquals("PK", FilterType.PEAKING.apoCode)
@@ -914,5 +952,107 @@ class AutoEqControllerTest {
         // Call ends -> resumes cleanly
         controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
         assertTrue(controller.state.value.isEffectivelyActive)
+    }
+
+    @Test
+    fun inPlaceBuiltInEditOverridesWithoutForkingAndSurvivesSwitchAndHydrate() {
+        var savedJson: String? = null
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = { savedJson = it },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val harmanFactory = BuiltInEqCatalog.byId("pro3_harman_2019")!!
+        val balancedFactory = BuiltInEqCatalog.byId("pro3_jm1_tilt")!!
+        controller.selectProfile(harmanFactory)
+        assertFalse(controller.state.value.isActiveBuiltInModified)
+
+        val editedBands = harmanFactory.bands.mapIndexed { idx, band ->
+            if (idx == 0) band.copy(gainDb = 3.5) else band
+        }
+        val edited = controller.withUpdatedBands(harmanFactory, editedBands)
+        assertTrue(edited.isBuiltIn)
+        assertEquals("pro3_harman_2019", edited.id)
+        controller.updateActiveProfileBands(edited, recordUndo = true, action = EqUndoAction.BAND_EDITED)
+
+        assertTrue("Built-in edit must not fork into customProfiles", controller.state.value.customProfiles.isEmpty())
+        assertTrue(controller.state.value.isActiveBuiltInModified)
+        assertEquals(3.5, controller.state.value.activeProfile.bands[0].gainDb, 1e-6)
+
+        // Switching to another built-in curve keeps Harman override intact and reports Balanced as unmodified
+        controller.selectProfile(balancedFactory)
+        assertFalse(controller.state.value.isActiveBuiltInModified)
+        controller.selectProfile(harmanFactory)
+        assertTrue(controller.state.value.isActiveBuiltInModified)
+        assertEquals(3.5, controller.state.value.activeProfile.bands[0].gainDb, 1e-6)
+
+        // Cold-start hydrate restores override cleanly
+        val restored = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        restored.hydrate(savedJson, selectedProfileId = "pro3_harman_2019")
+        assertTrue(restored.state.value.isActiveBuiltInModified)
+        assertEquals(3.5, restored.state.value.activeProfile.bands[0].gainDb, 1e-6)
+        assertEquals(3.5, restored.builtInProfilesForModel("airpods_pro_3")[2].bands[0].gainDb, 1e-6)
+    }
+
+    @Test
+    fun restoreActiveBuiltInToFactoryStaysOnCurrentCurveAndIsUndoable() {
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val harmanFactory = BuiltInEqCatalog.byId("pro3_harman_2019")!!
+        controller.selectProfile(harmanFactory)
+
+        val edited = controller.withUpdatedBands(
+            harmanFactory,
+            harmanFactory.bands + PeqBand(FilterType.PEAKING, 1000.0, 2.0, 1.4),
+        )
+        controller.updateActiveProfileBands(edited, recordUndo = true, action = EqUndoAction.BAND_ADDED)
+        assertTrue(controller.state.value.isActiveBuiltInModified)
+
+        assertTrue(controller.restoreActiveBuiltInToFactory())
+        assertEquals("pro3_harman_2019", controller.state.value.activeProfile.id)
+        assertEquals(harmanFactory.bands, controller.state.value.activeProfile.bands)
+        assertFalse(controller.state.value.isActiveBuiltInModified)
+        assertEquals(EqUndoAction.PROFILE_RESET, controller.state.value.lastUndoAction)
+
+        // Undo brings back the modified Harman bands
+        assertTrue(controller.undo())
+        assertEquals("pro3_harman_2019", controller.state.value.activeProfile.id)
+        assertEquals(edited.bands, controller.state.value.activeProfile.bands)
+        assertTrue(controller.state.value.isActiveBuiltInModified)
+    }
+
+    @Test
+    fun createBlankCustomProfileUsesZeroBandsNumberedNamesAndRawFr() {
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val first = controller.createBlankCustomProfile(
+            modelKey = "airpods_pro_3",
+            modelDisplayName = "AirPods Pro 3",
+            baseName = "Custom",
+        )
+        controller.addCustomProfile(first)
+
+        val second = controller.createBlankCustomProfile(
+            modelKey = "airpods_pro_3",
+            modelDisplayName = "AirPods Pro 3",
+            baseName = "Custom",
+        )
+        controller.addCustomProfile(second)
+
+        assertEquals("Custom 1", first.name)
+        assertEquals("Custom 2", second.name)
+        assertTrue(first.bands.isEmpty())
+        assertEquals(0.0, first.preampDb, 1e-6)
+        assertEquals(TargetCurve.CUSTOM, first.targetCurve)
+        assertFalse(first.isBuiltIn)
+        assertEquals(64, first.rawResponsePointsDb.size)
+        assertTrue(first.targetResponsePointsDb.isEmpty())
     }
 }

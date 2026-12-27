@@ -21,14 +21,13 @@ Always use `./scripts/verify.sh` (acquires a host mutex lock and caps Gradle to 
 - `com.podspaw.ui.theme` — Yoin/PiliPaw dual-seed expressive theme (`SPEC_2025`), springs (`YoinMotion`), continuous shapes, typography, haptics, `ApplySystemBars`.
 - `com.podspaw.ui.components` — `Seam*` (`Tide`/`Dots`/`Cookie`), `Adaptive`, `TopBars`, `Sheets`, `States`, `Toast`, `AirPodsArtwork`.
 - `com.podspaw.ui.shell` — `MainShell` (3-tab adaptive shell + `PredictiveBackHandler` edge-swipe overlay), shape-morphing `PodsFloatingNavBar`, `PodsSideRail`.
-- `com.podspaw.protocol` — Classic BR/EDR L2CAP (`ClassicL2capSocketFactory`), `AacpStreamFramer`, `Packets`, `AttStructs`/`AttEngine`, `BluetoothCryptography`/`BleProximityScanner`, `HeadGestureEngine`, `RootlessCompatibility`, `AirPodsModels`, `BluetoothAacpClient`, `NativeBridge`.
-- `com.podspaw.xposed` — Inert `PodsXposedModule` + `META-INF/xposed/*` descriptors.
+- `com.podspaw.protocol` — Classic BR/EDR L2CAP (`ClassicL2capSocketFactory`), `AacpStreamFramer`, `Packets`, `BluetoothCryptography`/`BleProximityScanner`, `HeadGestureEngine`, `RootlessCompatibility`, `AirPodsModels`, `BluetoothAacpClient`.
 - `com.podspaw.notification` — Pure-Kotlin `NotificationStateMachine` + clean 2-channel `PodsNotificationManager`.
 - `com.podspaw.audio.eq` — RBJ `BiquadFilter`, **127-band geometric upper-cutoff** `GraphicEqProjector`, `AutoEqParser`, `PersonalTiltConfig`, `EqProfileStore`, real B&K 5128 CSV-fitted `BuiltInEqCatalog`.
 - `com.podspaw.audio.engine` — 127-band `DynamicsEqEngine` (with click-free gain ramp + `-0.5 dB` limiter + `Equalizer` fallback), `ActiveMediaSessionTracker` (in-call yield), `AutoEqController`.
 - `com.podspaw.service` — `PodsService`, `PodsQuickSettingsService`, `EarDetectionMediaController`, `BootReceiver`.
 - `com.podspaw.data` — `PodsSettings` (DataStore), `PodsRepository` (`StateFlow<PodsUiState>`), `DiagnosticsLog`.
-- `com.podspaw.feature.*` — `dashboard`, `eq` (`FrCurveCanvas` 4-layer interactive plot), `controls` (live head-orientation reticle), `hearing` (8-band L/R Audiogram), `settings`, `onboarding`, `widgets` (`BatteryWidget`, `NoiseControlWidget`).
+- `com.podspaw.feature.*` — `dashboard`, `eq` (`FrCurveCanvas` 4-layer interactive plot), `controls` (live head-orientation reticle, AirPods Pro 3 PPE toggle), `settings`, `onboarding`, `widgets` (`BatteryWidget`, `NoiseControlWidget`).
 
 ## Design & Test Guardrails (Enforced by `PawGuardrailTest` + `.githooks/pre-commit`)
 - Use `YoinMotion` springs; zero raw `tween()` in `feature/**`.

@@ -9,7 +9,6 @@ import com.podspaw.data.DiagnosticsLog
 /**
  * Creates Classic BR/EDR L2CAP [BluetoothSocket] instances (type = 3) for Apple AirPods:
  * - PSM `0x1001` for AACP control/telemetry
- * - PSM `0x001F` for ATT characteristics (Custom Transparency, Hearing Aid, Loud Sound Reduction)
  *
  * Loads `libbluetooth_socket.so` so its `JNI_OnLoad` exempts `BluetoothSocket` and
  * `BluetoothDevice` from Android hidden-API restrictions.
@@ -20,7 +19,6 @@ import com.podspaw.data.DiagnosticsLog
 object ClassicL2capSocketFactory {
     const val TYPE_L2CAP = 3
     const val PSM_AACP = 0x1001
-    const val PSM_ATT = 0x001F
 
     val libraryLoaded: Boolean = runCatching {
         System.loadLibrary("bluetooth_socket")
