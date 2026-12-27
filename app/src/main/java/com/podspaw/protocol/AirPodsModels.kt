@@ -200,8 +200,21 @@ object AirPodsModels {
 
     val AirPodsMax = AirPodsModelSpec(
         id = "airpods_max",
-        modelNumbers = listOf("A2096", "A3184"),
-        name = "AirPods Max",
+        modelNumbers = listOf("A2096"),
+        name = "AirPods Max (Lightning)",
+        shortName = "AirPods Max",
+        formFactor = AirPodsFormFactor.MAX,
+        eqModelKey = "airpods_max",
+        capabilities = setOf(
+            Capability.LISTENING_MODE,
+            Capability.STEM_CONFIG,
+        ),
+    )
+
+    val AirPodsMaxUSBC = AirPodsModelSpec(
+        id = "airpods_max_usbc",
+        modelNumbers = listOf("A3184"),
+        name = "AirPods Max (USB-C)",
         shortName = "AirPods Max",
         formFactor = AirPodsFormFactor.MAX,
         eqModelKey = "airpods_max",
@@ -213,7 +226,7 @@ object AirPodsModels {
 
     val all: List<AirPodsModelSpec> = listOf(
         AirPods1, AirPods2, AirPods3, AirPods4, AirPods4ANC, AirPods5, AirPods5WCC,
-        AirPodsPro1, AirPodsPro2Lightning, AirPodsPro2USBC, AirPodsPro3, AirPodsMax,
+        AirPodsPro1, AirPodsPro2Lightning, AirPodsPro2USBC, AirPodsPro3, AirPodsMax, AirPodsMaxUSBC,
     )
 
     fun findByModelNumber(modelNumber: String?): AirPodsModelSpec? {
@@ -233,6 +246,7 @@ object AirPodsModels {
         return when {
             "pro 3" in n || "pro3" in n -> AirPodsPro3
             "pro 2" in n || "pro2" in n || "pro" in n -> AirPodsPro2USBC
+            "max" in n && ("usb" in n || "2" in n) -> AirPodsMaxUSBC
             "max" in n -> AirPodsMax
             "4" in n && "anc" in n -> AirPods4ANC
             "4" in n -> AirPods4

@@ -301,6 +301,13 @@
     <string name="settings_advanced_diagnostics">高级与诊断</string>
     <string name="settings_advanced_diagnostics_sub">兼容性、日志、预览模式</string>
     <string name="settings_preview_mode_sub">无耳机时模拟已连接状态</string>
+    <string name="settings_preview_model_title">模拟机型</string>
+    <string name="settings_preview_model_sub">自动 EQ 配置：%1$s</string>
+    <string name="settings_preview_model_switched">已切换模拟机型：%1$s</string>
+    <string name="settings_preview_model_saved">已选定模拟机型：%1$s</string>
+    <string name="settings_preview_group_pro">AirPods Pro</string>
+    <string name="settings_preview_group_max">AirPods Max</string>
+    <string name="settings_preview_group_standard">AirPods</string>
     <string name="settings_copy_diag">复制</string>
     <string name="settings_share_diag">分享</string>
     <string name="settings_clear_logs">清空日志</string>

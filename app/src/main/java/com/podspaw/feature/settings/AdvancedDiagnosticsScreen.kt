@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,19 +28,25 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,34 +59,43 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.BuildConfig
 import com.podspaw.R
+import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.AirPodsModelSpec
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.RootlessCompatibility
 import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.CalmSubPageHeader
 import com.podspaw.ui.components.GroupedActionRow
 import com.podspaw.ui.components.GroupedRowGap
 import com.podspaw.ui.components.GroupedSwitchRow
+import com.podspaw.ui.components.SheetInsets
 import com.podspaw.ui.components.WidthClass
 import com.podspaw.ui.components.groupedRowShape
 import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
+import com.podspaw.ui.components.rememberSheetFinisher
+import com.podspaw.ui.components.rememberSheetProperties
 import com.podspaw.ui.components.rememberToast
 import com.podspaw.ui.components.seam.seamViewport
+import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberPodsSlice
@@ -191,18 +207,249 @@ private fun CompatibilityAndPreviewSection(shortWindow: Boolean) {
         }
 
         Column {
+            val savedDemoModelId by AppSettings.previewDemoModelId.state.collectAsState()
+            val liveModel = rememberPodsSlice { it.model }
+            var showModelPicker by remember { mutableStateOf(false) }
+            val selectedModel = if (health.previewDemoMode) {
+                liveModel
+            } else {
+                AirPodsModels.findById(savedDemoModelId) ?: AirPodsModels.AirPodsPro3
+            }
+            val eqDisplayName = remember(selectedModel.eqModelKey) {
+                BuiltInEqCatalog.defaultForModel(selectedModel.eqModelKey).modelDisplayName
+            }
+            val modelSummaryValue = remember(selectedModel.name) {
+                selectedModel.name.replace(" (Wireless Charging Case)", " (WCC)")
+            }
+
             CalmSectionLabel(stringResource(R.string.settings_testing))
-            GroupedSwitchRow(
-                title = stringResource(R.string.action_preview_demo),
-                subtitle = stringResource(R.string.settings_preview_mode_sub),
-                checked = health.previewDemoMode,
-                onCheckedChange = { enabled ->
-                    if (enabled != health.previewDemoMode) {
-                        PodsRepository.toggleDemoPreview()
+            Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+                GroupedSwitchRow(
+                    title = stringResource(R.string.action_preview_demo),
+                    subtitle = stringResource(R.string.settings_preview_mode_sub),
+                    checked = health.previewDemoMode,
+                    onCheckedChange = { enabled ->
+                        if (enabled != health.previewDemoMode) {
+                            PodsRepository.toggleDemoPreview(selectedModel)
+                        }
+                    },
+                    shape = groupedRowShape(0, 2),
+                )
+                GroupedActionRow(
+                    title = stringResource(R.string.settings_preview_model_title),
+                    subtitle = stringResource(R.string.settings_preview_model_sub, eqDisplayName),
+                    value = modelSummaryValue,
+                    onClick = { showModelPicker = true },
+                    shape = groupedRowShape(1, 2),
+                )
+            }
+
+            if (showModelPicker) {
+                DemoModelPickerSheetHost(
+                    selectedModelId = selectedModel.id,
+                    previewActive = health.previewDemoMode,
+                    onDismiss = { showModelPicker = false },
+                )
+            }
+        }
+    }
+}
+
+private data class DemoModelGroup(
+    val titleRes: Int,
+    val models: List<AirPodsModelSpec>,
+)
+
+private val DemoModelGroups = listOf(
+    DemoModelGroup(
+        titleRes = R.string.settings_preview_group_pro,
+        models = listOf(
+            AirPodsModels.AirPodsPro3,
+            AirPodsModels.AirPodsPro2USBC,
+            AirPodsModels.AirPodsPro2Lightning,
+            AirPodsModels.AirPodsPro1,
+        ),
+    ),
+    DemoModelGroup(
+        titleRes = R.string.settings_preview_group_max,
+        models = listOf(
+            AirPodsModels.AirPodsMaxUSBC,
+            AirPodsModels.AirPodsMax,
+        ),
+    ),
+    DemoModelGroup(
+        titleRes = R.string.settings_preview_group_standard,
+        models = listOf(
+            AirPodsModels.AirPods5WCC,
+            AirPodsModels.AirPods5,
+            AirPodsModels.AirPods4ANC,
+            AirPodsModels.AirPods4,
+            AirPodsModels.AirPods3,
+            AirPodsModels.AirPods2,
+            AirPodsModels.AirPods1,
+        ),
+    ),
+)
+
+@Composable
+private fun DemoModelPickerSheetHost(
+    selectedModelId: String,
+    previewActive: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val finisher = rememberSheetFinisher(sheetState, onDismiss)
+    val toast = rememberToast()
+    val haptics = LocalHapticFeedback.current
+    val switchedTemplate = stringResource(R.string.settings_preview_model_switched)
+    val savedTemplate = stringResource(R.string.settings_preview_model_saved)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        contentWindowInsets = SheetInsets,
+        properties = rememberSheetProperties(),
+    ) {
+        DemoModelPickerSheetContent(
+            selectedModelId = selectedModelId,
+            onSelect = { model ->
+                PodsRepository.selectDemoPreviewModel(model)
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                toast(
+                    String.format(
+                        if (previewActive) switchedTemplate else savedTemplate,
+                        model.name,
+                    ),
+                )
+                finisher.close()
+            },
+            onClose = { finisher.close() },
+        )
+    }
+}
+
+@Composable
+internal fun DemoModelPickerSheetContent(
+    selectedModelId: String,
+    onSelect: (AirPodsModelSpec) -> Unit,
+    onClose: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = sheetBottomPadding(16.dp)),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.settings_preview_model_title),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
+        DemoModelGroups.forEach { group ->
+            Column {
+                CalmSectionLabel(stringResource(group.titleRes))
+                Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
+                    group.models.forEachIndexed { idx, model ->
+                        val selected = model.id == selectedModelId
+                        val eqName = remember(model.eqModelKey) {
+                            BuiltInEqCatalog.defaultForModel(model.eqModelKey).modelDisplayName
+                        }
+                        val rowShape = groupedRowShape(idx, group.models.size)
+                        val container = if (selected) scheme.primaryContainer else scheme.cardContainerColor(dark)
+                        val titleColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface
+                        val subColor = if (selected) scheme.onPrimaryContainer.copy(alpha = 0.80f) else scheme.onSurfaceVariant
+                        val badgeContainer = if (selected) {
+                            scheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            scheme.nestedControlContainerColor(dark)
+                        }
+                        val badgeText = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rowShape)
+                                .clickable(role = Role.Button) { onSelect(model) },
+                            shape = rowShape,
+                            color = container,
+                            border = if (dark || selected) {
+                                null
+                            } else {
+                                BorderStroke(0.75.dp, scheme.cardBorderColor(dark = false).copy(alpha = 0.7f))
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = model.name.replace(" (Wireless Charging Case)", " (WCC)"),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = titleColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = badgeContainer,
+                                        ) {
+                                            Text(
+                                                text = model.modelNumbers.first(),
+                                                style = MaterialTheme.typography.labelSmall.withTabularFigures(),
+                                                color = badgeText,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.settings_preview_model_sub, eqName),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = subColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        imageVector = YoinSymbols.Check,
+                                        contentDescription = null,
+                                        tint = scheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
-                },
-                shape = groupedRowShape(0, 1),
-            )
+                }
+            }
+        }
+
+        FilledTonalButton(
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
+            ),
+            onClick = onClose,
+            modifier = Modifier.align(Alignment.End),
+        ) {
+            Text(text = stringResource(R.string.close))
         }
     }
 }

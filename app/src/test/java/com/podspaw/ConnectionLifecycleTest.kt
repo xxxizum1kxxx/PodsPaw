@@ -1,10 +1,12 @@
 package com.podspaw
 
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.ListeningMode
 import org.junit.After
@@ -35,6 +37,7 @@ class ConnectionLifecycleTest {
         if (PodsRepository.state.value.previewDemoMode) {
             PodsRepository.toggleDemoPreview()
         }
+        AppSettings.set(AppSettings.previewDemoModelId, AirPodsModels.AirPodsPro3.id)
         PodsRepository.onDisconnected(DisconnectReason.NONE)
     }
 
@@ -115,5 +118,36 @@ class ConnectionLifecycleTest {
         assertFalse(PodsRepository.state.value.isConnected)
         assertEquals("", PodsRepository.state.value.deviceName)
         assertNull(PodsRepository.state.value.firmwareVersion)
+    }
+
+    @Test
+    fun demoPreviewModelSelectionUpdatesStateCapabilitiesAndAutoEq() {
+        PodsRepository.autoEq.setAutoMatch(true)
+        PodsRepository.toggleDemoPreview(AirPodsModels.AirPodsPro3)
+        assertEquals(AirPodsModels.AirPodsPro3, PodsRepository.state.value.model)
+        assertEquals("airpods_pro_3", PodsRepository.autoEq.state.value.activeProfile.modelKey)
+
+        PodsRepository.selectDemoPreviewModel(AirPodsModels.AirPodsMaxUSBC)
+        val maxState = PodsRepository.state.value
+        assertEquals(AirPodsModels.AirPodsMaxUSBC, maxState.model)
+        assertEquals(BatteryComponent.HEADSET, maxState.leftBattery.component)
+        assertFalse(maxState.rightBattery.isAvailable)
+        assertFalse(maxState.caseBattery.isAvailable)
+        assertFalse(maxState.conversationalAwareness)
+        assertEquals(ListeningMode.ANC, maxState.listeningMode)
+        assertEquals("airpods_max", PodsRepository.autoEq.state.value.activeProfile.modelKey)
+
+        PodsRepository.selectDemoPreviewModel(AirPodsModels.AirPods1)
+        val ap1State = PodsRepository.state.value
+        assertEquals(AirPodsModels.AirPods1, ap1State.model)
+        assertEquals(BatteryComponent.LEFT, ap1State.leftBattery.component)
+        assertTrue(ap1State.rightBattery.isAvailable)
+        assertTrue(ap1State.caseBattery.isAvailable)
+        assertEquals(ListeningMode.OFF, ap1State.listeningMode)
+        assertEquals("airpods_4_anc", PodsRepository.autoEq.state.value.activeProfile.modelKey)
+
+        PodsRepository.toggleDemoPreview()
+        assertFalse(PodsRepository.state.value.previewDemoMode)
+        assertEquals(AirPodsModels.AirPods1.id, AppSettings.previewDemoModelId.value)
     }
 }

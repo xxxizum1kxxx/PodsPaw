@@ -6,12 +6,14 @@ import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.AirPodsDeviceInfo
+import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.BleProximityStatus
+import com.podspaw.protocol.Capability
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.DeviceModelCache
 import com.podspaw.protocol.EarDetectionState
@@ -604,34 +606,67 @@ object PodsRepository {
         }
     }
 
+    fun selectedDemoModel(): AirPodsModelSpec =
+        AirPodsModels.findById(AppSettings.previewDemoModelId.value) ?: AirPodsModels.AirPodsPro3
+
+    private fun applyDemoPreviewModel(model: AirPodsModelSpec) {
+        val isMax = model.formFactor == AirPodsFormFactor.MAX
+        _state.update {
+            it.copy(
+                connectionState = ConnectionState.CONNECTED,
+                disconnectReason = DisconnectReason.NONE,
+                aacpConnected = true,
+                bleLidOpen = false,
+                bleExactPrecision = true,
+                deviceName = model.name,
+                model = model,
+                modelNumber = model.modelNumbers.first(),
+                firmwareVersion = "7E93",
+                hardwareRevision = "1.0.0",
+                serialNumber = "H3Q9X2PAW",
+                leftBattery = if (isMax) {
+                    BatteryReading(BatteryComponent.HEADSET, 86, BatteryStatus.NOT_CHARGING)
+                } else {
+                    BatteryReading(BatteryComponent.LEFT, 92, BatteryStatus.NOT_CHARGING)
+                },
+                rightBattery = if (isMax) {
+                    BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED)
+                } else {
+                    BatteryReading(BatteryComponent.RIGHT, 89, BatteryStatus.NOT_CHARGING)
+                },
+                caseBattery = if (isMax) {
+                    BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED)
+                } else {
+                    BatteryReading(BatteryComponent.CASE, 68, BatteryStatus.OPTIMIZED_CHARGING)
+                },
+                earDetection = EarDetectionState(leftInEar = true, rightInEar = true),
+                listeningMode = if (Capability.LISTENING_MODE in model.capabilities) ListeningMode.ANC else ListeningMode.OFF,
+                conversationalAwareness = Capability.CONVERSATION_AWARENESS in model.capabilities,
+                personalizedVolume = Capability.ADAPTIVE_VOLUME in model.capabilities,
+                controls = it.controls.copy(
+                    headTrackingEnabled = false,
+                    headPitchDeg = 0f,
+                    headYawDeg = 0f,
+                    headRollDeg = 0f,
+                    headCalibrated = false,
+                    lastHeadGesture = null,
+                    ppeWorkspaceProtection = false,
+                    crownRotationReversed = false,
+                ),
+                previewDemoMode = true,
+            )
+        }
+        autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = model.eqModelKey)
+        DiagnosticsLog.log("Demo", "Preview model → ${model.name} (eq=${model.eqModelKey})")
+        notifyObserver()
+    }
+
     /** Load a realistic preview state for testing UI without paired physical AirPods. */
-    fun toggleDemoPreview(model: AirPodsModelSpec = AirPodsModels.AirPodsPro2USBC) {
+    fun toggleDemoPreview(model: AirPodsModelSpec = selectedDemoModel()) {
         val next = !_state.value.previewDemoMode
         if (next) {
-            _state.update {
-                it.copy(
-                    connectionState = ConnectionState.CONNECTED,
-                    disconnectReason = DisconnectReason.NONE,
-                    aacpConnected = true,
-                    bleLidOpen = false,
-                    bleExactPrecision = true,
-                    deviceName = model.shortName,
-                    model = model,
-                    modelNumber = model.modelNumbers.first(),
-                    firmwareVersion = "7E93",
-                    hardwareRevision = "1.0.0",
-                    serialNumber = "H3Q9X2PAW",
-                    leftBattery = BatteryReading(BatteryComponent.LEFT, 92, BatteryStatus.NOT_CHARGING),
-                    rightBattery = BatteryReading(BatteryComponent.RIGHT, 89, BatteryStatus.NOT_CHARGING),
-                    caseBattery = BatteryReading(BatteryComponent.CASE, 68, BatteryStatus.OPTIMIZED_CHARGING),
-                    earDetection = EarDetectionState(leftInEar = true, rightInEar = true),
-                    listeningMode = ListeningMode.ANC,
-                    conversationalAwareness = true,
-                    personalizedVolume = true,
-                    previewDemoMode = true,
-                )
-            }
-            autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = model.eqModelKey)
+            AppSettings.set(AppSettings.previewDemoModelId, model.id)
+            applyDemoPreviewModel(model)
         } else {
             onDisconnected(DisconnectReason.NONE)
             _state.update {
@@ -648,8 +683,15 @@ object PodsRepository {
                     previewDemoMode = false,
                 )
             }
+            notifyObserver()
         }
-        notifyObserver()
+    }
+
+    fun selectDemoPreviewModel(model: AirPodsModelSpec) {
+        AppSettings.set(AppSettings.previewDemoModelId, model.id)
+        if (_state.value.previewDemoMode) {
+            applyDemoPreviewModel(model)
+        }
     }
 
     fun selectProfile(profile: AutoEqProfile) {

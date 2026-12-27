@@ -68,6 +68,7 @@ object AppSettings {
 
     // Diagnostics
     val diagnosticsLoggingEnabled: Key<Boolean> = register("diagnostics_logging_enabled", BuildConfig.DEBUG)
+    val previewDemoModelId: Key<String> = register("preview_demo_model_id", "airpods_pro_3")
 
     @Synchronized
     fun init(context: Context) {

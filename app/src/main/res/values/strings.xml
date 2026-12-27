@@ -301,6 +301,13 @@
     <string name="settings_advanced_diagnostics">Advanced &amp; diagnostics</string>
     <string name="settings_advanced_diagnostics_sub">Compatibility, logs, preview mode</string>
     <string name="settings_preview_mode_sub">Simulate connected AirPods without hardware</string>
+    <string name="settings_preview_model_title">Simulated model</string>
+    <string name="settings_preview_model_sub">Auto-EQ profile: %1$s</string>
+    <string name="settings_preview_model_switched">Simulating %1$s</string>
+    <string name="settings_preview_model_saved">Selected %1$s</string>
+    <string name="settings_preview_group_pro">AirPods Pro</string>
+    <string name="settings_preview_group_max">AirPods Max</string>
+    <string name="settings_preview_group_standard">AirPods</string>
     <string name="settings_copy_diag">Copy</string>
     <string name="settings_share_diag">Share</string>
     <string name="settings_clear_logs">Clear logs</string>

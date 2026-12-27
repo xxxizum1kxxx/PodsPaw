@@ -658,41 +658,20 @@ private fun CalmModeStageSection(compact: Boolean) {
                                 DisconnectReason.NONE,
                                 -> stringResource(R.string.action_reconnect) to { PodsService.requestReconnect(context) }
                             }
-                            Column(
+                            FilledTonalButton(
+                                onClick = {
+                                    richHaptics.liftOff()
+                                    ctaAction()
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                FilledTonalButton(
-                                    onClick = {
-                                        richHaptics.liftOff()
-                                        ctaAction()
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = ctaLabel,
-                                        style = MaterialTheme.typography.labelMedium.centered(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                TextButton(
-                                    onClick = {
-                                        richHaptics.liftOff()
-                                        PodsRepository.toggleDemoPreview()
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.action_preview_demo),
-                                        style = MaterialTheme.typography.labelMedium.centered(),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                Text(
+                                    text = ctaLabel,
+                                    style = MaterialTheme.typography.labelMedium.centered(),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }

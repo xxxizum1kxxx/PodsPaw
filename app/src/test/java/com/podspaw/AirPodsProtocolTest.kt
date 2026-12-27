@@ -86,4 +86,19 @@ class AirPodsProtocolTest {
         val max = AirPodsModels.findByModelNumber("A2096")!!
         assertTrue(com.podspaw.protocol.Capability.HEAD_GESTURES !in max.capabilities)
     }
+
+    @Test
+    fun airPodsMaxModelsAreDistinctAndAllCatalogEntriesAreUnique() {
+        assertEquals(AirPodsModels.AirPodsMax, AirPodsModels.findByModelNumber("A2096"))
+        assertEquals(AirPodsModels.AirPodsMaxUSBC, AirPodsModels.findByModelNumber("A3184"))
+        assertEquals("airpods_max", AirPodsModels.AirPodsMaxUSBC.eqModelKey)
+        assertEquals(AirPodsModels.AirPodsMaxUSBC, AirPodsModels.guessByName("AirPods Max (USB-C)"))
+        assertEquals(AirPodsModels.AirPodsMaxUSBC, AirPodsModels.guessByName("AirPods Max 2"))
+        assertEquals(AirPodsModels.AirPodsMax, AirPodsModels.guessByName("AirPods Max"))
+
+        val ids = AirPodsModels.all.map { it.id }
+        assertEquals(ids.size, ids.toSet().size)
+        val modelNumbers = AirPodsModels.all.flatMap { it.modelNumbers }
+        assertEquals(modelNumbers.size, modelNumbers.toSet().size)
+    }
 }

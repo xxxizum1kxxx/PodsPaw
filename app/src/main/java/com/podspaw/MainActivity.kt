@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.podspaw.feature.settings.DemoModelPickerSheetContent
 import com.podspaw.feature.settings.LicensesSheetContent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.podspaw.audio.engine.AutoEqEngineStatus
@@ -458,6 +459,36 @@ private fun AdvancedDiagnosticsPhoneLightZhPreview() {
         tab = PodsTab.SETTINGS,
         stack = listOf(SubDestination.ADVANCED_DIAGNOSTICS),
     )
+}
+
+@Preview(name = "Demo Model Picker Sheet Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DemoModelPickerSheetDarkZhPreview() {
+    PodsTheme(darkOverride = true, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+        ) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        BottomSheetDefaults.DragHandle()
+                        DemoModelPickerSheetContent(
+                            selectedModelId = AirPodsModels.AirPodsMaxUSBC.id,
+                            onSelect = { _ -> Unit },
+                            onClose = { Unit },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Preview(name = "Licenses Sheet Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
