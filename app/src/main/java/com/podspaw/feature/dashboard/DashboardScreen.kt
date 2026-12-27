@@ -18,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -119,8 +120,11 @@ import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
 import com.podspaw.ui.theme.YoinMotionSpeed
+import com.podspaw.ui.theme.cardBorderColor
+import com.podspaw.ui.theme.cardContainerColor
 import com.podspaw.ui.theme.localizedDisplayName
-import com.podspaw.ui.theme.modeStageColors
+import com.podspaw.ui.theme.modeActivePillColors
+import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
@@ -297,9 +301,9 @@ fun DashboardScreen(
                 .readingWidth(max = 720.dp)
                 .seamViewport(singleState, underStatusBar = true),
             contentPadding = PaddingValues(
-                start = 20.dp, end = 20.dp, top = statusTop + 16.dp, bottom = bottomInset + 28.dp,
+                start = 16.dp, end = 16.dp, top = statusTop + 16.dp, bottom = bottomInset + 28.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "header") { CalmHomeHeader(compact = false) }
             item(key = "stage") { CalmModeStageSection(compact = false) }
@@ -534,7 +538,7 @@ private fun CalmModeStageSection(compact: Boolean) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (compact) 72.dp else 84.dp),
+                .heightIn(min = if (compact) 52.dp else 56.dp),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
@@ -676,13 +680,15 @@ private fun ModeControlStrip() {
         currentMode = slice.listeningMode,
     )
     if (supportedModes.isEmpty()) return
-    val (activeBg, activeFg) = modeStageColors(
+    val (activeBg, activeFg) = modeActivePillColors(
         mode = slice.listeningMode,
         connected = slice.isConnected,
         ancAuraTint = auraTintEnabled,
         scheme = scheme,
         dark = dark,
     )
+    val inactiveBg = scheme.cardContainerColor(dark)
+    val inactiveBorder = BorderStroke(1.dp, scheme.cardBorderColor(dark))
     Column(
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -703,11 +709,7 @@ private fun ModeControlStrip() {
                     supportedModes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 }
-                val modeWeight = when (mode) {
-                    ListeningMode.TRANSPARENCY -> 1.48f
-                    ListeningMode.ADAPTIVE -> 1.12f
-                    ListeningMode.OFF, ListeningMode.ANC -> 0.80f
-                }
+                val modeWeight = listeningModeButtonWeight(label)
                 ToggleButton(
                     checked = checked,
                     onCheckedChange = {
@@ -715,8 +717,9 @@ private fun ModeControlStrip() {
                         PodsRepository.setListeningMode(mode)
                     },
                     shapes = shapes,
+                    border = if (checked) null else inactiveBorder,
                     colors = ToggleButtonDefaults.toggleButtonColors(
-                        containerColor = scheme.surfaceContainerLow,
+                        containerColor = inactiveBg,
                         contentColor = scheme.onSurfaceVariant,
                         checkedContainerColor = activeBg,
                         checkedContentColor = activeFg,
@@ -727,7 +730,7 @@ private fun ModeControlStrip() {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.labelMedium.centered(),
-                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -798,36 +801,50 @@ private fun ModeControlStrip() {
     }
 }
 
-/** Quiet cardless battery columns (no borders, no icons, no emoji). */
+/** Calm tonal battery readout card (no decorative icons or emoji). */
 @Composable
 private fun QuietBatterySection() {
     val slice = rememberPodsSlice(PodsUiState::toBatteryBentoSlice)
-    if (slice.formFactor == AirPodsFormFactor.MAX) {
-        QuietBatteryColumn(
-            label = stringResource(R.string.section_battery),
-            reading = slice.leftBattery,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-        )
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = ContinuousRoundedCornerShape(24.dp),
+        color = scheme.cardContainerColor(dark),
+        border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
+    ) {
+        if (slice.formFactor == AirPodsFormFactor.MAX) {
             QuietBatteryColumn(
-                label = stringResource(R.string.battery_left),
+                label = stringResource(R.string.section_battery),
                 reading = slice.leftBattery,
-                modifier = Modifier.weight(1f),
+                dark = dark,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
             )
-            QuietBatteryColumn(
-                label = stringResource(R.string.battery_right),
-                reading = slice.rightBattery,
-                modifier = Modifier.weight(1f),
-            )
-            QuietBatteryColumn(
-                label = stringResource(R.string.battery_case),
-                reading = slice.caseBattery,
-                modifier = Modifier.weight(1f),
-            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                QuietBatteryColumn(
+                    label = stringResource(R.string.battery_left),
+                    reading = slice.leftBattery,
+                    dark = dark,
+                    modifier = Modifier.weight(1f),
+                )
+                QuietBatteryColumn(
+                    label = stringResource(R.string.battery_right),
+                    reading = slice.rightBattery,
+                    dark = dark,
+                    modifier = Modifier.weight(1f),
+                )
+                QuietBatteryColumn(
+                    label = stringResource(R.string.battery_case),
+                    reading = slice.caseBattery,
+                    dark = dark,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -836,6 +853,7 @@ private fun QuietBatterySection() {
 private fun QuietBatteryColumn(
     label: String,
     reading: BatteryReading,
+    dark: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -846,11 +864,11 @@ private fun QuietBatteryColumn(
         label = "quietBatteryLevel",
     )
     val fillColor = when {
-        !reading.isAvailable -> scheme.surfaceContainerHighest
+        !reading.isAvailable -> scheme.nestedControlContainerColor(dark)
         level <= 15 -> scheme.error
-        else -> scheme.onSurface.copy(alpha = 0.78f)
+        else -> scheme.primary
     }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
@@ -879,9 +897,9 @@ private fun QuietBatteryColumn(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(4.dp)
+                .height(6.dp)
                 .clip(CircleShape)
-                .background(scheme.surfaceContainerHigh),
+                .background(scheme.nestedControlContainerColor(dark)),
         ) {
             Box(
                 modifier = Modifier
@@ -896,6 +914,7 @@ private fun QuietBatteryColumn(
                 text = stringResource(R.string.status_charging),
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.primary,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
             )
         }
@@ -910,6 +929,7 @@ private fun QuickAutoEqRow(
 ) {
     val eqSlice = rememberAutoEqSlice(AutoEqUiState::toQuickAutoEqSlice)
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val isOn = eqSlice.enabled && !eqSlice.bypassed && !eqSlice.inCallBypass
     Surface(
         modifier = Modifier
@@ -917,7 +937,8 @@ private fun QuickAutoEqRow(
             .clip(ContinuousRoundedCornerShape(24.dp))
             .clickable { onOpenEq() },
         shape = ContinuousRoundedCornerShape(24.dp),
-        color = scheme.surfaceContainerLow,
+        color = scheme.cardContainerColor(dark),
+        border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -971,7 +992,10 @@ private fun SmartAudioSection(
     val slice = rememberPodsSlice(PodsUiState::toSmartAudioSlice)
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val enabled = slice.isConnected
+    val inactiveBg = scheme.cardContainerColor(dark)
+    val inactiveBorder = BorderStroke(1.dp, scheme.cardBorderColor(dark))
     Column(
         modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
     ) {
@@ -1008,19 +1032,20 @@ private fun SmartAudioSection(
                         setChecked(next)
                     },
                     shapes = shapes,
+                    border = if (checked) null else inactiveBorder,
                     colors = ToggleButtonDefaults.toggleButtonColors(
-                        containerColor = scheme.surfaceContainerLow,
+                        containerColor = inactiveBg,
                         contentColor = scheme.onSurfaceVariant,
-                        checkedContainerColor = scheme.surfaceContainerHighest,
-                        checkedContentColor = scheme.onSurface,
+                        checkedContainerColor = scheme.primary,
+                        checkedContentColor = scheme.onPrimary,
                     ),
-                    contentPadding = PaddingValues(horizontal = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     modifier = Modifier.weight(1f).height(44.dp),
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
+                        style = MaterialTheme.typography.labelMedium.centered(),
+                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1062,27 +1087,30 @@ private fun QuietEntryBlock(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
         modifier = modifier
-            .heightIn(min = 96.dp)
-            .clip(ContinuousRoundedCornerShape(22.dp))
+            .clip(ContinuousRoundedCornerShape(24.dp))
             .clickable(enabled = enabled) { onClick() },
-        shape = ContinuousRoundedCornerShape(22.dp),
-        color = scheme.surfaceContainerLow,
+        shape = ContinuousRoundedCornerShape(24.dp),
+        color = scheme.cardContainerColor(dark),
+        border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp).seamText(),
-            verticalArrangement = Arrangement.Bottom,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+                .seamText(),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(4.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -1093,6 +1121,14 @@ private fun QuietEntryBlock(
         }
     }
 }
+
+/**
+ * Balanced button weight for listening mode segments:
+ * short CJK/Latin labels (<= 4 chars, e.g. "关闭", "通透", "自适应", "降噪", "Off", "ANC")
+ * get equal width (1f), while longer English labels like "Transparency" expand smoothly to avoid clipping.
+ */
+internal fun listeningModeButtonWeight(label: String): Float =
+    if (label.length <= 4) 1f else (0.72f + label.length * 0.06f).coerceIn(1f, 1.50f)
 
 internal fun supportedListeningModes(
     capabilities: Set<Capability>,

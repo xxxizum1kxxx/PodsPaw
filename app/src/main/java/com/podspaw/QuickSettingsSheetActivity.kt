@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
+import com.podspaw.feature.dashboard.listeningModeButtonWeight
 import com.podspaw.feature.dashboard.supportedListeningModes
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
@@ -46,6 +47,8 @@ import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.PodsTheme
 import com.podspaw.ui.theme.localizedBatterySummary
 import com.podspaw.ui.theme.localizedDisplayName
+import com.podspaw.ui.theme.nestedControlContainerColor
+import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.withTabularFigures
 
 /**
@@ -198,6 +201,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                                     ) {
+                                        val dark = podsIsDark()
                                         modes.forEachIndexed { idx, (mode, label) ->
                                             val checked = state.listeningMode == mode
                                             ToggleButton(
@@ -209,16 +213,18 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                                 },
                                                 colors = ToggleButtonDefaults.toggleButtonColors(
-                                                    containerColor = scheme.surfaceContainer,
-                                                    checkedContainerColor = scheme.primaryContainer,
-                                                    checkedContentColor = scheme.onPrimaryContainer,
+                                                    containerColor = scheme.nestedControlContainerColor(dark),
+                                                    contentColor = scheme.onSurfaceVariant,
+                                                    checkedContainerColor = scheme.primary,
+                                                    checkedContentColor = scheme.onPrimary,
                                                 ),
                                                 contentPadding = PaddingValues(horizontal = 4.dp),
-                                                modifier = Modifier.weight(1f),
+                                                modifier = Modifier.weight(listeningModeButtonWeight(label)),
                                             ) {
                                                 Text(
                                                     label,
                                                     style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )

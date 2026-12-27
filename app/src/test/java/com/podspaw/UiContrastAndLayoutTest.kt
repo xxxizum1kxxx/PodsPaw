@@ -3,6 +3,7 @@ package com.podspaw
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import com.podspaw.feature.dashboard.listeningModeButtonWeight
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.ExpressiveColorSchemeFactory
 import com.podspaw.ui.theme.PageBackdrop
@@ -12,6 +13,7 @@ import com.podspaw.ui.theme.modeStageColors
 import com.podspaw.ui.theme.modeTintedBackdrop
 import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.subPageBackgroundColor
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,5 +97,23 @@ class UiContrastAndLayoutTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun listeningModeButtonWeightBalancesChineseAndExpandsLongEnglishLabels() {
+        assertEquals(1f, listeningModeButtonWeight("关闭"), 1e-4f)
+        assertEquals(1f, listeningModeButtonWeight("通透"), 1e-4f)
+        assertEquals(1f, listeningModeButtonWeight("自适应"), 1e-4f)
+        assertEquals(1f, listeningModeButtonWeight("降噪"), 1e-4f)
+
+        val enOff = listeningModeButtonWeight("Off")
+        val enAnc = listeningModeButtonWeight("ANC")
+        val enAdaptive = listeningModeButtonWeight("Adaptive")
+        val enTransparency = listeningModeButtonWeight("Transparency")
+        assertEquals(1f, enOff, 1e-4f)
+        assertEquals(1f, enAnc, 1e-4f)
+        assertTrue("Adaptive should widen slightly over Off", enAdaptive > enOff)
+        assertTrue("Transparency should widen cleanly over Adaptive", enTransparency > enAdaptive)
+        assertTrue("Transparency weight should stay bounded", enTransparency <= 1.50f)
     }
 }
