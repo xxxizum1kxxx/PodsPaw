@@ -974,13 +974,14 @@ private fun QuietBatteryColumn(
         level <= 15 -> scheme.error
         else -> scheme.primary
     }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(modifier = modifier) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = scheme.onSurfaceVariant,
             maxLines = 1,
         )
+        Spacer(Modifier.height(5.dp))
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1000,6 +1001,7 @@ private fun QuietBatteryColumn(
                 )
             }
         }
+        Spacer(Modifier.height(5.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1015,13 +1017,24 @@ private fun QuietBatteryColumn(
                     .background(fillColor),
             )
         }
-        if (reading.isCharging) {
+        AnimatedVisibility(
+            visible = reading.isAvailable && reading.isCharging,
+            enter = expandVertically(
+                animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(YoinMotion.defaultEffectsSpec()),
+            exit = shrinkVertically(
+                animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(YoinMotion.fastEffectsSpec()),
+        ) {
             Text(
                 text = stringResource(R.string.status_charging),
                 style = MaterialTheme.typography.labelSmall,
                 color = scheme.primary,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
+                modifier = Modifier.padding(top = 5.dp),
             )
         }
     }
