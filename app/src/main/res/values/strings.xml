@@ -86,8 +86,6 @@
     <string name="eq_intensity_sub">Scales target curve only; does not affect personal tilt</string>
     <string name="eq_intensity_engine">Intensity &amp; engine</string>
     <string name="eq_preamp">Preamp</string>
-    <string name="eq_auto_match">Auto-match model</string>
-    <string name="eq_auto_match_sub">Automatically switch to the connected AirPods model\'s profile</string>
     <string name="eq_engine_mode">Engine mode</string>
     <string name="eq_engine_mode_sub">Global applies to all audio; Per-session attaches to media players only</string>
     <string name="eq_engine_global">Global</string>

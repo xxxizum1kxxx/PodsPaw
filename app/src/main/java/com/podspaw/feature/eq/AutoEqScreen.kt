@@ -180,7 +180,6 @@ internal data class PersonalTiltSlice(
 @Immutable
 internal data class IntensityAndEngineSlice(
     val intensityPercent: Int,
-    val autoMatch: Boolean,
     val engineMode: EqEngineMode,
 )
 
@@ -223,7 +222,6 @@ internal fun AutoEqUiState.toPersonalTiltSlice(): PersonalTiltSlice = PersonalTi
 
 internal fun AutoEqUiState.toIntensityAndEngineSlice(): IntensityAndEngineSlice = IntensityAndEngineSlice(
     intensityPercent = intensityPercent,
-    autoMatch = autoMatch,
     engineMode = engineMode,
 )
 
@@ -1616,7 +1614,7 @@ private fun IntensityAndEngineCard(
             )
         }
     }
-    val totalRows = if (isProMode) 3 else 1
+    val totalRows = if (isProMode) 2 else 1
     Column(modifier = modifier) {
         val labelFadeSpec = YoinMotion.fastEffectsSpec<Float>()
         AnimatedContent(
@@ -1661,36 +1659,22 @@ private fun IntensityAndEngineCard(
                 shrinkTowards = Alignment.Top,
             ) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
-            Column(
+            GroupedSegmentedRow(
+                title = stringResource(R.string.eq_engine_mode),
+                subtitle = stringResource(R.string.eq_engine_mode_sub),
+                options = listOf(
+                    stringResource(R.string.eq_engine_global),
+                    stringResource(R.string.eq_engine_session),
+                ),
+                selectedIndex = EqEngineMode.entries.indexOf(slice.engineMode).coerceAtLeast(0),
+                onSelect = { idx ->
+                    val mode = EqEngineMode.entries[idx]
+                    PodsRepository.autoEq.setEngineMode(mode)
+                    AppSettings.set(AppSettings.autoEqEngineMode, mode.key)
+                },
+                shape = groupedRowShape(1, 2),
                 modifier = Modifier.padding(top = GroupedRowGap),
-                verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
-            ) {
-                GroupedSwitchRow(
-                    title = stringResource(R.string.eq_auto_match),
-                    subtitle = stringResource(R.string.eq_auto_match_sub),
-                    checked = slice.autoMatch,
-                    onCheckedChange = {
-                        PodsRepository.autoEq.setAutoMatch(it)
-                        AppSettings.set(AppSettings.autoEqAutoMatch, it)
-                    },
-                    shape = groupedRowShape(1, 3),
-                )
-                GroupedSegmentedRow(
-                    title = stringResource(R.string.eq_engine_mode),
-                    subtitle = stringResource(R.string.eq_engine_mode_sub),
-                    options = listOf(
-                        stringResource(R.string.eq_engine_global),
-                        stringResource(R.string.eq_engine_session),
-                    ),
-                    selectedIndex = EqEngineMode.entries.indexOf(slice.engineMode).coerceAtLeast(0),
-                    onSelect = { idx ->
-                        val mode = EqEngineMode.entries[idx]
-                        PodsRepository.autoEq.setEngineMode(mode)
-                        AppSettings.set(AppSettings.autoEqEngineMode, mode.key)
-                    },
-                    shape = groupedRowShape(2, 3),
-                )
-            }
+            )
         }
     }
 }

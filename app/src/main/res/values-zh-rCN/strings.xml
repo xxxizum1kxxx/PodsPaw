@@ -86,8 +86,6 @@
     <string name="eq_intensity_sub">按比例缩放目标曲线，不影响个性微调</string>
     <string name="eq_intensity_engine">强度与引擎</string>
     <string name="eq_preamp">前级增益</string>
-    <string name="eq_auto_match">自动匹配型号</string>
-    <string name="eq_auto_match_sub">连接 AirPods 时自动切换至对应型号的目标曲线配置</string>
     <string name="eq_engine_mode">引擎模式</string>
     <string name="eq_engine_mode_sub">全局混音作用于所有音频输出，按会话仅挂载媒体播放器</string>
     <string name="eq_engine_global">全局混音</string>
