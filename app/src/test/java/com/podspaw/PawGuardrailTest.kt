@@ -203,6 +203,32 @@ class PawGuardrailTest {
     }
 
     @Test
+    fun scrollableScreensPinHeadersOutsideLazyColumn() {
+        val srcRoot = File(projectRoot(), "app/src/main/java/com/podspaw")
+        val files = listOf(
+            "feature/dashboard/DashboardScreen.kt",
+            "feature/eq/AutoEqScreen.kt",
+            "feature/settings/SettingsScreen.kt",
+            "feature/controls/ControlsScreen.kt",
+            "feature/controls/ControlsSubScreens.kt",
+            "feature/settings/SettingsSubScreens.kt",
+            "feature/settings/AdvancedDiagnosticsScreen.kt",
+        )
+        val scrollingHeaderRegex = Regex(
+            """item\s*\(\s*key\s*=\s*"header"\s*\)|item\s*\{\s*(?:CalmSubPageHeader|AutoEqHeader|SettingsHeader|CalmHomeHeader)\s*\(""",
+        )
+        val violations = mutableListOf<String>()
+        files.forEach { rel ->
+            val file = File(srcRoot, rel)
+            val text = file.readText()
+            if (scrollingHeaderRegex.containsMatchIn(text)) {
+                violations += "$rel: places top page header inside a scrolling LazyColumn item"
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
     fun zeroXposedReferencesInMainSources() {
         val root = projectRoot()
         val mainDir = File(root, "app/src/main")

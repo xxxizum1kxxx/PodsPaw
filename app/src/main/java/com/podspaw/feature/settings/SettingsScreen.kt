@@ -6,13 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -54,7 +52,6 @@ import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.rememberSheetFinisher
 import com.podspaw.ui.components.rememberSheetProperties
 import com.podspaw.ui.components.rememberToast
-import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
@@ -119,33 +116,80 @@ fun SettingsScreen(
     val wc = widthClass()
     val shortWindow = isShortWindow()
     val bottomInset = LocalBottomBarInset.current
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val singleState = rememberLazyListState()
 
     if (wc == WidthClass.Expanded || shortWindow) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
         ) {
-            LazyColumn(
-                state = leftState,
-                modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState, underStatusBar = true),
-                contentPadding = PaddingValues(top = statusTop + if (shortWindow) 8.dp else 16.dp, bottom = bottomInset + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp),
+            SettingsHeader(
+                shortWindow = shortWindow,
+                modifier = Modifier.padding(
+                    top = if (shortWindow) 8.dp else 16.dp,
+                    bottom = if (shortWindow) 8.dp else 14.dp,
+                ),
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
             ) {
-                item(key = "header") {
-                    val titleStyle = if (shortWindow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium
-                    Text(
-                        text = stringResource(R.string.tab_settings),
-                        style = titleStyle,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.seamText(titleStyle.fontSize),
-                    )
+                LazyColumn(
+                    state = leftState,
+                    modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomInset + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp),
+                ) {
+                    item(key = "preferences") {
+                        PreferencesSection(
+                            onOpenPlayback = onOpenPlayback,
+                            onOpenSystem = onOpenSystem,
+                            onOpenAppearance = onOpenAppearance,
+                        )
+                    }
                 }
+                LazyColumn(
+                    state = rightState,
+                    modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomInset + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp),
+                ) {
+                    item(key = "diagnostics_about") {
+                        DiagnosticsAndAboutSection(
+                            shortWindow = shortWindow,
+                            onOpenOnboarding = onOpenOnboarding,
+                            onOpenAdvancedDiagnostics = onOpenAdvancedDiagnostics,
+                        )
+                    }
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .readingWidth(max = 760.dp)
+                .statusBarsPadding(),
+        ) {
+            SettingsHeader(
+                shortWindow = false,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+            )
+            LazyColumn(
+                state = singleState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .seamViewport(singleState),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomInset + 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
                 item(key = "preferences") {
                     PreferencesSection(
                         onOpenPlayback = onOpenPlayback,
@@ -153,57 +197,30 @@ fun SettingsScreen(
                         onOpenAppearance = onOpenAppearance,
                     )
                 }
-            }
-            LazyColumn(
-                state = rightState,
-                modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState, underStatusBar = true),
-                contentPadding = PaddingValues(top = statusTop + if (shortWindow) 8.dp else 16.dp, bottom = bottomInset + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 20.dp),
-            ) {
                 item(key = "diagnostics_about") {
                     DiagnosticsAndAboutSection(
-                        shortWindow = shortWindow,
+                        shortWindow = false,
                         onOpenOnboarding = onOpenOnboarding,
                         onOpenAdvancedDiagnostics = onOpenAdvancedDiagnostics,
                     )
                 }
             }
         }
-    } else {
-        LazyColumn(
-            state = singleState,
-            modifier = Modifier
-                .fillMaxSize()
-                .readingWidth(max = 760.dp)
-                .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = bottomInset + 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            item(key = "header") {
-                val titleStyle = MaterialTheme.typography.headlineMedium
-                Text(
-                    text = stringResource(R.string.tab_settings),
-                    style = titleStyle,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 4.dp).seamText(titleStyle.fontSize),
-                )
-            }
-            item(key = "preferences") {
-                PreferencesSection(
-                    onOpenPlayback = onOpenPlayback,
-                    onOpenSystem = onOpenSystem,
-                    onOpenAppearance = onOpenAppearance,
-                )
-            }
-            item(key = "diagnostics_about") {
-                DiagnosticsAndAboutSection(
-                    shortWindow = false,
-                    onOpenOnboarding = onOpenOnboarding,
-                    onOpenAdvancedDiagnostics = onOpenAdvancedDiagnostics,
-                )
-            }
-        }
     }
+}
+
+@Composable
+private fun SettingsHeader(
+    shortWindow: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val titleStyle = if (shortWindow) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium
+    Text(
+        text = stringResource(R.string.tab_settings),
+        style = titleStyle,
+        fontWeight = FontWeight.SemiBold,
+        modifier = modifier,
+    )
 }
 
 @Composable

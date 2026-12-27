@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -103,7 +102,6 @@ import kotlin.math.roundToInt
 fun PlaybackSettingsScreen(onBack: () -> Unit) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
@@ -121,13 +119,13 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                 onBack = onBack,
             )
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
             ) {
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = navBottom + 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item(key = "connection_wear") { ConnectionAndWearGroup() }
@@ -135,7 +133,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = navBottom + 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item(key = "ca") { ConversationAwarenessGroup() }
@@ -143,23 +141,29 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             }
         }
     } else {
-        LazyColumn(
-            state = singleState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 760.dp)
-                .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = navBottom + 28.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .statusBarsPadding(),
         ) {
-            item(key = "header") {
-                CalmSubPageHeader(
-                    title = stringResource(R.string.settings_playback_title),
-                    onBack = onBack,
-                )
+            CalmSubPageHeader(
+                title = stringResource(R.string.settings_playback_title),
+                onBack = onBack,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            LazyColumn(
+                state = singleState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .seamViewport(singleState),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = navBottom + 28.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item(key = "connection_wear") { ConnectionAndWearGroup() }
+                item(key = "ca") { ConversationAwarenessGroup() }
             }
-            item(key = "connection_wear") { ConnectionAndWearGroup() }
-            item(key = "ca") { ConversationAwarenessGroup() }
         }
     }
 }
@@ -332,7 +336,6 @@ private fun ConversationAwarenessGroup() {
 fun SystemSettingsScreen(onBack: () -> Unit) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
@@ -350,13 +353,13 @@ fun SystemSettingsScreen(onBack: () -> Unit) {
                 onBack = onBack,
             )
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
             ) {
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = navBottom + 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item(key = "status_notif") { StatusNotificationsGroup() }
@@ -365,7 +368,7 @@ fun SystemSettingsScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = navBottom + 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item(key = "qs_widgets") { QuickSettingsAndWidgetsGroup() }
@@ -373,24 +376,30 @@ fun SystemSettingsScreen(onBack: () -> Unit) {
             }
         }
     } else {
-        LazyColumn(
-            state = singleState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 760.dp)
-                .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = navBottom + 28.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .statusBarsPadding(),
         ) {
-            item(key = "header") {
-                CalmSubPageHeader(
-                    title = stringResource(R.string.settings_system_title),
-                    onBack = onBack,
-                )
+            CalmSubPageHeader(
+                title = stringResource(R.string.settings_system_title),
+                onBack = onBack,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            LazyColumn(
+                state = singleState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .seamViewport(singleState),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = navBottom + 28.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item(key = "status_notif") { StatusNotificationsGroup() }
+                item(key = "battery_alerts") { BatteryAlertsGroup() }
+                item(key = "qs_widgets") { QuickSettingsAndWidgetsGroup() }
             }
-            item(key = "status_notif") { StatusNotificationsGroup() }
-            item(key = "battery_alerts") { BatteryAlertsGroup() }
-            item(key = "qs_widgets") { QuickSettingsAndWidgetsGroup() }
         }
     }
 }
@@ -514,7 +523,6 @@ private fun QuickSettingsAndWidgetsGroup() {
 fun AppearanceSettingsScreen(onBack: () -> Unit) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
@@ -532,13 +540,13 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 onBack = onBack,
             )
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
             ) {
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = navBottom + 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item(key = "theme_color") { ThemeAndColorGroup() }
@@ -546,7 +554,7 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = navBottom + 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     item(key = "effects_layout") { EffectsAndLayoutGroup() }
@@ -554,23 +562,29 @@ fun AppearanceSettingsScreen(onBack: () -> Unit) {
             }
         }
     } else {
-        LazyColumn(
-            state = singleState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 760.dp)
-                .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = navBottom + 28.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .statusBarsPadding(),
         ) {
-            item(key = "header") {
-                CalmSubPageHeader(
-                    title = stringResource(R.string.settings_appearance),
-                    onBack = onBack,
-                )
+            CalmSubPageHeader(
+                title = stringResource(R.string.settings_appearance),
+                onBack = onBack,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            LazyColumn(
+                state = singleState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .seamViewport(singleState),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = navBottom + 28.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item(key = "theme_color") { ThemeAndColorGroup() }
+                item(key = "effects_layout") { EffectsAndLayoutGroup() }
             }
-            item(key = "theme_color") { ThemeAndColorGroup() }
-            item(key = "effects_layout") { EffectsAndLayoutGroup() }
         }
     }
 }

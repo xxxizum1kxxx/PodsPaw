@@ -432,7 +432,7 @@ fun GroupedSliderRow(
     }
 }
 
-/** Yoin-style pushed-page header: circular back button with generous breathing room above a large title. */
+/** Yoin-style pinned pushed-page header: circular back button beside a single-line title. */
 @Composable
 fun CalmSubPageHeader(
     title: String,
@@ -441,11 +441,12 @@ fun CalmSubPageHeader(
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(top = 8.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(
             onClick = onBack,
@@ -462,15 +463,14 @@ fun CalmSubPageHeader(
                 modifier = Modifier.size(20.dp),
             )
         }
-        val titleStyle = MaterialTheme.typography.headlineMedium
         Text(
             text = title,
-            style = titleStyle,
+            style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
             color = scheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 4.dp).seamText(titleStyle.fontSize),
+            modifier = Modifier.weight(1f),
         )
     }
 }

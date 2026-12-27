@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +25,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -233,7 +230,6 @@ fun AutoEqScreen() {
     val wc = widthClass()
     val shortWindow = isShortWindow()
     val bottomInset = LocalBottomBarInset.current
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val context = LocalContext.current
     val previewOverride = LocalPreviewPodsState.current
     val toast = rememberToast()
@@ -489,86 +485,92 @@ fun AutoEqScreen() {
             }
         }
     } else {
-        LazyColumn(
-            state = singleListState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 720.dp)
-                .seamViewport(singleListState, underStatusBar = true),
-            contentPadding = PaddingValues(
-                start = 16.dp, end = 16.dp, top = statusTop + 12.dp, bottom = bottomInset + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .statusBarsPadding(),
         ) {
-            item(key = "header") {
-                AutoEqHeader(
-                    isProMode = isProMode,
-                    shortWindow = false,
-                    onModeChange = setProMode,
-                )
-            }
-            item(key = "hero") {
-                EqHeroCard(
-                    isProMode = isProMode,
-                    compact = false,
-                    selectedBandIndex = selectedBandIndex,
-                    onSelectBand = { selectedBandIndex = it },
-                    onDragStart = { PodsRepository.autoEq.beginDragEdit() },
-                    onDragEnd = {
-                        flushCoalescedPersist()
-                        PodsRepository.autoEq.endDragEdit()
-                    },
-                    onDragBand = onDragBand,
-                    onToggleBypass = toggleBypass,
-                    onRetryEngine = onRetryEngine,
-                    onSwitchToGlobal = onSwitchToGlobal,
-                )
-            }
-            item(key = "target_curve") {
-                TargetCurveCarousel(
-                    isProMode = isProMode,
-                    onManageCustom = onManageCustom,
-                )
-            }
-            if (isProMode) {
-                item(key = "personal_tilt") {
-                    PersonalTiltCard(
-                        onCoalescedTiltChange = scheduleCoalescedPersist,
-                        onTiltGestureFinished = flushCoalescedPersist,
-                    )
-                }
-                item(key = "intensity_engine") {
-                    IntensityAndEngineCard(isProMode = true)
-                }
-                item(key = "bands") {
-                    ParametricBandsSection(
+            AutoEqHeader(
+                isProMode = isProMode,
+                shortWindow = false,
+                onModeChange = setProMode,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+            )
+            LazyColumn(
+                state = singleListState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .seamViewport(singleListState),
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomInset + 24.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item(key = "hero") {
+                    EqHeroCard(
+                        isProMode = isProMode,
+                        compact = false,
                         selectedBandIndex = selectedBandIndex,
-                        undoBannerAction = undoBannerAction,
-                        onUndo = performUndo,
-                        onDismissUndoBanner = { undoBannerAction = null },
-                        onReset = performReset,
                         onSelectBand = { selectedBandIndex = it },
-                        onOpenImport = {
-                            importErrorRes = null
-                            showImportSheet = true
+                        onDragStart = { PodsRepository.autoEq.beginDragEdit() },
+                        onDragEnd = {
+                            flushCoalescedPersist()
+                            PodsRepository.autoEq.endDragEdit()
                         },
-                        onExport = onExportApo,
-                        onBandDeleted = {
-                            undoBannerAction = EqUndoAction.BAND_DELETED
-                            selectedBandIndex = null
-                        },
+                        onDragBand = onDragBand,
+                        onToggleBypass = toggleBypass,
+                        onRetryEngine = onRetryEngine,
+                        onSwitchToGlobal = onSwitchToGlobal,
                     )
                 }
-                item(key = "hardware_eq") { HardwareEqCard() }
-            } else {
-                item(key = "simple_tone") {
-                    SimpleToneCard(
-                        onCoalescedTiltChange = scheduleCoalescedPersist,
-                        onTiltGestureFinished = flushCoalescedPersist,
+                item(key = "target_curve") {
+                    TargetCurveCarousel(
+                        isProMode = isProMode,
+                        onManageCustom = onManageCustom,
                     )
                 }
-                item(key = "intensity_engine") {
-                    IntensityAndEngineCard(isProMode = false)
+                if (isProMode) {
+                    item(key = "personal_tilt") {
+                        PersonalTiltCard(
+                            onCoalescedTiltChange = scheduleCoalescedPersist,
+                            onTiltGestureFinished = flushCoalescedPersist,
+                        )
+                    }
+                    item(key = "intensity_engine") {
+                        IntensityAndEngineCard(isProMode = true)
+                    }
+                    item(key = "bands") {
+                        ParametricBandsSection(
+                            selectedBandIndex = selectedBandIndex,
+                            undoBannerAction = undoBannerAction,
+                            onUndo = performUndo,
+                            onDismissUndoBanner = { undoBannerAction = null },
+                            onReset = performReset,
+                            onSelectBand = { selectedBandIndex = it },
+                            onOpenImport = {
+                                importErrorRes = null
+                                showImportSheet = true
+                            },
+                            onExport = onExportApo,
+                            onBandDeleted = {
+                                undoBannerAction = EqUndoAction.BAND_DELETED
+                                selectedBandIndex = null
+                            },
+                        )
+                    }
+                    item(key = "hardware_eq") { HardwareEqCard() }
+                } else {
+                    item(key = "simple_tone") {
+                        SimpleToneCard(
+                            onCoalescedTiltChange = scheduleCoalescedPersist,
+                            onTiltGestureFinished = flushCoalescedPersist,
+                        )
+                    }
+                    item(key = "intensity_engine") {
+                        IntensityAndEngineCard(isProMode = false)
+                    }
                 }
             }
         }
@@ -762,7 +764,6 @@ private fun AutoEqHeader(
             text = stringResource(R.string.eq_title),
             style = titleStyle,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.seamText(titleStyle.fontSize),
         )
         Row(
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),

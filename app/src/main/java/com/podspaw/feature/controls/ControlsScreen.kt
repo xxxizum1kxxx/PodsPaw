@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -158,7 +157,6 @@ fun ControlsScreen(
 ) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
@@ -174,13 +172,13 @@ fun ControlsScreen(
         ) {
             CalmSubPageHeader(title = stringResource(R.string.entry_controls), onBack = onBack)
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(if (shortWindow) 14.dp else 24.dp),
             ) {
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     if (showCycleMask) {
@@ -196,7 +194,7 @@ fun ControlsScreen(
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = navBottom + 28.dp),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = navBottom + 28.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     item(key = "calls_audio") {
@@ -207,36 +205,45 @@ fun ControlsScreen(
             }
         }
     } else {
-        LazyColumn(
-            state = singleState,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 760.dp)
-                .seamViewport(singleState, underStatusBar = true),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = statusTop + 12.dp,
-                bottom = navBottom + 32.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+                .statusBarsPadding(),
         ) {
-            item(key = "header") {
-                CalmSubPageHeader(title = stringResource(R.string.entry_controls), onBack = onBack)
+            CalmSubPageHeader(
+                title = stringResource(R.string.entry_controls),
+                onBack = onBack,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            LazyColumn(
+                state = singleState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .seamViewport(singleState),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = navBottom + 32.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(22.dp),
+            ) {
+                if (showCycleMask) {
+                    item(key = "press_hold") { PressAndHoldGroup() }
+                }
+                item(key = "gestures") {
+                    GesturesAndInteractionGroup(
+                        onOpenHeadTracking = onOpenHeadTracking,
+                        onOpenStemTiming = onOpenStemTiming,
+                    )
+                }
+                item(key = "calls_audio") {
+                    CallsAndAudioGroup(onOpenCallsAndMic = onOpenCallsAndMic)
+                }
+                item(key = "device") { DeviceAndBatteryGroup() }
             }
-            if (showCycleMask) {
-                item(key = "press_hold") { PressAndHoldGroup() }
-            }
-            item(key = "gestures") {
-                GesturesAndInteractionGroup(
-                    onOpenHeadTracking = onOpenHeadTracking,
-                    onOpenStemTiming = onOpenStemTiming,
-                )
-            }
-            item(key = "calls_audio") {
-                CallsAndAudioGroup(onOpenCallsAndMic = onOpenCallsAndMic)
-            }
-            item(key = "device") { DeviceAndBatteryGroup() }
         }
     }
 }
