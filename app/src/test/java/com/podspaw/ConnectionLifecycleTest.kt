@@ -64,7 +64,7 @@ class ConnectionLifecycleTest {
         PodsRepository.setChimeVolume(42)
         PodsRepository.updateControls {
             it.copy(
-                leftPressAndHold = StemPressAction.OFF,
+                leftPressAndHold = StemPressAction.DIGITAL_ASSISTANT,
                 ancWithOneBud = !it.ancWithOneBud,
                 headTrackingEnabled = !it.headTrackingEnabled,
             )

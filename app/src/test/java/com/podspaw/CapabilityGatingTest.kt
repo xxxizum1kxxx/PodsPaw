@@ -100,7 +100,6 @@ class CapabilityGatingTest {
         assertFalse(ap1.showPauseOnSleep)
         assertFalse(ap1.showAncToggles)
         assertFalse(ap1.showCrownReverse)
-        assertFalse(ap1.showCameraControl)
         assertFalse(ap1.showPpeProtection)
 
         val pro1 = controlsVisibilityFor(AirPodsModels.AirPodsPro1)
@@ -111,7 +110,6 @@ class CapabilityGatingTest {
         assertFalse(pro1.showPauseOnSleep)
         assertTrue(pro1.showAncToggles)
         assertFalse(pro1.showCrownReverse)
-        assertEquals(Capability.STEM_CONFIG in AirPodsModels.AirPodsPro1.capabilities, pro1.showCameraControl)
         assertFalse(pro1.showPpeProtection)
 
         val pro2 = controlsVisibilityFor(AirPodsModels.AirPodsPro2USBC)
@@ -122,7 +120,6 @@ class CapabilityGatingTest {
         assertTrue(pro2.showPauseOnSleep)
         assertTrue(pro2.showAncToggles)
         assertFalse(pro2.showCrownReverse)
-        assertTrue(pro2.showCameraControl)
         assertFalse(pro2.showPpeProtection)
 
         val pro3 = controlsVisibilityFor(AirPodsModels.AirPodsPro3)
@@ -136,7 +133,6 @@ class CapabilityGatingTest {
         assertFalse(max.showPauseOnSleep)
         assertTrue(max.showAncToggles)
         assertTrue(max.showCrownReverse)
-        assertEquals(Capability.STEM_CONFIG in AirPodsModels.AirPodsMax.capabilities, max.showCameraControl)
         assertFalse(max.showPpeProtection)
     }
 

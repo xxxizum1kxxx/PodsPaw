@@ -28,7 +28,6 @@ enum class DisconnectReason {
 enum class StemPressAction {
     NOISE_CONTROL,
     DIGITAL_ASSISTANT,
-    OFF,
 }
 
 @Immutable
@@ -47,7 +46,6 @@ data class ControlsConfig(
     val answerCallAction: Int = 0, // 0 press once (fixed on AirPods)
     val muteCallAction: Int = 0,
     val endCallAction: Int = 1,
-    val cameraControlEnabled: Boolean = false,
     val headGesturesEnabled: Boolean = true,
     val headTrackingEnabled: Boolean = false,
     val pauseOnSleep: Boolean = false,

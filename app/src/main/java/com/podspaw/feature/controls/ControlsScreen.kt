@@ -60,6 +60,7 @@ import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.rememberSheetFinisher
 import com.podspaw.ui.components.rememberSheetProperties
+import com.podspaw.ui.components.rememberToast
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
@@ -106,7 +107,6 @@ internal data class AccessibilitySwitchesSlice(
     val crownRotationReversed: Boolean,
     val pauseOnSleep: Boolean,
     val allowOffListeningMode: Boolean,
-    val cameraControlEnabled: Boolean,
     val optimizedBatteryCharging: Boolean = true,
     val ppeWorkspaceProtection: Boolean = false,
     val model: AirPodsModelSpec,
@@ -146,7 +146,6 @@ internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSl
     crownRotationReversed = controls.crownRotationReversed,
     pauseOnSleep = controls.pauseOnSleep,
     allowOffListeningMode = controls.allowOffListeningMode,
-    cameraControlEnabled = controls.cameraControlEnabled,
     optimizedBatteryCharging = controls.optimizedBatteryCharging,
     ppeWorkspaceProtection = controls.ppeWorkspaceProtection,
     model = model,
@@ -242,7 +241,6 @@ private fun PressAndHoldGroup() {
     val stemOptions = listOf(
         stringResource(R.string.stem_nc),
         stringResource(R.string.stem_assistant),
-        stringResource(R.string.stem_off),
     )
     val rowCount = if (visibility.showCycleMask) 3 else 2
     val cycleBits = remember(visibility.showCycleAdaptive) {
@@ -347,16 +345,6 @@ private fun GesturesAndInteractionGroup(
                 onClick = onOpenStemTiming,
                 shape = groupedRowShape(idx, count),
             )
-        }
-        if (visibility.showCameraControl) {
-            add { idx, count ->
-                GroupedSwitchRow(
-                    title = stringResource(R.string.controls_camera),
-                    checked = switches.cameraControlEnabled,
-                    onCheckedChange = { v -> PodsRepository.updateControls { it.copy(cameraControlEnabled = v) } },
-                    shape = groupedRowShape(idx, count),
-                )
-            }
         }
         if (visibility.showCrownReverse) {
             add { idx, count ->
@@ -473,7 +461,9 @@ private fun DeviceAndBatteryGroup() {
     val deviceName = rememberPodsSlice(PodsUiState::toDeviceNameSlice).deviceName
     val visibility = controlsVisibilityFor(switches.model)
     var showSheet by remember { mutableStateOf(false) }
+    val toast = rememberToast()
     val savedLabel = stringResource(R.string.controls_saved)
+    val disconnectedToast = stringResource(R.string.controls_disconnected_toast)
 
     val rows = buildList<@Composable (Int, Int) -> Unit> {
         if (visibility.showPauseOnSleep) {
@@ -506,7 +496,10 @@ private fun DeviceAndBatteryGroup() {
         add { idx, count ->
             GroupedActionRow(
                 title = stringResource(R.string.controls_disconnect),
-                onClick = { PodsRepository.requestDisconnect() },
+                onClick = {
+                    PodsRepository.requestDisconnect()
+                    toast(disconnectedToast)
+                },
                 shape = groupedRowShape(idx, count),
             )
         }
@@ -593,7 +586,6 @@ internal data class ControlsVisibility(
     val showPauseOnSleep: Boolean,
     val showAncToggles: Boolean,
     val showCrownReverse: Boolean,
-    val showCameraControl: Boolean,
     val showPpeProtection: Boolean,
 )
 
@@ -607,7 +599,6 @@ internal fun controlsVisibilityFor(model: AirPodsModelSpec): ControlsVisibility 
         showPauseOnSleep = Capability.SLEEP_DETECTION in caps,
         showAncToggles = Capability.LISTENING_MODE in caps,
         showCrownReverse = model.formFactor == AirPodsFormFactor.MAX,
-        showCameraControl = Capability.STEM_CONFIG in caps,
         showPpeProtection = Capability.PPE in caps,
     )
 }

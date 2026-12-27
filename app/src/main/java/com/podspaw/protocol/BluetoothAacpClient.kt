@@ -29,16 +29,14 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
 object StemPressActionWire {
-    fun toCode(action: StemPressAction): Int? = when (action) {
+    fun toCode(action: StemPressAction): Int = when (action) {
         StemPressAction.NOISE_CONTROL -> 0x01
         StemPressAction.DIGITAL_ASSISTANT -> 0x05
-        StemPressAction.OFF -> null
     }
 
     fun fromCode(code: Int): StemPressAction? = when (code) {
         1 -> StemPressAction.NOISE_CONTROL
         2, 5 -> StemPressAction.DIGITAL_ASSISTANT
-        3 -> StemPressAction.OFF
         else -> null
     }
 }
@@ -405,13 +403,8 @@ class BluetoothAacpClient(
                         val c = PodsRepository.state.value.controls
                         val longCust = c.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
                             c.rightPressAndHold != StemPressAction.NOISE_CONTROL
-                        if (c.cameraControlEnabled || longCust) {
-                            send(
-                                AacpPacketCodec.encodeStemConfig(
-                                    singleCustomized = c.cameraControlEnabled,
-                                    longCustomized = longCust,
-                                ),
-                            )
+                        if (longCust) {
+                            send(AacpPacketCodec.encodeStemConfig(longCustomized = true))
                         }
                     }
 

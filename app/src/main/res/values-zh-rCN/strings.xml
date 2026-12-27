@@ -50,16 +50,12 @@
     <string name="section_listening">聆听模式</string>
     <string name="section_battery">电量</string>
     <string name="section_smart_audio">智能音频</string>
-    <string name="section_more">控制与听力</string>
     <string name="toggle_conversation_awareness">对话感知</string>
     <string name="toggle_personalized_volume">个性化音量</string>
-    <string name="toggle_loud_sound">高音量降低</string>
 
     <!-- Feature entries -->
     <string name="entry_controls">控制与手势</string>
     <string name="entry_controls_sub">按压、手势、通话与设备</string>
-    <string name="entry_hearing">听力与通透</string>
-    <string name="entry_hearing_sub">放大、平衡、听力保护</string>
     <string name="entry_hardware">设备信息与重命名</string>
     <string name="entry_hardware_sub">型号、固件、蓝牙名称</string>
 
@@ -73,7 +69,6 @@
     <string name="eq_status_standby_other_output">待机（其他输出）</string>
     <string name="eq_status_waiting_player">等待播放器</string>
     <string name="eq_status_yielded_call">通话中已暂停</string>
-    <string name="eq_status_yielded_hearing">听力辅助中已暂停</string>
     <string name="eq_status_disabled">已关闭</string>
     <string name="eq_status_failed">引擎异常</string>
     <string name="eq_badge_degraded">降级</string>
@@ -198,7 +193,6 @@
     <string name="controls_head_tracking">头部追踪</string>
     <string name="controls_sleep_pause">入睡暂停</string>
     <string name="controls_allow_off">允许关闭模式</string>
-    <string name="controls_camera">相机控制</string>
     <string name="controls_calls">通话控制</string>
     <string name="controls_call_answer">接听通话</string>
     <string name="controls_call_mute">静音通话</string>
@@ -218,47 +212,7 @@
     <string name="controls_rename_note">修改后请在系统蓝牙中重新配对生效。</string>
     <string name="controls_cycle_modes">按住切换循环</string>
     <string name="controls_save">保存</string>
-    <string name="hearing_transparency_custom">自定义通透</string>
-    <string name="hearing_assistance_section">聆听辅助</string>
-    <string name="hearing_transparency_entry_sub">声音放大、平衡、音色与环境降噪</string>
-    <string name="hearing_aid_entry_sub">8 段听力图、本人声音与媒体辅助</string>
-    <string name="hearing_audiogram_section">听力图</string>
-    <string name="hearing_sound_tuning">声音调校</string>
-    <string name="hearing_speech_reset">对话与重置</string>
-    <string name="hearing_assist_controls">辅助与控制</string>
-    <string name="hearing_transparency_enable">启用自定义通透</string>
-    <string name="hearing_amplification">声音放大</string>
-    <string name="hearing_balance">左右平衡</string>
-    <string name="hearing_balance_left">偏左 %1$d%%</string>
-    <string name="hearing_balance_center">居中</string>
-    <string name="hearing_balance_right">偏右 %1$d%%</string>
-    <string name="hearing_tone">音色</string>
-    <string name="hearing_tone_darker">偏暗 %1$d%%</string>
-    <string name="hearing_tone_neutral">中性</string>
-    <string name="hearing_tone_brighter">偏亮 %1$d%%</string>
-    <string name="hearing_ambient_nr">环境降噪</string>
-    <string name="hearing_conv_boost">对话增强</string>
-    <string name="hearing_aid">助听器</string>
-    <string name="hearing_aid_enable">启用助听器</string>
-    <string name="hearing_own_voice">本人声音</string>
-    <string name="hearing_media_assist">媒体辅助</string>
-    <string name="hearing_phone_assist">通话辅助</string>
-    <string name="hearing_protection">听力保护</string>
-    <string name="hearing_ear_left_full">左耳</string>
-    <string name="hearing_ear_right_full">右耳</string>
-    <string name="hearing_ear_both">双耳</string>
-    <string name="hearing_unit_db_hl">dB HL</string>
-    <string name="hearing_unit_hz">Hz</string>
-    <string name="hearing_band_decrease">降低 5 dB HL</string>
-    <string name="hearing_band_increase">提高 5 dB HL</string>
-    <string name="hearing_band_prev">上一个频段</string>
-    <string name="hearing_band_next">下一个频段</string>
-    <string name="hearing_reset">恢复默认</string>
-    <string name="hearing_reset_confirm_title">恢复助听器默认设置？</string>
-    <string name="hearing_reset_confirm_body">这将清除您自定义的左耳与右耳听力图调整，并恢复默认助听器参数。</string>
-    <string name="hearing_reset_confirm_action">恢复默认</string>
-    <string name="hearing_cancel">取消</string>
-    <string name="hearing_safety_notice">非医疗器械。请将放大音量保持在舒适水平，以保护听力。</string>
+    <string name="controls_disconnected_toast">已断开应用连接，如需断开音频请在系统蓝牙设置中操作。</string>
 
     <!-- Settings -->
     <string name="settings_preferences">偏好设置</string>
@@ -270,8 +224,6 @@
     <string name="settings_value_auto">自动</string>
     <string name="settings_value_manual">手动</string>
     <string name="settings_connection_wear">连接与佩戴</string>
-    <string name="settings_audio_coexistence">音频协同</string>
-    <string name="settings_yield_hearing_assist_sub">助听器媒体辅助生效时自动暂停 Auto-EQ</string>
     <string name="settings_status_notifications">状态通知</string>
     <string name="settings_battery_alerts">电量提醒</string>
     <string name="settings_low_battery_threshold">低电量提醒阈值</string>
@@ -282,7 +234,6 @@
     <string name="settings_testing">测试</string>
     <string name="settings_hardware_firmware_v2">固件 v2</string>
     <string name="settings_hardware_firmware_v3">固件 v3</string>
-    <string name="settings_hardware_att_channel">ATT 通道（PSM 0x001F）</string>
     <string name="settings_appearance">外观</string>
     <string name="settings_theme_mode">主题</string>
     <string name="settings_theme_system">跟随系统</string>
@@ -329,7 +280,6 @@
     <string name="settings_hardware_left_serial">左耳序列号</string>
     <string name="settings_hardware_right_serial">右耳序列号</string>
     <string name="settings_hardware_link">连接链路</string>
-    <string name="settings_hardware_peers">已连接设备</string>
     <string name="settings_hardware_none">无</string>
     <string name="settings_diagnostics">诊断</string>
     <string name="settings_advanced_diagnostics">高级与诊断</string>
@@ -373,7 +323,6 @@
     <string name="mic_right">右耳</string>
     <string name="stem_nc">噪声控制</string>
     <string name="stem_assistant">语音助手</string>
-    <string name="stem_off">关闭</string>
 
     <!-- Onboarding -->
     <string name="onboarding_title">PodsPaw</string>
@@ -384,19 +333,12 @@
     <string name="onboarding_grant">允许</string>
     <string name="onboarding_granted">已允许</string>
     <string name="onboarding_start">开始使用</string>
-    <string name="hearing_ear_left">左</string>
-    <string name="hearing_ear_right">右</string>
-    <string name="hearing_att_unavailable_notice">ATT 通道未连接。自定义通透、助听器听力图与 ATT 强声降低需要 Apple VendorID 伪装（Root 与 LSPosed）。</string>
-    <string name="hearing_att_blocked_notice">AirPods 拒绝了 ATT 读取（0x0E）。请在高级诊断中开启 Apple VendorID Hook 并开关一次蓝牙以解锁。</string>
-    <string name="hearing_hps_gain_swipe">滑动调节放大增益</string>
     <string name="hearing_ppe_protection">听力保护（PPE）</string>
     <string name="hearing_ppe_protection_sub">AirPods Pro 3 认证工作环境降噪</string>
     <string name="controls_head_sound_feedback">头部手势提示音</string>
     <string name="controls_tone_volume">提示音音量</string>
     <string name="controls_optimized_charging">优化电池充电</string>
     <string name="controls_disconnect">断开 AirPods 连接</string>
-    <string name="eq_banner_yielded_hearing">检测到 AirPods 听力辅助媒体增强已开启，已自动暂停 Auto-EQ。</string>
-    <string name="eq_action_keep_active">继续开启</string>
     <string name="eq_hardware_stack_warning">AirPods 硬件 3 段均衡已开启，可能与 Auto-EQ 叠加。</string>
     <string name="eq_hardware_flatten">拉平</string>
     <string name="settings_ca_pause_music">说话时暂停媒体</string>
@@ -405,6 +347,5 @@
     <string name="settings_qs_click">快捷磁贴点击行为</string>
     <string name="settings_qs_cycle">循环切换模式</string>
     <string name="settings_qs_sheet">打开控制面板</string>
-    <string name="settings_yield_hearing_assist">听力辅助时暂停 Auto-EQ</string>
     <string name="settings_widget_phone_battery">小组件显示手机电量</string>
 </resources>

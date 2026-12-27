@@ -40,7 +40,6 @@ object PodsRepository {
     var onSendAacpPacket: ((ByteArray) -> Unit)? = null
     var onSetHeadTracking: ((Boolean) -> Unit)? = null
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
-    var onCameraShutterTrigger: ((StemPressType, StemPressBudType) -> Unit)? = null
     var onLaunchAssistant: (() -> Unit)? = null
     var onDisconnectRequested: (() -> Unit)? = null
     var onRenameAlias: ((String) -> Unit)? = null
@@ -147,17 +146,14 @@ object PodsRepository {
         if (after.leftPressAndHold != before.leftPressAndHold || after.rightPressAndHold != before.rightPressAndHold) {
             val rightCode = StemPressActionWire.toCode(after.rightPressAndHold)
             val leftCode = StemPressActionWire.toCode(after.leftPressAndHold)
-            if (rightCode != null && leftCode != null) {
-                emitAacp(
-                    AacpPacketCodec.encodeClickHoldMode(
-                        rightMode = rightCode,
-                        leftMode = leftCode,
-                    ),
-                )
-            }
+            emitAacp(
+                AacpPacketCodec.encodeClickHoldMode(
+                    rightMode = rightCode,
+                    leftMode = leftCode,
+                ),
+            )
             emitAacp(
                 AacpPacketCodec.encodeStemConfig(
-                    singleCustomized = after.cameraControlEnabled,
                     longCustomized = after.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
                         after.rightPressAndHold != StemPressAction.NOISE_CONTROL,
                 ),
@@ -221,17 +217,6 @@ object PodsRepository {
                 _state.update { it.copy(controls = it.controls.copy(lastHeadGesture = null)) }
             }
             DiagnosticsLog.log("Head", "Head gestures → ${after.headGesturesEnabled}")
-        }
-        if (after.cameraControlEnabled != before.cameraControlEnabled) {
-            AppSettings.set(AppSettings.cameraControlEnabled, after.cameraControlEnabled)
-            emitAacp(
-                AacpPacketCodec.encodeStemConfig(
-                    singleCustomized = after.cameraControlEnabled,
-                    longCustomized = after.leftPressAndHold != StemPressAction.NOISE_CONTROL ||
-                        after.rightPressAndHold != StemPressAction.NOISE_CONTROL,
-                ),
-            )
-            DiagnosticsLog.log("Pods", "Stem camera trigger → ${after.cameraControlEnabled}")
         }
         if (after.headTrackingEnabled != before.headTrackingEnabled) {
             if (!after.headTrackingEnabled) {
@@ -335,21 +320,16 @@ object PodsRepository {
                     }
                 }
             }
-            ControlCommandId.STEM_CONFIG -> {
-                val singleCustomized = (uFirst and 0x01) != 0
-                _state.update { it.copy(controls = it.controls.copy(cameraControlEnabled = singleCustomized)) }
-            }
             else -> Unit
         }
     }
 
     /** Hydrates local persisted control preferences on startup without emitting AACP packets. */
-    fun hydrateLocalControls(headGestures: Boolean, cameraControl: Boolean) {
+    fun hydrateLocalControls(headGestures: Boolean) {
         _state.update {
             it.copy(
                 controls = it.controls.copy(
                     headGesturesEnabled = headGestures,
-                    cameraControlEnabled = cameraControl,
                 ),
             )
         }
@@ -512,12 +492,6 @@ object PodsRepository {
 
     fun onStemPress(type: StemPressType, bud: StemPressBudType): Boolean {
         return when (type) {
-            StemPressType.SINGLE_PRESS -> {
-                if (!_state.value.controls.cameraControlEnabled) return false
-                DiagnosticsLog.log("Stem", "Camera shutter triggered ($type on $bud)")
-                onCameraShutterTrigger?.invoke(type, bud)
-                true
-            }
             StemPressType.LONG_PRESS -> {
                 val c = _state.value.controls
                 val action = if (bud == StemPressBudType.LEFT) c.leftPressAndHold else c.rightPressAndHold
@@ -525,7 +499,6 @@ object PodsRepository {
                 when (action) {
                     StemPressAction.NOISE_CONTROL -> cycleListeningMode()
                     StemPressAction.DIGITAL_ASSISTANT -> onLaunchAssistant?.invoke()
-                    StemPressAction.OFF -> Unit
                 }
                 true
             }

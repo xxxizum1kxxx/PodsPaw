@@ -48,7 +48,7 @@ class PodsRepositoryWiringTest {
         PodsRepository.onStateUpdatedForNotification = { notifCalls++ }
         // Reset controls deterministically without emitting wire packets.
         PodsRepository.onConnected("AirPods Pro 2", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro2USBC)
-        PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
+        PodsRepository.hydrateLocalControls(headGestures = true)
         sentAacp.clear()
         persistCalls = 0
         notifCalls = 0
@@ -57,10 +57,9 @@ class PodsRepositoryWiringTest {
     @After
     fun tearDown() {
         PodsRepository.onSendAacpPacket = null
-        PodsRepository.onCameraShutterTrigger = null
         PodsRepository.onPersistEqState = null
         PodsRepository.onStateUpdatedForNotification = null
-        PodsRepository.hydrateLocalControls(headGestures = true, cameraControl = false)
+        PodsRepository.hydrateLocalControls(headGestures = true)
         PodsRepository.onDisconnected()
         PodsRepository.autoEq.updateTilt { PersonalTiltConfig() }
     }
@@ -102,7 +101,6 @@ class PodsRepositoryWiringTest {
                 volumeSwipeSpeed = nextSwipeSpeed,
                 crownRotationReversed = !prevCrown,
                 muteCallAction = nextMuteAction,
-                cameraControlEnabled = true,
             )
         }
 
@@ -140,9 +138,9 @@ class PodsRepositoryWiringTest {
         assertEquals(65.toByte(), chimePayload[0])
         assertEquals(0x50.toByte(), chimePayload[1])
 
-        // Verify STEM_CONFIG includes singleCustomized (0x01) for cameraControlEnabled
+        // Verify STEM_CONFIG includes longCustomized (0x08) for DIGITAL_ASSISTANT press-and-hold
         val stemPayloads = cmds.filter { it.first == ControlCommandId.STEM_CONFIG }.map { it.second[0].toInt() }
-        assertTrue("Expected singleCustomized bit (0x01) in STEM_CONFIG", stemPayloads.any { (it and 0x01) != 0 })
+        assertTrue("Expected longCustomized bit (0x08) in STEM_CONFIG", stemPayloads.any { (it and 0x08) != 0 })
 
         // Verify 2-byte CLICK_HOLD_MODE (byte 0 = right, byte 1 = left)
         val clickHoldPayload = cmds.last { it.first == ControlCommandId.CLICK_HOLD_MODE }.second
@@ -209,9 +207,8 @@ class PodsRepositoryWiringTest {
         PodsRepository.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE_CONFIGS, byteArrayOf(0x0A))
         PodsRepository.applyRemoteControlCommand(ControlCommandId.SLEEP_DETECTION_CONFIG, byteArrayOf(0x01))
         PodsRepository.applyRemoteControlCommand(ControlCommandId.CROWN_ROTATION_DIRECTION, byteArrayOf(0x01))
-        PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_MODE, byteArrayOf(0x03, 0x02))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CLICK_HOLD_MODE, byteArrayOf(0x01, 0x05))
         PodsRepository.applyRemoteControlCommand(ControlCommandId.CALL_MANAGEMENT_CONFIG, byteArrayOf(0x00, 0x02))
-        PodsRepository.applyRemoteControlCommand(ControlCommandId.STEM_CONFIG, byteArrayOf(0x01))
 
         assertTrue("Remote sync must never echo AACP packets", sentAacp.isEmpty())
 
@@ -231,11 +228,10 @@ class PodsRepositoryWiringTest {
         assertEquals(0x0A, s.controls.listeningCycleMask)
         assertTrue(s.controls.pauseOnSleep)
         assertTrue(s.controls.crownRotationReversed)
-        assertEquals(StemPressAction.OFF, s.controls.rightPressAndHold)
+        assertEquals(StemPressAction.NOISE_CONTROL, s.controls.rightPressAndHold)
         assertEquals(StemPressAction.DIGITAL_ASSISTANT, s.controls.leftPressAndHold)
         assertEquals(1, s.controls.muteCallAction)
         assertEquals(0, s.controls.endCallAction)
-        assertTrue(s.controls.cameraControlEnabled)
     }
 
     @Test
@@ -268,29 +264,15 @@ class PodsRepositoryWiringTest {
         val clickHoldPayload = controlPackets().last { it.first == ControlCommandId.CLICK_HOLD_MODE }.second
         assertEquals(5.toByte(), clickHoldPayload[0]) // right = DIGITAL_ASSISTANT
         assertEquals(5.toByte(), clickHoldPayload[1]) // left = DIGITAL_ASSISTANT preserved
-
-        sentAacp.clear()
-        PodsRepository.updateControls { it.copy(rightPressAndHold = StemPressAction.OFF) }
-        // Software-only OFF must NOT send invalid code 3 via CLICK_HOLD_MODE, only STEM_CONFIG(longCustomized=true).
-        assertTrue(controlPackets().none { it.first == ControlCommandId.CLICK_HOLD_MODE })
         val stem = controlPackets().last { it.first == ControlCommandId.STEM_CONFIG }.second
         assertTrue((stem[0].toInt() and 0x08) != 0)
     }
 
     @Test
-    fun cameraControlEnabledGatesStemPressShutterHandling() {
-        val triggered = mutableListOf<Pair<StemPressType, StemPressBudType>>()
-        PodsRepository.onCameraShutterTrigger = { type, bud -> triggered += type to bud }
-
-        PodsRepository.updateControls { it.copy(cameraControlEnabled = false) }
+    fun longPressDispatchesConfiguredActionAndIgnoresSinglePress() {
         assertFalse(PodsRepository.onStemPress(StemPressType.SINGLE_PRESS, StemPressBudType.RIGHT))
-        assertTrue(triggered.isEmpty())
 
-        PodsRepository.updateControls { it.copy(cameraControlEnabled = true) }
-        assertTrue(PodsRepository.onStemPress(StemPressType.SINGLE_PRESS, StemPressBudType.RIGHT))
-        assertEquals(listOf(StemPressType.SINGLE_PRESS to StemPressBudType.RIGHT), triggered)
-
-        // LONG_PRESS now executes configured per-bud action (NOISE_CONTROL cycles mode, DIGITAL_ASSISTANT launches assistant)
+        // LONG_PRESS executes configured per-bud action (NOISE_CONTROL cycles mode, DIGITAL_ASSISTANT launches assistant)
         var assistantLaunched = 0
         PodsRepository.onLaunchAssistant = { assistantLaunched++ }
         PodsRepository.updateControls {

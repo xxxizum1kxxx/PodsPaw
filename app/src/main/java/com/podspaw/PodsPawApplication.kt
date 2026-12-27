@@ -39,7 +39,6 @@ class PodsPawApplication : Application() {
         // Hydrate persisted local controls
         PodsRepository.hydrateLocalControls(
             headGestures = AppSettings.headGesturesEnabled.value,
-            cameraControl = AppSettings.cameraControlEnabled.value,
         )
 
         refreshCompatibilityState()
