@@ -478,13 +478,6 @@ object PodsRepository {
                 current.copy(
                     bleLidOpen = status.lidOpen,
                     bleExactPrecision = status.exactPrecision,
-                    leftBattery = bleLeft ?: current.leftBattery,
-                    rightBattery = bleRight ?: current.rightBattery,
-                    caseBattery = bleCase ?: current.caseBattery,
-                    earDetection = EarDetectionState(
-                        leftInEar = status.leftInEar,
-                        rightInEar = status.rightInEar,
-                    ),
                 )
             }
         }

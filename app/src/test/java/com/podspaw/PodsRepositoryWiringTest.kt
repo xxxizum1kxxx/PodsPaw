@@ -460,6 +460,33 @@ class PodsRepositoryWiringTest {
     }
 
     @Test
+    fun bleProximityUpdateDoesNotPopulateBatteryWhileDisconnected() {
+        PodsRepository.onDisconnected()
+        PodsRepository.onBleProximityUpdate(
+            BleProximityStatus(
+                address = "AA:BB:CC:11:22:33",
+                modelName = "AirPods Pro 3",
+                leftBattery = 100,
+                rightBattery = 100,
+                caseBattery = 65,
+                leftCharging = false,
+                rightCharging = false,
+                caseCharging = false,
+                leftInEar = true,
+                rightInEar = true,
+                lidOpen = true,
+                exactPrecision = true,
+            ),
+        )
+        val s = PodsRepository.state.value
+        assertFalse(s.isConnected)
+        assertFalse(s.leftBattery.isAvailable)
+        assertFalse(s.rightBattery.isAvailable)
+        assertFalse(s.caseBattery.isAvailable)
+        assertTrue(s.bleLidOpen)
+    }
+
+    @Test
     fun onDisconnectedResetsHeadTrackingStateAndOrientation() {
         PodsRepository.updateControls { it.copy(headTrackingEnabled = true) }
         PodsRepository.onHeadOrientation(

@@ -297,7 +297,7 @@ fun DashboardScreen(
             contentPadding = PaddingValues(
                 start = 20.dp, end = 20.dp, top = 16.dp, bottom = bottomInset + 28.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item(key = "header") { CalmHomeHeader(compact = false) }
             item(key = "stage") { CalmModeStageSection(compact = false) }
@@ -514,7 +514,7 @@ private fun CalmModeStageSection(compact: Boolean) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 22.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
     ) {
         BreathingModeStage(
             mode = slice.listeningMode,
@@ -524,14 +524,14 @@ private fun CalmModeStageSection(compact: Boolean) {
             auraTintEnabled = auraTintEnabled,
             availableModes = supportedModes,
             onSelectMode = { PodsRepository.setListeningMode(it) },
-            size = if (compact) 156.dp else 232.dp,
+            size = if (compact) 152.dp else 208.dp,
             modifier = Modifier.seamGraphic(),
         )
 
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = if (compact) 76.dp else 96.dp),
+                .heightIn(min = if (compact) 72.dp else 84.dp),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(

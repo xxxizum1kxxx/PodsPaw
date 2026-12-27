@@ -80,7 +80,7 @@ fun BreathingModeStage(
     val haptics = LocalHapticFeedback.current
     val isConnecting = connecting && !connected
     val (targetFill, targetContent) = if (isConnecting) {
-        scheme.secondaryContainer to scheme.onSecondaryContainer
+        scheme.primaryContainer to scheme.onPrimaryContainer
     } else {
         modeStageColors(
             mode = mode,
