@@ -408,6 +408,17 @@ object PodsRepository {
         notifyObserver()
     }
 
+    fun cacheConfirmedModel(address: String?, modelNumber: String?) {
+        val matched = AirPodsModels.findByModelNumber(modelNumber) ?: return
+        AppSettings.set(AppSettings.lastDeviceModel, matched.id)
+        if (!address.isNullOrBlank()) {
+            AppSettings.set(
+                AppSettings.deviceModelsByAddress,
+                DeviceModelCache.upsert(AppSettings.deviceModelsByAddress.value, address, matched.id),
+            )
+        }
+    }
+
     fun onDeviceInfoReceived(info: AirPodsDeviceInfo) {
         val matched = AirPodsModels.findByModelNumber(info.modelNumber) ?: _state.value.model
         _state.update {
@@ -424,14 +435,7 @@ object PodsRepository {
                 rightSerialNumber = info.rightSerialNumber.ifBlank { it.rightSerialNumber },
             )
         }
-        AppSettings.set(AppSettings.lastDeviceModel, matched.id)
-        val currentAddress = _state.value.deviceAddress
-        if (!currentAddress.isNullOrBlank()) {
-            AppSettings.set(
-                AppSettings.deviceModelsByAddress,
-                DeviceModelCache.upsert(AppSettings.deviceModelsByAddress.value, currentAddress, matched.id),
-            )
-        }
+        cacheConfirmedModel(_state.value.deviceAddress, info.modelNumber)
         autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = matched.eqModelKey)
         DiagnosticsLog.log("Pods", "Info: ${info.modelNumber} fw=${info.version1} → ${matched.shortName}")
         notifyObserver()

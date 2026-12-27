@@ -25,6 +25,7 @@ import android.media.audiofx.AudioEffect
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -32,6 +33,7 @@ import com.podspaw.R
 import com.podspaw.audio.engine.ActiveMediaSessionTracker
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.ConnectionState
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
@@ -44,8 +46,10 @@ import com.podspaw.protocol.BluetoothEventCoordinator
 import com.podspaw.protocol.ListeningMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -70,6 +74,8 @@ class PodsService : Service() {
     private lateinit var sessionTracker: ActiveMediaSessionTracker
     private lateinit var bluetoothCoordinator: BluetoothEventCoordinator
     private val pendingDevicesByAddress = HashMap<String, BluetoothDevice>()
+    private val lastAutoA2dpConnectElapsedByAddress = HashMap<String, Long>()
+    private var manualReconnectTimeoutJob: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var isForeground = false
     @Volatile private var serviceDestroyed = false
@@ -211,34 +217,137 @@ class PodsService : Service() {
         return runCatching { adapter.getRemoteDevice(address) }.getOrNull()
     }
 
+    private fun cancelManualReconnectTimeout() {
+        manualReconnectTimeoutJob?.cancel()
+        manualReconnectTimeoutJob = null
+    }
+
+    /**
+     * Initiates system `BluetoothA2dp.connect(device)` via reflection (matching LibrePods
+     * `AirPodsService.connectAudio`). Verified on Android 12–17 `A2dpServiceBinder.connect`
+     * to require only `BLUETOOTH_CONNECT` (`enforcePrivileged = false`), pulling audio onto
+     * Android even when Apple H2 firmware passively holds BR/EDR ACL for an iCloud peer.
+     */
+    @SuppressLint("MissingPermission")
+    private fun requestA2dpConnect(
+        device: BluetoothDevice,
+        force: Boolean = false,
+        onBlockedByRom: (() -> Unit)? = null,
+    ) {
+        if (serviceDestroyed) return
+        if (!BluetoothAacpClient.hasBluetoothConnectPermission(this)) return
+        val address = device.address ?: return
+        val norm = address.uppercase(Locale.US)
+        val now = SystemClock.elapsedRealtime()
+        if (!force) {
+            synchronized(lastAutoA2dpConnectElapsedByAddress) {
+                val prev = lastAutoA2dpConnectElapsedByAddress[norm] ?: 0L
+                if (now - prev < AUTO_A2DP_CONNECT_COOLDOWN_MS) return
+                lastAutoA2dpConnectElapsedByAddress[norm] = now
+            }
+        }
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
+        if (!adapter.isEnabled) return
+
+        val listener = object : BluetoothProfile.ServiceListener {
+            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+                try {
+                    if (serviceDestroyed) return
+                    val state = runCatching { proxy.getConnectionState(device) }
+                        .getOrDefault(BluetoothProfile.STATE_DISCONNECTED)
+                    if (state == BluetoothProfile.STATE_CONNECTED) {
+                        cancelManualReconnectTimeout()
+                        rememberDevice(device)
+                        aacpClient.connect(device, silentProbe = false)
+                        return
+                    }
+                    if (state == BluetoothProfile.STATE_CONNECTING) {
+                        DiagnosticsLog.log("Service", "A2DP already connecting ($address)")
+                        return
+                    }
+                    val result = runCatching {
+                        val connectMethod = proxy.javaClass.getMethod("connect", BluetoothDevice::class.java)
+                        connectMethod.invoke(proxy, device) as? Boolean ?: false
+                    }
+                    result.onSuccess { ok ->
+                        DiagnosticsLog.log("Service", "Requested A2DP audio connect ($address, force=$force) -> $ok")
+                    }.onFailure { t ->
+                        val cause = t.cause ?: t
+                        DiagnosticsLog.log("Service", "A2DP connect reflection blocked ($address): ${cause.message}")
+                        if (force && cause is SecurityException) {
+                            onBlockedByRom?.invoke()
+                        }
+                    }
+                } finally {
+                    runCatching { adapter.closeProfileProxy(profile, proxy) }
+                }
+            }
+
+            override fun onServiceDisconnected(profile: Int) = Unit
+        }
+        runCatching { adapter.getProfileProxy(applicationContext, listener, BluetoothProfile.A2DP) }
+            .onFailure { t ->
+                DiagnosticsLog.log("Service", "getProfileProxy(A2DP) for connect failed: ${t.message}")
+            }
+    }
+
     @SuppressLint("MissingPermission")
     private fun handleManualReconnect() {
         DiagnosticsLog.log("Service", "Reconnect requested")
+        cancelManualReconnectTimeout()
         queryConnectedProfiles(
             userInitiated = true,
             onNoActiveAudioProfile = {
-                DiagnosticsLog.log(
-                    "Service",
-                    "Reconnect skipped: AirPods audio (A2DP/HFP) not connected; opening Bluetooth settings",
-                )
-                aacpClient.cancel(deviceAddress = null, stopBle = false)
+                val paired = aacpClient.findPairedAirPods()
+                if (paired == null) {
+                    aacpClient.evaluateInitialConnectionState()
+                    serviceScope.launch { syncSurface() }
+                    return@queryConnectedProfiles
+                }
+                rememberDevice(paired)
+                val model = PodsRepository.resolveInitialModel(paired.address, paired.name)
                 if (!PodsRepository.state.value.previewDemoMode) {
-                    PodsRepository.onDisconnected(DisconnectReason.NONE)
+                    PodsRepository.onConnecting(paired.name ?: model.shortName, paired.address, model)
                 }
-                serviceScope.launch {
-                    Toast.makeText(
-                        applicationContext,
-                        R.string.reconnect_connect_bt_audio_toast,
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    runCatching {
-                        startActivity(
-                            Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
+                aacpClient.connect(paired, silentProbe = true)
+                manualReconnectTimeoutJob = serviceScope.launch {
+                    delay(MANUAL_RECONNECT_TIMEOUT_MS)
+                    if (!PodsRepository.state.value.isConnected &&
+                        PodsRepository.state.value.connectionState == ConnectionState.CONNECTING
+                    ) {
+                        DiagnosticsLog.log("Service", "Manual A2DP reconnect timed out (${paired.address})")
+                        aacpClient.cancel(paired.address, stopBle = false)
+                        if (!PodsRepository.state.value.previewDemoMode) {
+                            PodsRepository.onDisconnected(DisconnectReason.CONNECTION_FAILED)
+                        }
+                        syncSurface()
                     }
-                    syncSurface()
                 }
+                requestA2dpConnect(
+                    device = paired,
+                    force = true,
+                    onBlockedByRom = {
+                        cancelManualReconnectTimeout()
+                        aacpClient.cancel(paired.address, stopBle = false)
+                        if (!PodsRepository.state.value.previewDemoMode) {
+                            PodsRepository.onDisconnected(DisconnectReason.NONE)
+                        }
+                        serviceScope.launch {
+                            Toast.makeText(
+                                applicationContext,
+                                R.string.reconnect_connect_bt_audio_toast,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            runCatching {
+                                startActivity(
+                                    Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                            syncSurface()
+                        }
+                    },
+                )
             },
         )
     }
@@ -279,6 +388,7 @@ class PodsService : Service() {
                             if (matchedAudioDevice.compareAndSet(false, true)) {
                                 rememberDevice(airPodsDevice)
                                 if (userInitiated) {
+                                    cancelManualReconnectTimeout()
                                     aacpClient.reconnectDevice(airPodsDevice)
                                 } else {
                                     bluetoothCoordinator.onProfileConnectedDevices(candidates, connectedProfile)
@@ -328,6 +438,7 @@ class PodsService : Service() {
         aacpClient = BluetoothAacpClient(
             context = this,
             onConversationAwareness = { status -> mediaController.onConversationAwarenessStatus(status) },
+            onInEarWhileAudioDisconnected = { device -> requestA2dpConnect(device, force = false) },
         )
         headGestureCallController = HeadGestureCallController(
             context = this,
@@ -337,11 +448,18 @@ class PodsService : Service() {
         bluetoothCoordinator = BluetoothEventCoordinator(
             isAutoConnectEnabled = { AppSettings.autoConnectEnabled.value },
             onConnectDevice = { address ->
+                cancelManualReconnectTimeout()
                 resolveDevice(address)?.let { device ->
-                    aacpClient.connect(device)
+                    aacpClient.connect(device, silentProbe = false)
+                }
+            },
+            onSilentProbeDevice = { address ->
+                resolveDevice(address)?.let { device ->
+                    aacpClient.connect(device, silentProbe = true)
                 }
             },
             onDisconnectDevice = { address ->
+                cancelManualReconnectTimeout()
                 DiagnosticsLog.log("Service", "Bluetooth disconnected/off (${address ?: "adapter"})")
                 if (address == null) {
                     aacpClient.onBluetoothOff()
@@ -600,6 +718,8 @@ class PodsService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val AUTO_A2DP_CONNECT_COOLDOWN_MS = 4_000L
+        private const val MANUAL_RECONNECT_TIMEOUT_MS = 6_500L
         const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
         const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
         const val EXTRA_MODE_CODE = "mode_code"

@@ -21,6 +21,7 @@ class BluetoothEventCoordinator(
     private val isAirPodsCandidate: (name: String?, uuids: Collection<UUID>?) -> Boolean =
         BluetoothAacpClient::isAirPodsCandidate,
     private val onConnectDevice: (address: String) -> Unit,
+    private val onSilentProbeDevice: (address: String) -> Unit = {},
     private val onDisconnectDevice: (address: String?) -> Unit,
     private val onQueryActiveProfiles: () -> Unit,
 ) {
@@ -29,13 +30,21 @@ class BluetoothEventCoordinator(
     private fun normalize(address: String): String = address.trim().uppercase(Locale.US)
 
     /**
-     * Bare BR/EDR ACL wakes can occur while AirPods sit inside a closed charging case without
-     * attaching A2DP/HFP. Query active audio profiles instead of blindly opening L2CAP.
+     * When Apple H2 AirPods are also paired to an iCloud device, opening the case or wearing them
+     * establishes BR/EDR ACL to Android without initiating A2DP. Run a silent background AACP
+     * probe (without changing UI state) so putting a bud in-ear triggers `BluetoothA2dp.connect`,
+     * while closed-case housekeeping ACL wakes stay completely invisible.
      */
     fun onAclConnected(candidate: BluetoothDeviceCandidate): Boolean {
         if (!isAutoConnectEnabled()) return false
         if (!isAirPodsCandidate(candidate.name, candidate.uuids)) return false
-        onQueryActiveProfiles()
+        val norm = normalize(candidate.address)
+        if (connectedProfilesByAddress[norm].isNullOrEmpty()) {
+            onSilentProbeDevice(candidate.address)
+            onQueryActiveProfiles()
+        } else {
+            onConnectDevice(candidate.address)
+        }
         return true
     }
 

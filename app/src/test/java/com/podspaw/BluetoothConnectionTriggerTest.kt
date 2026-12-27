@@ -102,12 +102,14 @@ class BluetoothConnectionTriggerTest {
     }
 
     @Test
-    fun bareAclConnectedQueriesActiveProfilesWithoutDirectlyConnecting() = runTest {
-        var attemptCalls = 0
+    fun bareAclConnectedStartsSilentProbeAndQueriesProfilesWithoutVisibleConnect() = runTest {
+        var visibleConnectCalls = 0
+        var silentProbeCalls = 0
         var profileQueries = 0
         val coordinator = BluetoothEventCoordinator(
             isAutoConnectEnabled = { true },
-            onConnectDevice = { attemptCalls++ },
+            onConnectDevice = { visibleConnectCalls++ },
+            onSilentProbeDevice = { silentProbeCalls++ },
             onDisconnectDevice = {},
             onQueryActiveProfiles = { profileQueries++ },
         )
@@ -118,10 +120,11 @@ class BluetoothConnectionTriggerTest {
             uuids = listOf(BluetoothAacpClient.APPLE_AAP_UUID),
         )
 
-        // Closed-case housekeeping ACL without A2DP/HFP triggers a profile check, never direct L2CAP.
+        // Bare BR/EDR ACL starts a silent background probe + profile query, never a visible connect.
         assertTrue(coordinator.onAclConnected(airPods))
+        assertEquals(1, silentProbeCalls)
         assertEquals(1, profileQueries)
-        assertEquals(0, attemptCalls)
+        assertEquals(0, visibleConnectCalls)
     }
 
     @Test

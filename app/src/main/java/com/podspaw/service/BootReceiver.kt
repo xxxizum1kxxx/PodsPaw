@@ -28,7 +28,7 @@ class BootReceiver : BroadcastReceiver() {
             BluetoothDevice.ACTION_ACL_CONNECTED -> {
                 val device = extractBluetoothDevice(intent) ?: return
                 if (BluetoothAacpClient.isAirPodsDevice(device)) {
-                    PodsService.startIfNeeded(context)
+                    PodsService.startForDevice(context, device)
                 }
             }
         }
