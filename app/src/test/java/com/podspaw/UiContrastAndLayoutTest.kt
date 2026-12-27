@@ -4,7 +4,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import com.podspaw.feature.dashboard.ADAPTIVE_STRENGTH_DEFAULT
 import com.podspaw.feature.dashboard.listeningModeButtonWeight
+import com.podspaw.feature.dashboard.snapAdaptiveStrength
 import com.podspaw.feature.dashboard.verticalModeButtonShapes
 import com.podspaw.feature.dashboard.verticalModeColumnWidth
 import com.podspaw.protocol.ListeningMode
@@ -143,5 +145,23 @@ class UiContrastAndLayoutTest {
         assertTrue("CJK mode column should be narrower than English column", cjkStandard < enStandard)
         assertTrue("Compact mode column should stay narrower than standard", cjkCompact < cjkStandard)
         assertTrue("CJK mode column should stay sleek (<= 110dp)", cjkStandard.value <= 110f)
+    }
+
+    @Test
+    fun adaptiveStrengthSnapsToFiftyWithinCenterDetent() {
+        listOf(47.5f, 48.2f, 49.9f, 50f, 50.4f, 52.5f).forEach { raw ->
+            assertEquals(
+                "Expected $raw to snap to $ADAPTIVE_STRENGTH_DEFAULT",
+                ADAPTIVE_STRENGTH_DEFAULT,
+                snapAdaptiveStrength(raw),
+            )
+        }
+        assertEquals(47, snapAdaptiveStrength(47.4f))
+        assertEquals(53, snapAdaptiveStrength(52.6f))
+        assertEquals(0, snapAdaptiveStrength(-5f))
+        assertEquals(0, snapAdaptiveStrength(0f))
+        assertEquals(0, snapAdaptiveStrength(0.4f))
+        assertEquals(100, snapAdaptiveStrength(99.6f))
+        assertEquals(100, snapAdaptiveStrength(105f))
     }
 }

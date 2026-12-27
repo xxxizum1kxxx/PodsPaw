@@ -133,6 +133,8 @@ import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Immutable
 internal data class HeroStageSlice(
@@ -815,6 +817,7 @@ private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
         ) + fadeOut(YoinMotion.fastEffectsSpec()),
     ) {
         val scope = rememberCoroutineScope()
+        val haptic = LocalHapticFeedback.current
         var localStrength by remember { mutableIntStateOf(slice.adaptiveStrength) }
         var isDragging by remember { mutableStateOf(false) }
         LaunchedEffect(slice.adaptiveStrength) {
@@ -845,10 +848,16 @@ private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
             Slider(
                 value = localStrength.toFloat(),
                 onValueChange = { raw ->
-                    val next = raw.toInt()
+                    val next = snapAdaptiveStrength(raw)
+                    val enteredDetent = next == ADAPTIVE_STRENGTH_DEFAULT && localStrength != ADAPTIVE_STRENGTH_DEFAULT
                     isDragging = true
-                    localStrength = next
-                    coalescer.onValueChanged(next)
+                    if (next != localStrength) {
+                        localStrength = next
+                        coalescer.onValueChanged(next)
+                        if (enteredDetent) {
+                            haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        }
+                    }
                 },
                 onValueChangeFinished = {
                     isDragging = false
@@ -1242,6 +1251,22 @@ internal fun supportedListeningModes(
             add(ListeningMode.ADAPTIVE)
         }
         add(ListeningMode.ANC)
+    }
+}
+
+internal const val ADAPTIVE_STRENGTH_DEFAULT = 50
+internal const val ADAPTIVE_STRENGTH_SNAP_RADIUS = 2.5f
+
+/**
+ * Quantizes raw Adaptive strength slider input (`0f..100f`) into `0..100` with a 50% center
+ * magnetic detent matching the ~2.5% half-width snap zone of the Auto-EQ personal-tilt sliders.
+ */
+internal fun snapAdaptiveStrength(raw: Float): Int {
+    val clamped = raw.coerceIn(0f, 100f)
+    return if (abs(clamped - ADAPTIVE_STRENGTH_DEFAULT) <= ADAPTIVE_STRENGTH_SNAP_RADIUS) {
+        ADAPTIVE_STRENGTH_DEFAULT
+    } else {
+        clamped.roundToInt()
     }
 }
 
