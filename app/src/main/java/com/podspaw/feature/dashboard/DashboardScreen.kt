@@ -12,7 +12,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -543,18 +542,11 @@ private fun CalmModeStageSection(compact: Boolean) {
 
     val config = LocalConfiguration.current
     val tightHero = compact || config.screenWidthDp < 380 || config.screenHeightDp < 840
-    val adaptiveSliderVisible = slotPhase == HeroSlotPhase.CONNECTED &&
-        supportsAdaptiveStrengthSlider(slice.model.capabilities, slice.listeningMode)
-    val targetStageSize = when {
+    val stageSize = when {
         compact -> 148.dp
-        tightHero -> if (adaptiveSliderVisible) 164.dp else 184.dp
-        else -> if (adaptiveSliderVisible) 192.dp else 216.dp
+        tightHero -> 176.dp
+        else -> 208.dp
     }
-    val stageSize by animateDpAsState(
-        targetValue = targetStageSize,
-        animationSpec = YoinMotion.defaultSpatialSpec(),
-        label = "heroStageSize",
-    )
     val maxModeLabelLength = listOf(
         stringResource(R.string.mode_off),
         stringResource(R.string.mode_transparency_short),
@@ -808,13 +800,14 @@ private fun ModeControlStack(compact: Boolean) {
     }
 }
 
-/** Inline Adaptive strength slider card isolated in its own slice below the side-by-side mode hero. */
+/** Inline borderless Adaptive strength slider isolated in its own slice below the mode hero. */
 @Composable
 private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
     val slice = rememberPodsSlice(PodsUiState::toListeningModeSlice)
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
-    // Critically damped effects spring + symmetric top padding matches section spacing cleanly.
+    // Critically damped effects spring + symmetric top padding keeps spacing optically balanced
+    // between the floating mode stage above and the battery card below without any outer box border.
     AnimatedVisibility(
         visible = supportsAdaptiveStrengthSlider(slice.capabilities, slice.listeningMode),
         enter = expandVertically(
@@ -837,49 +830,44 @@ private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
                 PodsRepository.setAdaptiveStrength(strength)
             }
         }
-        Surface(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = if (compact) 14.dp else 16.dp)
+                .padding(
+                    start = 6.dp,
+                    end = 6.dp,
+                    top = if (compact) 8.dp else 12.dp,
+                )
                 .graphicsLayer(),
-            shape = ContinuousRoundedCornerShape(22.dp),
-            color = scheme.cardContainerColor(dark),
-            border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.adaptive_strength),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = localStrength.toFloat(),
-                    onValueChange = { raw ->
-                        val next = raw.toInt()
-                        isDragging = true
-                        localStrength = next
-                        coalescer.onValueChanged(next)
-                    },
-                    onValueChangeFinished = {
-                        isDragging = false
-                        coalescer.onValueChangeFinished(localStrength)
-                    },
-                    valueRange = 0f..100f,
-                    colors = SliderDefaults.colors(inactiveTrackColor = scheme.nestedControlContainerColor(dark)),
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "$localStrength",
-                    style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-                    color = scheme.onSurface,
-                )
-            }
+            Text(
+                text = stringResource(R.string.adaptive_strength),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+            )
+            Slider(
+                value = localStrength.toFloat(),
+                onValueChange = { raw ->
+                    val next = raw.toInt()
+                    isDragging = true
+                    localStrength = next
+                    coalescer.onValueChanged(next)
+                },
+                onValueChangeFinished = {
+                    isDragging = false
+                    coalescer.onValueChangeFinished(localStrength)
+                },
+                valueRange = 0f..100f,
+                colors = SliderDefaults.colors(inactiveTrackColor = scheme.nestedControlContainerColor(dark)),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "$localStrength",
+                style = MaterialTheme.typography.labelLarge.withTabularFigures(),
+                color = scheme.onSurface,
+            )
         }
     }
 }
