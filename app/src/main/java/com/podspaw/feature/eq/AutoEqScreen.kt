@@ -865,7 +865,7 @@ private fun EqHeroCard(
     val effectiveShowRaw = isProMode && showRaw && hasRaw
     val effectiveShowTarget = isProMode && showTarget && hasTarget
     val effectiveShowResult = hasRaw
-    val effectiveShowDelta = !hasRaw
+    val effectiveShowDelta = true
     val headerTitle = if (eqSlice.activeProfile.isBuiltIn) {
         "${eqSlice.activeProfile.modelDisplayName} (${eqSlice.activeProfile.localizedFriendlyName()})"
     } else {

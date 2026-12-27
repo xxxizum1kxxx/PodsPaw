@@ -148,7 +148,7 @@
     <string name="eq_tone_warmth">Warmth</string>
     <string name="eq_preset_balanced">Balanced</string>
     <string name="eq_preset_neutral">Neutral</string>
-    <string name="eq_preset_harman">Dynamic (Harman)</string>
+    <string name="eq_preset_harman">Dynamic</string>
     <string name="eq_preset_flat">Flat</string>
     <string name="eq_preset_warm">Warm</string>
     <string name="eq_preset_smooth">Smooth</string>

@@ -148,7 +148,7 @@
     <string name="eq_tone_warmth">暖度</string>
     <string name="eq_preset_balanced">均衡</string>
     <string name="eq_preset_neutral">中性</string>
-    <string name="eq_preset_harman">动感（哈曼）</string>
+    <string name="eq_preset_harman">动感</string>
     <string name="eq_preset_flat">平直</string>
     <string name="eq_preset_warm">温暖</string>
     <string name="eq_preset_smooth">柔和</string>
