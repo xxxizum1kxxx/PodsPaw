@@ -8,6 +8,7 @@ import android.media.AudioPlaybackConfiguration
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.KeyEvent
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
@@ -264,13 +265,36 @@ class EarDetectionMediaController(private val context: Context) {
 
     @Synchronized
     fun launchDigitalAssistant() {
-        val intent = Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching {
-            context.startActivity(intent)
-            DiagnosticsLog.log("Stem", "Launched digital assistant")
-        }.onFailure { t ->
-            DiagnosticsLog.log("Stem", "Assistant launch failed: ${t.message}")
+        val voiceInteraction = runCatching {
+            Settings.Secure.getString(context.contentResolver, "voice_interaction_service")
+        }.getOrNull()
+        val assistantSetting = runCatching {
+            Settings.Secure.getString(context.contentResolver, "assistant")
+        }.getOrNull()
+        val defaultPackage = AssistantIntentResolver.extractPackageName(voiceInteraction, assistantSetting)
+        val specs = AssistantIntentResolver.candidateSpecs(defaultPackage)
+        var lastError: Throwable? = null
+        val pm = context.packageManager
+
+        specs.forEachIndexed { index, spec ->
+            val intent = Intent(spec.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (!spec.packageName.isNullOrBlank()) {
+                intent.setPackage(spec.packageName)
+            }
+            val isLast = index == specs.lastIndex
+            val canResolve = runCatching { intent.resolveActivity(pm) != null }.getOrDefault(false)
+            if (!canResolve && !isLast) return@forEachIndexed
+            val launched = runCatching {
+                context.startActivity(intent)
+                DiagnosticsLog.log(
+                    "Stem",
+                    "Launched digital assistant (${spec.action}, pkg=${spec.packageName ?: "default"})",
+                )
+            }
+            if (launched.isSuccess) return
+            lastError = launched.exceptionOrNull()
         }
+        DiagnosticsLog.log("Stem", "Assistant launch failed: ${lastError?.message ?: "no matching activity"}")
     }
 
     @Synchronized
@@ -328,5 +352,46 @@ class EarDetectionMediaController(private val context: Context) {
 
     companion object {
         private const val VOLUME_RAMP_STEP_MS = 50L
+    }
+}
+
+internal data class AssistantLaunchSpec(
+    val action: String,
+    val packageName: String? = null,
+)
+
+/**
+ * Pure-Kotlin assistant launch ordering so the active default assistant (e.g. Gemini / Google App)
+ * is targeted via `VOICE_ASSIST` / `ASSIST` before falling back to legacy `VOICE_COMMAND`.
+ */
+internal object AssistantIntentResolver {
+    const val ACTION_VOICE_ASSIST = "android.intent.action.VOICE_ASSIST"
+    const val ACTION_ASSIST = "android.intent.action.ASSIST"
+    const val ACTION_VOICE_COMMAND = "android.intent.action.VOICE_COMMAND"
+
+    fun extractPackageName(vararg componentStrings: String?): String? {
+        for (raw in componentStrings) {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) continue
+            val slash = trimmed.indexOf('/')
+            val pkg = if (slash > 0) trimmed.substring(0, slash).trim() else ""
+            if (pkg.isNotEmpty() && pkg.contains('.')) {
+                return pkg
+            }
+        }
+        return null
+    }
+
+    fun candidateSpecs(defaultPackage: String?): List<AssistantLaunchSpec> {
+        val pkg = defaultPackage?.trim()?.takeIf { it.isNotEmpty() }
+        return buildList {
+            if (pkg != null) {
+                add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, pkg))
+                add(AssistantLaunchSpec(ACTION_ASSIST, pkg))
+            }
+            add(AssistantLaunchSpec(ACTION_VOICE_ASSIST, null))
+            add(AssistantLaunchSpec(ACTION_ASSIST, null))
+            add(AssistantLaunchSpec(ACTION_VOICE_COMMAND, null))
+        }
     }
 }
