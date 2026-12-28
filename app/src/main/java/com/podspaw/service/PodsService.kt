@@ -832,7 +832,8 @@ class PodsService : Service() {
 
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
         PodsRepository.onListeningWrite = aacpClient::send
-        PodsRepository.onSetHeadTracking = { enabled -> aacpClient.setHeadTracking(enabled) }
+        PodsRepository.onSetHeadTracking = headGestureCallController::onTrackingPreferenceChanged
+        PodsRepository.onCallPermissionsChanged = headGestureCallController::start
         PodsRepository.onEarDetectionEvent = mediaController::onEarStateChanged
         PodsRepository.onMediaUnavailable = mediaController::reset
         PodsRepository.onHeadGestureDetected = { gesture -> headGestureCallController.onGestureDetected(gesture) }
@@ -843,6 +844,7 @@ class PodsService : Service() {
 
         serviceScope.launch {
             PodsPawApplication.activityVisibility.collect { visible ->
+                if (visible) headGestureCallController.start()
                 aacpClient.onScanVisibilityChanged(visible)
                 val address = session.target ?: return@collect
                 if (visible && !session.suppressed && hasBluetoothPermissions(this@PodsService)) {
@@ -881,6 +883,7 @@ class PodsService : Service() {
         serviceScope.launch {
             var prevConnected = false
             PodsRepository.state.collect { st ->
+                headGestureCallController.onPodsStateChanged(st)
                 if (st.isConnected && !prevConnected) {
                     evaluateAudioRoute()
                 }
@@ -1118,6 +1121,7 @@ class PodsService : Service() {
         PodsRepository.onListeningWrite = null
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSetHeadTracking = null
+        PodsRepository.onCallPermissionsChanged = null
         PodsRepository.onEarDetectionEvent = null
         PodsRepository.onMediaUnavailable = null
         PodsRepository.onHeadGestureDetected = null

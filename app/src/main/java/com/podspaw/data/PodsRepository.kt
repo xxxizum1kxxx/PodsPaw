@@ -54,6 +54,7 @@ object PodsRepository {
 
     var onSendAacpPacket: ((ByteArray) -> Unit)? = null
     var onSetHeadTracking: ((Boolean) -> Unit)? = null
+    var onCallPermissionsChanged: (() -> Unit)? = null
     var onMediaUnavailable: (() -> Unit)? = null
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
     var onDisconnectRequested: (() -> Unit)? = null
@@ -628,6 +629,11 @@ object PodsRepository {
         }
     }
 
+    private fun ControlsConfig.withoutTracking() = copy(
+        headTrackingEnabled = false, headPitchDeg = 0f, headYawDeg = 0f, headRollDeg = 0f,
+        headCalibrated = false, lastHeadGesture = null,
+    )
+
     @Synchronized
     fun finishReading(address: String, failed: Boolean) {
         if (state.value.deviceAddress != address || state.value.previewDemoMode) return
@@ -641,6 +647,7 @@ object PodsRepository {
                 listeningSync = ListeningSync(),
                 connectionState = ConnectionState.DISCONNECTED,
                 links = old.links.copy(reading = false, position = BudPosition.UNKNOWN),
+                controls = old.controls.withoutTracking(),
                 earDetection = EarDetectionState(leftKnown = false, rightKnown = false),
                 disconnectReason = if (failed) DisconnectReason.CONNECTION_FAILED else DisconnectReason.NONE,
             )
@@ -701,7 +708,7 @@ object PodsRepository {
                     position = initialEar?.position() ?: BudPosition.UNKNOWN,
                 ),
                 listeningSync = ListeningSync(previousStereoMode = previousMode),
-                controls = it.controls.copy(ancWithOneBud = false),
+                controls = it.controls.withoutTracking().copy(ancWithOneBud = false),
                 earDetection = initialEar ?: EarDetectionState(leftKnown = false, rightKnown = false),
                 caseStandbyUntil = null,
                 leftBattery = left,
@@ -833,7 +840,7 @@ object PodsRepository {
 
     fun onHeadOrientation(sample: HeadOrientationSample) {
         _state.update {
-            it.copy(
+            if (!it.aacpConnected || it.previewDemoMode) it else it.copy(
                 controls = it.controls.copy(
                     headPitchDeg = sample.pitchDeg,
                     headYawDeg = sample.yawDeg,
@@ -845,7 +852,8 @@ object PodsRepository {
     }
 
     fun onHeadGesture(gesture: HeadGesture) {
-        if (!_state.value.controls.headGesturesEnabled) return
+        val state = _state.value
+        if (!state.aacpConnected || state.previewDemoMode || !state.controls.headGesturesEnabled) return
         _state.update { it.copy(controls = it.controls.copy(lastHeadGesture = gesture)) }
         DiagnosticsLog.log("Head", "Gesture detected: $gesture")
         onHeadGestureDetected?.invoke(gesture)
@@ -890,14 +898,7 @@ object PodsRepository {
                 leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
                 rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
                 caseBattery = caseHistory,
-                controls = it.controls.copy(
-                    headTrackingEnabled = false,
-                    headPitchDeg = 0f,
-                    headYawDeg = 0f,
-                    headRollDeg = 0f,
-                    headCalibrated = false,
-                    lastHeadGesture = null,
-                ),
+                controls = it.controls.withoutTracking(),
             )
         }
         autoEq.onAirPodsConnectionChanged(connected = false, eqModelKey = null)

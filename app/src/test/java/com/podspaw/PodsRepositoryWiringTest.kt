@@ -507,6 +507,24 @@ class PodsRepositoryWiringTest {
     }
 
     @Test
+    fun losingOnlyTheDataChannelClearsTrackingAndIgnoresLateSamples() {
+        PodsRepository.updateControls { it.copy(headTrackingEnabled = true) }
+        val sample = com.podspaw.protocol.HeadOrientationSample(12f, -18f, 5f, calibrated = true)
+        PodsRepository.onHeadOrientation(sample)
+        PodsRepository.onHeadGesture(HeadGesture.NOD_YES)
+        val address = requireNotNull(PodsRepository.state.value.deviceAddress)
+        PodsRepository.finishReading(address, failed = true)
+        PodsRepository.onHeadOrientation(sample)
+        PodsRepository.onHeadGesture(HeadGesture.SHAKE_NO)
+        val state = PodsRepository.state.value
+        assertEquals(address, state.deviceAddress)
+        assertFalse(state.controls.headTrackingEnabled)
+        assertFalse(state.controls.headCalibrated)
+        assertNull(state.controls.lastHeadGesture)
+        assertEquals(0f, state.controls.headPitchDeg, 1e-4f)
+    }
+
+    @Test
     fun onDisconnectedResetsHeadTrackingStateAndOrientation() {
         PodsRepository.updateControls { it.copy(headTrackingEnabled = true) }
         PodsRepository.onHeadOrientation(

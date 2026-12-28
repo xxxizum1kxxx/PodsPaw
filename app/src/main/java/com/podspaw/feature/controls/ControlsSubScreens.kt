@@ -325,7 +325,7 @@ private fun HeadGesturesGroup() {
     val callPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { _ ->
-        // HeadGestureCallController picks up newly granted permissions on next call/service start.
+        PodsRepository.onCallPermissionsChanged?.invoke()
     }
     val gestureNote = slice.lastHeadGesture?.let { gesture ->
         when (gesture) {
@@ -343,7 +343,8 @@ private fun HeadGesturesGroup() {
             checked = expanded,
             onCheckedChange = { v ->
                 PodsRepository.updateControls { it.copy(headGesturesEnabled = v) }
-                if (v && (!HeadGestureCallController.hasReadPhoneStatePermission(context) ||
+                if (v && !PodsRepository.state.value.previewDemoMode &&
+                    (!HeadGestureCallController.hasReadPhoneStatePermission(context) ||
                         !HeadGestureCallController.hasAnswerCallsPermission(context))
                 ) {
                     callPermLauncher.launch(

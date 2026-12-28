@@ -13,7 +13,10 @@ import androidx.core.content.ContextCompat
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.HeadGesture
+import com.podspaw.service.HeadTrackingPolicy.Change
+import com.podspaw.service.HeadTrackingPolicy.Event
 
 /**
  * Coordinates incoming-call head-gesture answering/rejection (nod = accept, shake = decline)
@@ -27,126 +30,116 @@ class HeadGestureCallController(
 ) {
     private val telephonyManager = context.getSystemService(TelephonyManager::class.java)
     private val telecomManager = context.getSystemService(TelecomManager::class.java)
-    private var registered = false
+    private val tracking = HeadTrackingPolicy()
+    private var listener: TelephonyCallback? = null
 
-    @Volatile var isRingingArmed: Boolean = false
-        private set
-    @Volatile var isTestingGestures: Boolean = false
-        private set
+    val isRingingArmed: Boolean get() = tracking.window?.forCall == true
+    val isTestingGestures: Boolean get() = tracking.window?.forCall == false
 
-    private val callStateCallback = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
-        override fun onCallStateChanged(state: Int) {
-            handleCallState(state)
-        }
-    }
+    private fun callPermissionsGranted(): Boolean =
+        hasReadPhoneStatePermission(context) && hasAnswerCallsPermission(context)
 
+    /** Safe to call again after the permission sheet or a visit to Android settings. */
     fun start() {
-        if (registered) return
-        if (!hasReadPhoneStatePermission(context)) {
-            DiagnosticsLog.log("Head", "Call-state listener deferred (READ_PHONE_STATE not granted)")
+        if (!callPermissionsGranted()) {
+            unregister()
+            update(Event.CALL_ENDED)
             return
         }
+        if (listener != null) return
         val tm = telephonyManager ?: return
+        val callback = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+            override fun onCallStateChanged(state: Int) {
+                if (listener === this) handleCallState(state)
+            }
+        }
         runCatching {
-            tm.registerTelephonyCallback(context.mainExecutor, callStateCallback)
-            registered = true
+            tm.registerTelephonyCallback(context.mainExecutor, callback)
+            listener = callback
             DiagnosticsLog.log("Head", "TelephonyCallback registered for head gestures")
         }.onFailure { t ->
             DiagnosticsLog.log("Head", "TelephonyCallback registration failed: ${t.message}")
         }
     }
 
+    private fun unregister() {
+        val callback = listener ?: return
+        listener = null
+        runCatching { telephonyManager?.unregisterTelephonyCallback(callback) }
+    }
+
     fun stop() {
-        isRingingArmed = false
-        isTestingGestures = false
-        if (!registered) return
-        runCatching { telephonyManager?.unregisterTelephonyCallback(callStateCallback) }
-        registered = false
+        unregister()
+        update(Event.STOP)
     }
 
-    fun startGestureTest() {
-        isTestingGestures = true
-        onStartHeadTracking()
-        DiagnosticsLog.log("Head", "Started head gesture test")
+    fun startGestureTest() = update(Event.START_TEST)
+
+    fun stopGestureTest() = update(Event.END_TEST)
+
+    internal fun onPodsStateChanged(state: PodsUiState) {
+        update(Event.REFRESH, state)
     }
 
-    fun stopGestureTest() {
-        if (!isTestingGestures) return
-        isTestingGestures = false
-        if (!PodsRepository.state.value.controls.headTrackingEnabled && !isRingingArmed) {
-            onStopHeadTracking()
+    internal fun onTrackingPreferenceChanged(enabled: Boolean) {
+        val current = PodsRepository.state.value
+        if (current.controls.headTrackingEnabled == enabled) update(Event.REFRESH, current)
+    }
+
+    private fun update(event: Event, state: PodsUiState = PodsRepository.state.value) {
+        when (tracking.update(state, event, callPermission = listener != null)) {
+            Change.START -> onStartHeadTracking()
+            Change.STOP -> onStopHeadTracking()
+            Change.NONE -> Unit
         }
-        DiagnosticsLog.log("Head", "Stopped head gesture test")
     }
 
     internal fun handleCallState(state: Int) {
         when (state) {
             TelephonyManager.CALL_STATE_RINGING -> {
-                val repoState = PodsRepository.state.value
-                if (repoState.links.calls && repoState.aacpConnected && repoState.controls.headGesturesEnabled &&
-                    (repoState.earDetection.leftInEar || repoState.earDetection.rightInEar)
-                ) {
-                    isRingingArmed = true
-                    onStartHeadTracking()
-                    DiagnosticsLog.log("Head", "Armed head gestures for incoming call")
-                }
+                if (callPermissionsGranted()) update(Event.RINGING) else start()
             }
-            TelephonyManager.CALL_STATE_OFFHOOK,
-            TelephonyManager.CALL_STATE_IDLE,
-            -> {
-                if (isRingingArmed) {
-                    isRingingArmed = false
-                    if (!PodsRepository.state.value.controls.headTrackingEnabled && !isTestingGestures) {
-                        onStopHeadTracking()
-                    }
-                    DiagnosticsLog.log("Head", "Disarmed incoming-call head gestures (state=$state)")
+            TelephonyManager.CALL_STATE_OFFHOOK, TelephonyManager.CALL_STATE_IDLE -> update(Event.CALL_ENDED)
+        }
+    }
+
+    fun onGestureDetected(gesture: HeadGesture) {
+        val captured = tracking.window ?: return
+        // Sensor packets arrive on the Bluetooth reader. Serialize decisions with call state callbacks.
+        context.mainExecutor.execute {
+            if (captured !== tracking.window) return@execute
+            update(Event.REFRESH)
+            if (captured !== tracking.window) return@execute
+            if (captured.forCall) {
+                // Release on all paths, including a revoked permission or a call answered elsewhere.
+                update(Event.CALL_ENDED)
+                if (!callPermissionsGranted()) {
+                    unregister()
+                    return@execute
                 }
+                if (!requestCallAction(gesture)) return@execute
             }
+            playFeedbackTone(accepted = gesture == HeadGesture.NOD_YES)
         }
     }
 
     @SuppressLint("MissingPermission")
-    fun onGestureDetected(gesture: HeadGesture) {
-        if (isRingingArmed) {
-            isRingingArmed = false
-            val current = PodsRepository.state.value
-            if (!current.links.calls || !current.aacpConnected || !current.controls.headGesturesEnabled ||
-                !(current.earDetection.leftInEar || current.earDetection.rightInEar)
-            ) return
-            playFeedbackTone(accepted = gesture == HeadGesture.NOD_YES)
-            if (hasAnswerCallsPermission(context)) {
-                val tm = telecomManager
-                runCatching {
-                    when (gesture) {
-                        HeadGesture.NOD_YES -> {
-                            tm?.acceptRingingCall()
-                            DiagnosticsLog.log("Head", "Answered incoming call via NOD_YES")
-                        }
-                        HeadGesture.SHAKE_NO -> {
-                            @Suppress("DEPRECATION")
-                            tm?.endCall()
-                            DiagnosticsLog.log("Head", "Declined incoming call via SHAKE_NO")
-                        }
-                    }
-                }.onFailure { t ->
-                    DiagnosticsLog.log("Head", "Telecom call action failed: ${t.message}")
+    @Suppress("DEPRECATION")
+    private fun requestCallAction(gesture: HeadGesture): Boolean {
+        val telecom = telecomManager ?: return false
+        return runCatching {
+            // Recheck the phone just before acting, since the user could have answered elsewhere.
+            if (telephonyManager?.callState != TelephonyManager.CALL_STATE_RINGING) return false
+            when (gesture) {
+                HeadGesture.NOD_YES -> {
+                    telecom.acceptRingingCall()
+                    true
                 }
-            } else {
-                DiagnosticsLog.log("Head", "ANSWER_PHONE_CALLS not granted; cannot act on $gesture")
+                HeadGesture.SHAKE_NO -> telecom.endCall()
             }
-            if (!PodsRepository.state.value.controls.headTrackingEnabled && !isTestingGestures) {
-                onStopHeadTracking()
-            }
-            return
-        }
-        if (isTestingGestures) {
-            val current = PodsRepository.state.value
-            if (!current.links.calls || !current.aacpConnected || !current.controls.headGesturesEnabled ||
-                !(current.earDetection.leftInEar || current.earDetection.rightInEar)
-            ) return
-            playFeedbackTone(accepted = gesture == HeadGesture.NOD_YES)
-            DiagnosticsLog.log("Head", "Test gesture confirmed: $gesture")
-        }
+        }.onFailure { t ->
+            DiagnosticsLog.log("Head", "Telecom call action failed: ${t.message}")
+        }.getOrDefault(false)
     }
 
     private fun playFeedbackTone(accepted: Boolean) {
