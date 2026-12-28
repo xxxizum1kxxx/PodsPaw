@@ -796,6 +796,8 @@ object PodsRepository {
         initialReadings: Collection<Pair<BatteryReading, Long>> = emptyList(),
         initialEar: EarDetectionState? = null,
         generation: Long = 0L,
+        initialEarAt: Long? = null,
+        initialBatteryFrame: Collection<Pair<BatteryReading, Long>> = initialReadings,
     ) {
         if (state.value.previewDemoMode || confirmedData && state.value.deviceAddress != address) return
         val before = state.value
@@ -809,8 +811,9 @@ object PodsRepository {
         val box = batteries.reading(BatteryComponent.CASE, now)
         standbyEvidence.reset()
         if (confirmedData) {
-            standbyEvidence.battery(initialReadings.map { it.first }, now)
-            if (initialEar?.position() == BudPosition.INSIDE) standbyEvidence.position(true, now)
+            standbyEvidence.restore(
+                initialBatteryFrame, initialEarAt?.takeIf { initialEar?.position() == BudPosition.INSIDE }, now,
+            )
         }
         resetCommands()
         readGeneration = generation

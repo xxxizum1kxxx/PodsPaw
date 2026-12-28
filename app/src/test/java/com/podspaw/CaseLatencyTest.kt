@@ -66,8 +66,8 @@ class CaseLatencyTest {
     private fun receiveData(model: com.podspaw.protocol.AirPodsModelSpec = AirPodsModels.AirPodsPro3) {
         repo.onConnected(
             model.name, address, model, confirmedData = true,
-            initialReadings = charging.map { it to now },
-            initialEar = inside,
+            initialReadings = charging.map { it to repo.elapsedMs() },
+            initialEar = inside, initialEarAt = repo.elapsedMs(),
         )
         repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = model.modelNumbers.first()))
     }
@@ -314,7 +314,7 @@ class CaseLatencyTest {
         repo.onBleProximityUpdate(report(false).copy(lidReliable = false), discover = true)
         val model = AirPodsModels.AirPodsPro3
         repo.onConnected(model.name, address, model, confirmedData = true,
-            initialReadings = charging.map { it to now }, initialEar = inside)
+            initialReadings = charging.map { it to now }, initialEar = inside, initialEarAt = now)
         pairAfterRest()
         assertFalse(data.caseAtRest)
         assertNull(repo.timingModelFor(address))

@@ -51,7 +51,7 @@ class CaseReadIsolationTest {
         repo.selectTarget("A", model.name)
         repo.updateLinks { it.copy(sessionId = session.generation, music = true, calls = true) }
         session.reads.started(now)
-        repo.onConnected(model.name, "A", model, confirmedData = true, initialEar = inside,
+        repo.onConnected(model.name, "A", model, confirmedData = true, initialEar = inside, initialEarAt = now,
             initialReadings = listOf(BatteryComponent.LEFT, BatteryComponent.RIGHT).map {
                 BatteryReading(it, 100, BatteryStatus.CHARGING) to now
             })

@@ -81,8 +81,7 @@ class BluetoothAacpClient(
     @Volatile private var sessionVisible: Boolean = true
     @Volatile private var currentDevice: BluetoothDevice? = null
     @Volatile private var requestedSilentProbe: Boolean = false
-    private var lastValidBox: Pair<BatteryReading, Long>? = null
-    private val stashedReadings = mutableMapOf<BatteryComponent, Pair<BatteryReading, Long>>()
+    private val stashedReadings = SilentBatterySamples()
     private var publication = ReadPublication()
 
     fun onScanVisibilityChanged(visible: Boolean) = bleScanner.onVisibilityChanged(visible)
@@ -95,7 +94,7 @@ class BluetoothAacpClient(
         }
     }
     private var watchdog: Job? = null
-    private var stashedEar: EarDetectionState? = null
+    private var stashedEar: Pair<EarDetectionState, Long>? = null
     private var stashedDeviceInfo: AirPodsDeviceInfo? = null
     private var stashedModelConflict = false
     private val stashedControlCommands = LinkedHashMap<ControlCommandId, ByteArray>()
@@ -212,15 +211,10 @@ class BluetoothAacpClient(
         val model = PodsRepository.resolveInitialModel(device.address, name)
         sessionVisible = true
         watchdog?.cancel()
-        val samples = buildList {
-            if (stashedReadings[BatteryComponent.CASE]?.first?.isAvailable == false) {
-                lastValidBox?.let(::add)
-            }
-            addAll(stashedReadings.values)
-        }
         PodsRepository.onConnected(
             name ?: model.shortName, device.address, model, confirmedData = true,
-            initialReadings = samples, initialEar = stashedEar, generation = activeSessionToken,
+            initialReadings = stashedReadings.samples(), initialBatteryFrame = stashedReadings.latestFrame,
+            initialEar = stashedEar?.first, initialEarAt = stashedEar?.second, generation = activeSessionToken,
         )
         DiagnosticsLog.log("AACP", "session=$activeSessionToken published foreground=$visible")
         replaySilentStashLocked()
@@ -503,7 +497,8 @@ class BluetoothAacpClient(
     }
 
     private fun applyPosition(value: EarDetectionState) {
-        if (sessionVisible) PodsRepository.updateEarDetection(value) else stashedEar = value
+        if (sessionVisible) PodsRepository.updateEarDetection(value)
+        else stashedEar = value to PodsRepository.elapsedMs()
     }
 
     private fun resolvePosition(ear: EarDetectionState): EarDetectionState {
@@ -544,7 +539,7 @@ class BluetoothAacpClient(
                     sideTimeout = null
                     if (!corrected.leftKnown && !corrected.rightKnown) applyPosition(corrected)
                     else if (sessionVisible) PodsRepository.correctEarSides(corrected)
-                    else stashedEar = corrected
+                    else stashedEar = stashedEar?.copy(first = corrected)
                 }
                 val readings = report.readings
                 if (DiagnosticsLog.isEnabled) {
@@ -558,12 +553,7 @@ class BluetoothAacpClient(
                     if (sessionVisible) {
                         PodsRepository.updateBatteries(readings)
                     } else {
-                        val time = PodsRepository.elapsedMs()
-                        readings.forEach {
-                            val sample = it to time
-                            stashedReadings[it.component] = sample
-                            if (it.component == BatteryComponent.CASE && it.isAvailable) lastValidBox = sample
-                        }
+                        stashedReadings.observe(readings, PodsRepository.elapsedMs())
                         if (readings.any { it.isAvailable }) confirmReply()
                     }
                 }
@@ -699,7 +689,6 @@ class BluetoothAacpClient(
     }
 
     private fun clearSilentStashLocked() {
-        lastValidBox = null
         stashedReadings.clear()
         stashedEar = null
         stashedDeviceInfo = null

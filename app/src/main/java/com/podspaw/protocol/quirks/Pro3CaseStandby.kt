@@ -26,11 +26,22 @@ internal class Pro3CaseStandby {
         firstAt = null
     }
 
+    /** Publishing a silent read cannot make old or separately reported charge levels simultaneous. */
+    fun restore(readings: Collection<Pair<BatteryReading, Long>>, insideObservedAt: Long?, now: Long) {
+        reset()
+        val latest = readings.maxOfOrNull { it.second } ?: return
+        if (latest !in 0..now) return
+        battery(readings.mapNotNull { (reading, at) -> reading.takeIf { at == latest } }, latest)
+        insideAt = insideObservedAt?.takeIf { it in 0..now }
+    }
+
     fun battery(readings: List<BatteryReading>, now: Long) {
         firstAt = null
-        val left = readings.any { it.component == BatteryComponent.LEFT && it.isCharging }
-        val right = readings.any { it.component == BatteryComponent.RIGHT && it.isCharging }
-        chargedAt = now.takeIf { left && right }
+        val left = readings.lastOrNull { it.component == BatteryComponent.LEFT }
+        val right = readings.lastOrNull { it.component == BatteryComponent.RIGHT }
+        chargedAt = now.takeIf {
+            left?.isAvailable == true && left.isCharging && right?.isAvailable == true && right.isCharging
+        }
     }
 
     fun position(bothInside: Boolean, now: Long): Boolean {
@@ -40,10 +51,10 @@ internal class Pro3CaseStandby {
         }
         val previous = insideAt
         val battery = chargedAt
-        val paired = firstAt?.let { now - it in 50L..600L } == true
+        val recentCharge = battery != null && now - battery in 1_000L..30_000L
+        val paired = recentCharge && firstAt?.let { now - it in 50L..600L } == true
         firstAt = now.takeIf {
-            previous != null && now - previous >= 1_000L &&
-                battery != null && now - battery in 1_000L..30_000L
+            previous != null && now - previous >= 1_000L && recentCharge
         }
         insideAt = now
         return paired
