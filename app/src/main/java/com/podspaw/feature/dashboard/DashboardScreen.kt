@@ -295,6 +295,8 @@ fun DashboardScreen(
     val leftState = rememberLazyListState()
     val rightState = rememberLazyListState()
     val phoneScrollState = rememberScrollState()
+    val hintScope = rememberCoroutineScope()
+    val modeHint = remember(hintScope) { ModeHintState(hintScope) }
     val caps = rememberPodsSlice { it.model.capabilities }
     val smartAudioCaps = remember(caps) { supportedSmartAudioCapabilities(caps) }
 
@@ -314,6 +316,7 @@ fun DashboardScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .observeModeHintActivity(modeHint)
                 .statusBarsPadding()
                 .padding(horizontal = outerPadH),
         ) {
@@ -336,7 +339,9 @@ fun DashboardScreen(
                     contentPadding = PaddingValues(top = if (shortWindow) 16.dp else 22.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
-                    item(key = "stage") { CalmModeStageSection(compact = shortWindow, onOpenControls = onOpenControls) }
+                    item(key = "stage") {
+                        CalmModeStageSection(compact = shortWindow, hint = modeHint, onOpenControls = onOpenControls)
+                    }
                     item(key = "battery") { QuietBatterySection() }
                 }
                 LazyColumn(
@@ -369,6 +374,7 @@ fun DashboardScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .observeModeHintActivity(modeHint)
                 .readingWidth(max = 720.dp)
                 .statusBarsPadding(),
         ) {
@@ -395,7 +401,7 @@ fun DashboardScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
             ) {
-                CalmModeStageSection(compact = false, onOpenControls = onOpenControls)
+                CalmModeStageSection(compact = false, hint = modeHint, onOpenControls = onOpenControls)
                 QuietBatterySection()
                 QuickAutoEqRow(
                     onOpenEq = onOpenEq,
@@ -505,7 +511,7 @@ private fun CalmHomeHeader(
 
 /** S1 breathing mode stage floating directly on the page wash, plus mode controls / disconnected CTA. */
 @Composable
-private fun CalmModeStageSection(compact: Boolean, onOpenControls: () -> Unit) {
+private fun CalmModeStageSection(compact: Boolean, hint: ModeHintState, onOpenControls: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isPreview = LocalPreviewPodsState.current != null
@@ -578,7 +584,7 @@ private fun CalmModeStageSection(compact: Boolean, onOpenControls: () -> Unit) {
         allowOff = slice.allowOffListeningMode,
         currentMode = slice.listeningMode,
     )
-    var explainAnc by remember(connected, slice.restriction) { mutableStateOf(false) }
+    LaunchedEffect(slice.restriction) { hint.onRestrictionChanged(slice.restriction) }
     val stageLabel = when {
         !slice.hasMode || supportedModes.isEmpty() -> stringResource(slice.status.label)
         else -> when (slice.listeningMode) {
@@ -649,7 +655,7 @@ private fun CalmModeStageSection(compact: Boolean, onOpenControls: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    connected -> ModeControlStack(compact = tightHero, onExplain = { explainAnc = !explainAnc })
+                    connected -> ModeControlStack(compact = tightHero, onExplain = hint::show)
                     slice.status == DashboardStatus.DATA_CONNECTED && !slice.retryAudio -> Text(
                         text = stringResource(R.string.battery_auto_update),
                         style = MaterialTheme.typography.labelLarge,
@@ -700,27 +706,18 @@ private fun CalmModeStageSection(compact: Boolean, onOpenControls: () -> Unit) {
             }
         }
 
+        ModeHintBanner(visible = hint.visible, reason = hint.reason) {
+            hint.dismiss()
+            if (isPreview || PodsRepository.state.value.isConnected) onOpenControls()
+        }
         if (connected) {
-            val help = slice.restriction.takeIf { explainAnc }
-            val message = help?.explanation ?: R.string.listening_failure_hint.takeIf { slice.modeFailed }
-            if (message != null) {
-                Row(
+            if (slice.modeFailed && !hint.visible) {
+                Text(
+                    text = stringResource(R.string.listening_failure_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(message),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (help != null && help != AncRestriction.WEAR_REQUIRED) {
-                        TextButton(onClick = {
-                            explainAnc = false
-                            if (isPreview || PodsRepository.state.value.isConnected) onOpenControls()
-                        }) { Text(stringResource(R.string.anc_open_controls)) }
-                    }
-                }
+                )
             }
             AdaptiveStrengthSliderStrip(compact = tightHero)
         } else if (slice.status == DashboardStatus.DISCONNECTED && guidanceText != null) {
@@ -737,7 +734,7 @@ private fun CalmModeStageSection(compact: Boolean, onOpenControls: () -> Unit) {
 
 /** Vertical connected listening-mode button stack aligned beside the BreathingModeStage. */
 @Composable
-private fun ModeControlStack(compact: Boolean, onExplain: () -> Unit) {
+private fun ModeControlStack(compact: Boolean, onExplain: (AncRestriction) -> Unit) {
     val slice = rememberPodsSlice(PodsUiState::toListeningModeSlice)
     val auraTintEnabled by AppSettings.ancAuraTint.state.collectAsState()
     val scheme = MaterialTheme.colorScheme
@@ -779,7 +776,7 @@ private fun ModeControlStack(compact: Boolean, onExplain: () -> Unit) {
             if (slice.restriction?.blocks(mode) == true) {
                 val reason = stringResource(slice.restriction.explanation)
                 Surface(
-                    onClick = onExplain,
+                    onClick = { onExplain(slice.restriction) },
                     shape = verticalModeButtonShapes(index, supportedModes.size).shape,
                     color = inactiveBg,
                     border = inactiveBorder,

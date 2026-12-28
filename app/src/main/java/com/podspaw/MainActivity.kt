@@ -26,6 +26,8 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.BuiltInProfileOverride
 import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.AncRestriction
+import com.podspaw.feature.dashboard.ModeHintBanner
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.ConnectionState
@@ -693,6 +695,24 @@ private fun singleBudSample() = sampleConnectedState().copy(
 @Composable
 private fun DashboardSingleEarPreview() {
     PreviewShell(singleBudSample(), dark = true)
+}
+
+@Preview(name = "Single ear hint", widthDp = 360, showBackground = true)
+@Preview(name = "Single ear hint ZH", widthDp = 412, locale = "zh-rCN", showBackground = true)
+@Preview(name = "Single ear hint large text", widthDp = 320, fontScale = 1.3f, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardModeHintPreview() {
+    Column {
+        for (dark in listOf(false, true)) {
+            PodsTheme(darkOverride = dark) {
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                        ModeHintBanner(visible = true, reason = AncRestriction.ONE_BUD_DISABLED, onOpenControls = {})
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Preview(name = "Mode change", widthDp = 360, heightDp = 800, showBackground = true)

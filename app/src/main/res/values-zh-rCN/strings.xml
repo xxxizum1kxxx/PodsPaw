@@ -51,6 +51,8 @@
     <string name="anc_one_bud_disabled">单耳降噪已关闭，戴一只耳机时只能使用通透。戴上另一只耳机或开启单耳降噪即可切换。</string>
     <string name="anc_checking">请佩戴双耳，或前往设备控制确认单耳降噪设置。</string>
     <string name="anc_open_controls">前往设置</string>
+    <string name="anc_transparency_only">单耳仅支持通透</string>
+    <string name="anc_switch_hint">戴上另一只耳机，或开启单耳降噪。</string>
     <string name="listening_failed">未切换</string>
     <string name="listening_failure_hint">模式切换未成功，请确认佩戴状态后重试。</string>
     <string name="anc_setting_pending">正在等待耳机确认设置。</string>
