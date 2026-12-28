@@ -54,6 +54,7 @@ class MediaControllerTest {
     private class FakePlayback : MediaPlayback {
         var time = 100L
         var active = true
+        var allowKey = true
         var onPlayingQuery: () -> Unit = {}
         var level = 10
         val keys = mutableListOf<Int>()
@@ -63,6 +64,7 @@ class MediaControllerTest {
         override fun now() = time
         override fun playing() = active.also { onPlayingQuery() }
         override fun dispatch(keyCode: Int): Boolean {
+            if (!allowKey) return false
             keys += keyCode
             active = keyCode == KEYCODE_MEDIA_PLAY
             return true
@@ -223,6 +225,91 @@ class MediaControllerTest {
         audio.drain()
         assertEquals(5, audio.level)
         assertTrue(audio.keys.isEmpty())
+    }
+
+    @Test fun overlappingSpeechAndRemovalIssueOnePauseAndOnlyTheLastReleaseCanPlay() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        for (speechFirst in listOf(true, false)) for (speechEndsFirst in listOf(true, false)) {
+            audio.keys.clear()
+            if (speechFirst) { speech(true); wear(one) } else { wear(one); speech(true) }
+            assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+            if (speechEndsFirst) speech(false) else wear(both)
+            assertEquals("First release speech=$speechEndsFirst", listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+            if (speechEndsFirst) wear(both) else speech(false)
+            assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+        }
+    }
+
+    @Test fun duplicatePlaybackCallbacksDoNotCancelThePauseButAManualRestartDoes() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        speech(true)
+        controller.onPlaybackChanged(true)
+        controller.onPlaybackChanged(false)
+        speech(false)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+        speech(true)
+        wear(one)
+        controller.onPlaybackChanged(false)
+        controller.onPlaybackChanged(true)
+        controller.onPlaybackChanged(false)
+        speech(false)
+        wear(both)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY, KEYCODE_MEDIA_PAUSE), audio.keys)
+    }
+
+    @Test fun anEarRemovalQueuedBehindTheConversationEndStillHoldsThePause() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        speech(true)
+        state = state.copy(earDetection = one)
+        speech(false)
+        wear(one)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+        wear(both)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+    }
+
+    @Test fun removingBothBudsKeepsThePauseUntilAnActualSingleBudInsertion() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        speech(true)
+        wear(EarDetectionState())
+        speech(false)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+        wear(one)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+    }
+
+    @Test fun skippedReinsertionAndFailedPauseCannotRevivePlaybackAtSpeechEnd() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        speech(true)
+        wear(EarDetectionState())
+        wear(both)
+        speech(false)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+        audio.keys.clear()
+        audio.active = true
+        audio.allowKey = false
+        speech(true)
+        audio.active = false
+        audio.allowKey = true
+        speech(false)
+        assertTrue(audio.keys.isEmpty())
+    }
+
+    @Test fun manualPauseAndDisabledWearAutomationNeverGiveTheAppAnExtraResume() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        audio.active = false
+        wear(one)
+        speech(true)
+        wear(both)
+        speech(false)
+        assertTrue(audio.keys.isEmpty())
+        audio.active = true
+        AppSettings.set(AppSettings.earDetectionAutoPlayPause, false)
+        controller.resetEarDetection()
+        speech(true)
+        wear(one)
+        speech(false)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
     }
 
     @Test fun conversationCommandsRevalidateTheListenerAfterReadingPlayback() {
