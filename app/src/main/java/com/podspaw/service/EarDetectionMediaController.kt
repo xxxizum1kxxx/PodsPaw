@@ -76,6 +76,12 @@ class EarDetectionTransitionEngine(
 
     internal fun endSpeech(playing: Boolean, latestWear: EarDetectionState?, nowMs: Long): EarMediaAction {
         if (!pausedForSpeech) return EarMediaAction.NONE
+        // One reported listener is sufficient for established single-bud use. After stereo use
+        // an absent side could be the start of a removal. Do not send a speculative play key.
+        if (latestWear != null && initialized && prevInEarCount == 2 && latestWear.wornCount() == null) {
+            pausedForSpeech = false
+            return EarMediaAction.NONE
+        }
         // The reader can already know about a removal while its main-thread callback is queued.
         if (!playing && latestWear != null) onEarStateChanged(latestWear, false, nowMs)
         if (!pausedForSpeech) return EarMediaAction.NONE
@@ -210,8 +216,15 @@ class EarDetectionMediaController internal constructor(
     internal fun onEarStateChanged(owner: MediaTarget, state: EarDetectionState) {
         val snapshot = currentState()
         if (!owner.accepts(snapshot, state)) return
-        if (!AppSettings.earDetectionAutoPlayPause.value) return resetEarDetection()
         val am = playback ?: return
+        if (owner == conversationTarget && state.wornCount() == 0) {
+            // A fully ducked conversation has no runnable left to notice the last removal.
+            volumeRamp?.takeIf { it.owner == owner }?.let {
+                conversationTarget = null
+                rampVolume(am, it, restoring = true)
+            }
+        }
+        if (!AppSettings.earDetectionAutoPlayPause.value) return resetEarDetection()
         if (snapshot.links.position == BudPosition.INSIDE) {
             // Returning to the case revokes controls immediately. Use the prior baseline only
             // for this last removal, and never after another use has begun.
@@ -261,6 +274,10 @@ class EarDetectionMediaController internal constructor(
                     if (transitionEngine.beginSpeech(playing, am.now()) == EarMediaAction.PAUSE &&
                         !am.dispatch(KeyEvent.KEYCODE_MEDIA_PAUSE)
                     ) resetPlayback()
+                    return
+                }
+                if (!currentState().earDetection.hasWornBud()) {
+                    conversationTarget = null
                     return
                 }
                 val volume = am.volume() ?: return
@@ -356,6 +373,8 @@ class EarDetectionMediaController internal constructor(
         cancelRamp()
         volumeRamp = ramp
         val runnable = object : Runnable {
+            private var recovering = restoring
+
             override fun run(): Unit = synchronized(this@EarDetectionMediaController) {
                 // removeCallbacks cannot cancel a callback that the main loop already dequeued.
                 if (activeRampRunnable !== this) return@synchronized
@@ -377,10 +396,15 @@ class EarDetectionMediaController internal constructor(
                     return@synchronized
                 }
                 if (!ramp.matches(owner, current)) return@synchronized cancelRamp()
-                val next = ramp.next(owner, current, restoring)
+                if (!recovering && !state.earDetection.hasWornBud()) {
+                    // A delayed speech end is not required to undo a partial reduction.
+                    recovering = true
+                    if (conversationTarget == owner) conversationTarget = null
+                }
+                val next = ramp.next(owner, current, recovering)
                 if (next == null) {
                     activeRampRunnable = null
-                    if (restoring) volumeRamp = null
+                    if (recovering) volumeRamp = null
                     return@synchronized
                 }
                 if (!am.setVolume(next)) {

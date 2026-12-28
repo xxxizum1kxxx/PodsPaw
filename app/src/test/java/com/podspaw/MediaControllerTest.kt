@@ -371,6 +371,58 @@ class MediaControllerTest {
         assertTrue(audio.keys.isEmpty())
     }
 
+    @Test fun losingOneReportAtSpeechEndCannotPlayImmediatelyBeforeAConfirmedRemoval() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        speech(true)
+        state = state.copy(earDetection = one.copy(rightKnown = false))
+        speech(false)
+        wear(one.copy(rightInCase = true))
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+    }
+
+    @Test fun anAlreadySingleListenerCanStillResumeWhenTheUnusedSideIsMissing() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        controller.resetEarDetection()
+        wear(one)
+        speech(true)
+        state = state.copy(earDetection = one.copy(rightKnown = false))
+        speech(false)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+    }
+
+    @Test fun staleSpeechCannotDuckAfterRemovalEvenWhileAudioIsStillRouted() {
+        val removed = EarDetectionState()
+        state = state.copy(earDetection = removed)
+        speech(true)
+        audio.drain()
+        assertEquals(10, audio.level)
+        speech(false)
+        state = state.copy(earDetection = both)
+        speech(true)
+        state = state.copy(earDetection = removed)
+        audio.drain()
+        assertTrue(audio.steps.isEmpty())
+        speech(false)
+        state = state.copy(earDetection = both)
+        speech(true)
+        audio.next()
+        assertEquals(9, audio.level)
+        state = state.copy(earDetection = removed)
+        audio.drain()
+        assertEquals(listOf(9, 10), audio.steps)
+    }
+
+    @Test fun completeRemovalRestoresAnAlreadyQuietStreamWithoutWaitingForAnotherSpeechPacket() {
+        AppSettings.set(AppSettings.earDetectionAutoPlayPause, false)
+        speech(true)
+        audio.drain()
+        assertEquals(5, audio.level)
+        wear(EarDetectionState())
+        audio.drain()
+        assertEquals(10, audio.level)
+        assertTrue(audio.keys.isEmpty())
+    }
+
     @Test fun aQueuedVolumeStepJustBeforeTheInCasePauseLeavesRestorationForCleanup() {
         val original = state
         for (change in listOf("same", "volume", "session", "route")) {
