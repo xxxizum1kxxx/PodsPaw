@@ -59,6 +59,7 @@
     <string name="anc_setting_unconfirmed">The single-bud setting is unconfirmed. Wear both AirPods to use ANC.</string>
     <string name="anc_setting_failed">Could not change the setting. Please try again.</string>
     <string name="mode_anc_short">ANC</string>
+    <string name="widget_noise_unavailable">Noise control unavailable</string>
     <string name="adaptive_strength">Adaptive strength</string>
 
     <!-- Battery -->

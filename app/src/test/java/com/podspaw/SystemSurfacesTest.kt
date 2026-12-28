@@ -4,6 +4,7 @@ import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.ListeningSync
 import com.podspaw.data.PodsUiState
+import com.podspaw.feature.dashboard.supportedListeningModes
 import com.podspaw.feature.widgets.WidgetSnapshot
 import com.podspaw.notification.liveStatus
 import com.podspaw.protocol.AirPodsModels
@@ -79,10 +80,36 @@ class SystemSurfacesTest {
         val off = active.copy(controls = active.controls.copy(allowOffListeningMode = false))
         val on = active.copy(controls = active.controls.copy(allowOffListeningMode = true))
         assertEquals(WidgetSnapshot.of(off, true).battery, WidgetSnapshot.of(on, true).battery)
-        assertFalse(WidgetSnapshot.of(off, true).noise.showOff)
-        assertTrue(WidgetSnapshot.of(on, true).noise.showOff)
+        assertFalse(ListeningMode.OFF in WidgetSnapshot.of(off, true).noise.visible)
+        assertTrue(ListeningMode.OFF in WidgetSnapshot.of(on, true).noise.visible)
         val moved = active.copy(controls = active.controls.copy(headPitchDeg = 28f))
         assertEquals(initial, WidgetSnapshot.of(moved, true))
+    }
+
+    @Test fun widgetHidesUnsupportedModesAndOnlyDisablesThoseTemporarilyRestricted() {
+        for (model in AirPodsModels.all) for (allowOff in listOf(false, true)) {
+            val state = active.copy(
+                model = model, modelEvidence = ModelEvidence.DIRECT,
+                controls = active.controls.copy(allowOffListeningMode = allowOff, ancWithOneBud = false),
+            )
+            val stereo = WidgetSnapshot.of(state, false).noise
+            val expected = supportedListeningModes(model.capabilities, allowOff, ListeningMode.ANC).toSet()
+            assertEquals(model.name, expected, stereo.visible)
+            assertEquals(expected, stereo.allowed)
+            if (expected.isEmpty()) {
+                assertNull(stereo.owner)
+                assertEquals(R.string.status_connected, stereo.status)
+                continue
+            }
+            val reportedOff = WidgetSnapshot.of(state.copy(listeningMode = ListeningMode.OFF), false).noise
+            assertTrue(ListeningMode.OFF in reportedOff.visible)
+            assertEquals(allowOff, ListeningMode.OFF in reportedOff.allowed)
+            if (!state.isConfirmedMax) {
+                val single = WidgetSnapshot.of(state.copy(earDetection = EarDetectionState(true, false)), false).noise
+                assertEquals(stereo.visible, single.visible)
+                assertEquals(setOf(ListeningMode.TRANSPARENCY), single.allowed)
+            }
+        }
     }
 
     @Test fun reconnectReplacesModeButtonsAndTeardownHasNoActionOrLiveLevels() {

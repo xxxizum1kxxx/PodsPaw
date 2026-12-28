@@ -148,14 +148,8 @@ object PodsWidgetUpdater {
             setOnClickPendingIntent(R.id.widget_nc_header, sheetPending)
             setOnClickPendingIntent(R.id.widget_nc_title, sheetPending)
 
-            setViewVisibility(
-                R.id.widget_mode_off,
-                if (state.showOff) {
-                    View.VISIBLE
-                } else {
-                    View.GONE
-                },
-            )
+            setViewVisibility(R.id.widget_nc_unavailable, if (state.visible.isEmpty()) View.VISIBLE else View.GONE)
+            setOnClickPendingIntent(R.id.widget_nc_unavailable, sheetPending)
 
             val buttons = listOf(
                 Triple(R.id.widget_mode_off, ListeningMode.OFF, REQ_MODE_OFF),
@@ -164,6 +158,7 @@ object PodsWidgetUpdater {
                 Triple(R.id.widget_mode_anc, ListeningMode.ANC, REQ_MODE_ANC),
             )
             for ((viewId, mode, req) in buttons) {
+                setViewVisibility(viewId, if (mode in state.visible) View.VISIBLE else View.GONE)
                 val allowed = mode in state.allowed
                 val active = state.mode == mode
                 setInt(
