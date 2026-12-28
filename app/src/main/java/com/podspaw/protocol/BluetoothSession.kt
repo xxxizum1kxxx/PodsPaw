@@ -145,6 +145,8 @@ internal class BluetoothSession {
     private fun waitingForMusic(now: Long): Boolean =
         musicConnecting && startedAt?.let { now - it in 0..SYSTEM_ATTEMPT_MS } == true
 
+    fun canSubmitMusic(now: Long): Boolean = startedAt != null && !suppressed && !waitingForMusic(now)
+
     private fun justFailed(now: Long): Boolean =
         failedAt?.let { now - it in 0..LID_CLOSE_TIMEOUT_MS } == true
 

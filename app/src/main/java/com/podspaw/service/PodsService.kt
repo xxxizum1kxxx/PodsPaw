@@ -525,6 +525,7 @@ class PodsService : Service() {
         }
         if (music) {
             audioJob?.cancel()
+            audioBlocked = false
             session.resetAudio()
             if (PodsRepository.state.value.aacpConnected) cancelManualReconnectTimeout()
             evaluateAudioRoute()
@@ -566,7 +567,7 @@ class PodsService : Service() {
             delay(BluetoothSession.RETRY_MS)
             if (enabled() && !audioBlocked && session.current(device.address, ticket) && mayRequestAudio() &&
                 session.requestAudio(SystemClock.elapsedRealtime(), PodsRepository.state.value.links.music, retry = true)
-            ) requestA2dpConnect(device, force = session.manual)
+            ) requestA2dpConnect(device)
             delay(BluetoothSession.AUDIO_TIMEOUT_MS - BluetoothSession.RETRY_MS - BluetoothSession.QUERY_TIMEOUT_MS)
             if (session.current(device.address, ticket) && !PodsRepository.state.value.links.music) {
                 queryProfile(BluetoothProfile.A2DP)
@@ -577,7 +578,7 @@ class PodsService : Service() {
                 DiagnosticsLog.log("Service", "Music not confirmed within audio deadline")
             }
         }
-        requestA2dpConnect(device, force = session.manual)
+        requestA2dpConnect(device)
     }
 
     private fun cancelManualReconnectTimeout() {
@@ -586,83 +587,62 @@ class PodsService : Service() {
         session.finishManual()
     }
 
-    /**
-     * Initiates system `BluetoothA2dp.connect(device)` via reflection (matching LibrePods
-     * `AirPodsService.connectAudio`). Verified on Android 12–17 `A2dpServiceBinder.connect`
-     * to require only `BLUETOOTH_CONNECT` (`enforcePrivileged = false`), pulling audio onto
-     * Android even when Apple H2 firmware passively holds BR/EDR ACL for an iCloud peer.
-     */
     @SuppressLint("MissingPermission")
-    private fun requestA2dpConnect(
-        device: BluetoothDevice,
-        force: Boolean = false,
-    ) {
-        if (serviceDestroyed) return
-        if (!BluetoothAacpClient.hasBluetoothConnectPermission(this)) return
+    private fun requestA2dpConnect(device: BluetoothDevice) {
         val address = device.address ?: return
-        val ticket = session.generation
-        if (!session.current(address, ticket) || !enabled()) return
-        val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
-        if (!adapter.isEnabled) return
+        val attempt = AudioAttempt(session, address, SystemClock.elapsedRealtime())
+        fun current(): Boolean = enabled() && attempt.current(session, SystemClock.elapsedRealtime()) &&
+            !audioBlocked && hasBluetoothPermissions(this)
+        fun eligible(): Boolean = current() && !PodsRepository.state.value.links.music &&
+            device.stillPaired() && mayRequestAudio() && session.canSubmitMusic(SystemClock.elapsedRealtime()) &&
+            attempt.current(session, SystemClock.elapsedRealtime())
 
-        // Query the actual music profile even when calls or the data link are already active.
-        val queryStarted = SystemClock.elapsedRealtime()
-        val audioGeneration = session.audioGeneration
-        val listener = object : BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
-                try {
-                    if (!enabled() || !session.current(address, ticket) || audioBlocked ||
-                        audioGeneration != session.audioGeneration || !mayRequestAudio() ||
-                        SystemClock.elapsedRealtime() - queryStarted > BluetoothSession.QUERY_TIMEOUT_MS
-                    ) return
-                    val state = runCatching { proxy.getConnectionState(device) }.getOrNull() ?: return
-                    if (state == BluetoothProfile.STATE_CONNECTED) {
-                        toCandidate(device)?.let { bluetoothCoordinator.onProfileConnectedDevices(listOf(it), BluetoothProfile.A2DP) }
-                        return
+        if (!current() || !mayRequestAudio()) return
+        withProfile(BluetoothProfile.A2DP, onUnavailable = {
+            // No proof that the profile is disconnected. Only the existing bounded retry may try again.
+            if (current()) DiagnosticsLog.log("Service", "Cannot check the music profile")
+        }) { proxy ->
+            if (!current()) return@withProfile
+            val state = runCatching { proxy.getConnectionState(device) }.getOrNull() ?: return@withProfile
+            if (!current()) return@withProfile
+            when (state) {
+                BluetoothProfile.STATE_CONNECTED -> {
+                    toCandidate(device)?.let {
+                        bluetoothCoordinator.onProfileConnectedDevices(listOf(it), BluetoothProfile.A2DP)
                     }
-                    if (state == BluetoothProfile.STATE_CONNECTING) {
-                        DiagnosticsLog.log("Service", "A2DP already connecting ($address)")
-                        return
-                    }
-                    if (state != BluetoothProfile.STATE_DISCONNECTED) return
-                    if (CompanionDeviceBridge.isAssociated(this@PodsService, address)) {
-                        val code = runCatching {
-                            BluetoothDevice::class.java.getMethod("connect").invoke(device) as? Int
-                        }.getOrNull()
-                        if (code == 0) {
-                            DiagnosticsLog.log("Service", "Requested music and calls ($address)")
-                            return
-                        }
-                    }
-                    val result = runCatching {
-                        val connectMethod = proxy.javaClass.getMethod("connect", BluetoothDevice::class.java)
-                        connectMethod.invoke(proxy, device) as? Boolean ?: false
-                    }
-                    result.onSuccess { ok ->
-                        DiagnosticsLog.log("Service", "Requested A2DP audio connect ($address, force=$force) -> $ok")
-                    }.onFailure { t ->
-                        val cause = t.cause ?: t
-                        DiagnosticsLog.log("Service", "A2DP connect reflection blocked ($address): ${cause.message}")
-                        if (cause is SecurityException) {
-                            audioBlocked = true
-                            PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = true) }
-                            if (force) {
-                                Toast.makeText(applicationContext, R.string.reconnect_connect_bt_audio_toast, Toast.LENGTH_SHORT).show()
-                                runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            }
-                        }
-                    }
-                } finally {
-                    runCatching { adapter.closeProfileProxy(profile, proxy) }
+                    return@withProfile
                 }
+                BluetoothProfile.STATE_CONNECTING -> {
+                    session.musicStartedConnecting(address)
+                    DiagnosticsLog.log("Service", "System already connecting music")
+                    return@withProfile
+                }
+                BluetoothProfile.STATE_DISCONNECTED -> if (!mayRequestAudio()) return@withProfile
+                else -> return@withProfile
             }
 
-            override fun onServiceDisconnected(profile: Int) = Unit
-        }
-        runCatching { adapter.getProfileProxy(applicationContext, listener, BluetoothProfile.A2DP) }
-            .onFailure { t ->
-                DiagnosticsLog.log("Service", "getProfileProxy(A2DP) for connect failed: ${t.message}")
+            val result = SystemAudioConnect.submit(
+                sdk = Build.VERSION.SDK_INT,
+                associated = CompanionDeviceBridge.isAssociated(this, address),
+                eligible = ::eligible,
+                companionConnect = { BluetoothDevice::class.java.getMethod("connect").invoke(device) as? Int },
+                legacyMusic = {
+                    proxy.javaClass.getMethod("connect", BluetoothDevice::class.java).invoke(proxy, device) as? Boolean
+                },
+            )
+            DiagnosticsLog.log("Service", "Music request=$result")
+            // Acceptance does not establish the profile or the active media route.
+            if (result != SystemAudioConnect.Result.BLOCKED && result != SystemAudioConnect.Result.UNAVAILABLE) {
+                return@withProfile
             }
+            if (!current() || !mayRequestAudio() || PodsRepository.state.value.links.music) return@withProfile
+            audioBlocked = true
+            PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = true) }
+            if (attempt.canSuggestSettings(session, SystemClock.elapsedRealtime(), PodsPawApplication.hasVisibleActivity)) {
+                Toast.makeText(applicationContext, R.string.reconnect_connect_bt_audio_toast, Toast.LENGTH_SHORT).show()
+                runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -687,7 +667,9 @@ class PodsService : Service() {
         }
         readDevice(device, silent = false, explicitRequest = true)
         ensureAudio(device)
-        queryConnectedProfiles()
+        // The music request already reads the actual profile before attempting a connect.
+        if (!PodsRepository.state.value.links.requestingMusic) queryProfile(BluetoothProfile.A2DP)
+        queryProfile(BluetoothProfile.HEADSET)
     }
 
     private fun queryConnectedProfiles() {
