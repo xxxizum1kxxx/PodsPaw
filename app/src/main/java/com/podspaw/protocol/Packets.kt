@@ -250,11 +250,15 @@ data class HardwareCustomEq(
                 0
             }
             if (data.size - start < 9 || data[start] != AacpOpcodes.CUSTOM_EQ) return null
+            if (data[start + 1] != 0.toByte() || data[start + 2] != 5.toByte() || data[start + 3] != 0.toByte() ||
+                data[start + 4] != 1.toByte() || data[start + 5].toInt() !in 1..2 ||
+                (6..8).any { data[start + it].toInt() !in 0..100 }
+            ) return null
             return HardwareCustomEq(
-                enabled = (data[start + 5].toInt() and 0xFF) == 2,
-                low = (data[start + 6].toInt() and 0xFF).coerceIn(0, 100),
-                mid = (data[start + 7].toInt() and 0xFF).coerceIn(0, 100),
-                high = (data[start + 8].toInt() and 0xFF).coerceIn(0, 100),
+                enabled = data[start + 5].toInt() == 2,
+                low = data[start + 6].toInt(),
+                mid = data[start + 7].toInt(),
+                high = data[start + 8].toInt(),
             )
         }
     }
@@ -499,7 +503,9 @@ object AacpPacketCodec {
         ) {
             offset += 4
         }
-        if (frame.size - offset < 7 || frame[offset] != AacpOpcodes.CONTROL_COMMAND) return null
+        if (frame.size - offset < 7 || frame[offset] != AacpOpcodes.CONTROL_COMMAND ||
+            frame[offset + 1] != 0.toByte()
+        ) return null
         val rawId = frame[offset + 2]
         val id = ControlCommandId.fromCode(rawId) ?: return null
         val value = frame.copyOfRange(offset + 3, minOf(frame.size, offset + 7))
@@ -573,7 +579,7 @@ object AacpPacketCodec {
 
     fun decodeListeningMode(payload: ByteArray): ListeningMode? {
         if (payload.isEmpty()) return null
-        return ListeningMode.fromCode(payload[0])
+        return ListeningMode.fromCodeOrNull(payload[0])
     }
 
     fun decodeInformationPacket(frame: ByteArray): AirPodsDeviceInfo? {

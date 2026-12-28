@@ -634,6 +634,14 @@ class BluetoothAacpClient(
 
             AacpOpcodes.CONTROL_COMMAND -> {
                 val cmd = AacpPacketCodec.decodeControlCommand(frame) ?: return
+                if (!cmd.identifier.acceptsReport(cmd.value)) {
+                    // A malformed one-bud permission can revoke an earlier grant, never establish a link.
+                    if (cmd.identifier == ControlCommandId.ONE_BUD_ANC_MODE) {
+                        if (sessionVisible) PodsRepository.applyRemoteControlCommand(cmd.identifier, cmd.value)
+                        else stashedControlCommands.remove(cmd.identifier)
+                    }
+                    return
+                }
                 confirmReply()
                 Log.d(
                     "PodsPawAACP",

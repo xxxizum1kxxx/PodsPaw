@@ -25,6 +25,7 @@ import com.podspaw.protocol.LID_CLOSE_TIMEOUT_MS
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.ModelEvidence
 import com.podspaw.protocol.PairingModels
+import com.podspaw.protocol.acceptsReport
 import com.podspaw.protocol.advertisedModel
 import com.podspaw.protocol.conflictingReports
 import com.podspaw.protocol.StemPressBudType
@@ -407,7 +408,13 @@ object PodsRepository {
     }
 
     /** Applies remote device-originated `CONTROL_COMMAND` state updates without re-emitting packets. */
+    @Synchronized
     fun applyRemoteControlCommand(id: ControlCommandId, value: ByteArray) {
+        if (!state.value.aacpConnected || state.value.previewDemoMode) return
+        if (!id.acceptsReport(value)) {
+            if (id == ControlCommandId.ONE_BUD_ANC_MODE) receiveOneBud(-1)
+            return
+        }
         val first = value.firstOrNull() ?: return
         val uFirst = first.toInt() and 0xFF
         val enabled = first == 0x01.toByte()

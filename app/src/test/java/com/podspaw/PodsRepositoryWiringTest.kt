@@ -78,6 +78,19 @@ class PodsRepositoryWiringTest {
             }
 
     @Test
+    fun malformedRemoteValuesNeverOverrideTheLastTrustedSetting() {
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CONVERSATION_DETECT_CONFIG, byteArrayOf(1))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CHIME_VOLUME, byteArrayOf(47))
+        val original = PodsRepository.state.value
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CONVERSATION_DETECT_CONFIG, byteArrayOf(0))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.CHIME_VOLUME, byteArrayOf(-1))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.MIC_MODE, byteArrayOf(4))
+        PodsRepository.applyRemoteControlCommand(ControlCommandId.SLEEP_DETECTION_CONFIG, byteArrayOf(5))
+        assertEquals(original, PodsRepository.state.value)
+        assertTrue(sentAacp.isEmpty())
+    }
+
+    @Test
     fun everySmartAudioAndControlToggleEmitsWirePackets() {
         PodsRepository.setListeningMode(ListeningMode.TRANSPARENCY)
         PodsRepository.setPersonalizedVolume(true)
