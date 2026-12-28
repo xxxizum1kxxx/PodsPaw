@@ -185,7 +185,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                         )
                                     }
                                 }
-                                val readOnly = state.caseAtRest ||
+                                val readOnly = state.caseAtRest || state.proximityOnly ||
                                     (state.dataOnly && state.links.position != com.podspaw.data.BudPosition.OUTSIDE)
                                 val readings = state.localizedBatterySummary()
                                 if (readings.isNotBlank()) Text(readings, style = MaterialTheme.typography.bodyMedium)

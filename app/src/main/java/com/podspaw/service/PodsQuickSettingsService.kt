@@ -44,14 +44,15 @@ class PodsQuickSettingsService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (PodsRepository.state.value.isConnected) {
+        val state = PodsRepository.state.value
+        if (state.isConnected) {
             if (AppSettings.qsClickBehavior.value == "sheet") {
                 launchQuickSettingsSheet()
             } else {
                 PodsRepository.cycleListeningMode()
             }
         } else {
-            if (!PodsRepository.state.value.dataOnly) PodsService.requestReconnect(this)
+            if (!state.dataOnly && !state.caseAtRest && !state.proximityOnly) PodsService.requestReconnect(this)
             launchQuickSettingsSheet()
         }
         updateTile()

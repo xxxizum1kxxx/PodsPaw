@@ -71,6 +71,8 @@ data class BluetoothLinks(
     val sessionId: Long = 0,
     // Presentation only. A verified close need not coincide with the Android disconnect.
     val caseDismissed: Boolean = false,
+    // Presentation only. Unknown interleaved packets cannot refresh this signal.
+    val caseOpenHint: Boolean = false,
 )
 
 @Immutable
@@ -122,6 +124,13 @@ data class PodsUiState(
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
 
     val dataOnly: Boolean get() = aacpConnected && !isConnected
+
+    /** Show nearby readings while a direct connection is still unconfirmed. */
+    val proximityOnly: Boolean
+        get() = !previewDemoMode && !isConnected && !aacpConnected && !caseAtRest &&
+            !links.requestingMusic && links.position != BudPosition.OUTSIDE &&
+            (links.caseOpenHint || (!links.music && !links.calls && !links.musicUnavailable &&
+                (links.reading || links.discovered && disconnectReason != DisconnectReason.CONNECTION_FAILED)))
 
     val mediaAvailable: Boolean
         get() = isConnected && aacpConnected && links.music && links.routed && !previewDemoMode

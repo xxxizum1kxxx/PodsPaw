@@ -563,18 +563,28 @@ private fun DashboardAudioUnavailableZhPreview() {
     )
 }
 
-@Preview(name = "Reading case", widthDp = 360, heightDp = 800, showBackground = true)
-@Preview(name = "Reading case ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Preview(name = "Nearby battery", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Nearby battery ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
-private fun DashboardReadingCasePreview() {
-    PreviewShell(
-        sampleConnectingState().copy(
-            connectionState = ConnectionState.DISCONNECTED,
-            links = BluetoothLinks(reading = true),
-        ),
-        dark = false,
-    )
+private fun DashboardNearbyBatteryPreview() {
+    PreviewShell(sampleNearbyCase(open = false), dark = true)
 }
+
+@Preview(name = "Case before reply", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Case before reply ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardCaseBeforeReplyPreview() {
+    PreviewShell(sampleNearbyCase(open = true), dark = false)
+}
+
+private fun sampleNearbyCase(open: Boolean) = sampleConnectingState().copy(
+    connectionState = ConnectionState.DISCONNECTED,
+    links = BluetoothLinks(reading = true, discovered = true, lidKnown = open, caseOpenHint = open),
+    bleLidOpen = open,
+    leftBattery = BatteryReading(BatteryComponent.LEFT, 100, BatteryStatus.CHARGING),
+    rightBattery = BatteryReading(BatteryComponent.RIGHT, 100, BatteryStatus.CHARGING),
+    caseBattery = BatteryReading(BatteryComponent.CASE, 81, BatteryStatus.NOT_CHARGING),
+)
 
 @Preview(name = "Open case", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable

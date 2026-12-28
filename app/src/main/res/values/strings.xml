@@ -13,12 +13,12 @@
     <string name="status_data_ready">Data connected</string>
     <string name="open_case_for_battery">Open the case to check battery levels.</string>
     <string name="status_case_standby">Standby</string>
-    <string name="reading_battery_hint">Battery levels will update automatically.</string>
+    <string name="battery_auto_update">Auto-updating battery levels</string>
     <string name="status_case_closed">Case closed</string>
     <string name="status_audio_ready">Audio ready</string>
     <string name="status_calls_ready">Calls connected</string>
     <string name="status_nearby">Nearby</string>
-    <string name="status_reading">Reading status</string>
+    <string name="status_case_open">Case open</string>
     <string name="status_audio_failed">Audio unavailable</string>
     <string name="audio_standby">Audio on standby</string>
     <string name="buds_in_case">Both earbuds in case</string>

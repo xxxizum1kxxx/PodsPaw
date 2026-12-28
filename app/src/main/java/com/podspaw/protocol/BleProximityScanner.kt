@@ -148,7 +148,7 @@ object AppleProximityDecoder {
     }
 }
 
-private const val LID_CLOSE_TIMEOUT_MS = 3500L
+internal const val LID_CLOSE_TIMEOUT_MS = 3500L
 private const val BATTERY_HINT_MS = 10_000L
 
 /** A late scan can supply battery evidence, never a lid transition or a wear event. */

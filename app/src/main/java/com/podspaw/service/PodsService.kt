@@ -353,9 +353,8 @@ class PodsService : Service() {
             readDevice(device, silent = true, presence = status.hasLiveReading && !status.delayed)
         }
         val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading && !closedInCase
-        if (openEdge || foregroundSample) PodsRepository.updateLinks { it.copy(discovered = true) }
         val previous = PodsRepository.state.value
-        PodsRepository.onBleProximityUpdate(status)
+        PodsRepository.onBleProximityUpdate(status, discover = openEdge || foregroundSample)
         val current = PodsRepository.state.value
         trace(when {
             !current.aacpConnected && !current.links.discovered -> "lidOnly"

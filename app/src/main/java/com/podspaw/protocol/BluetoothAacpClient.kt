@@ -38,7 +38,7 @@ class BluetoothAacpClient(
     private val context: Context,
     private val onConversationAwareness: ((Byte) -> Unit)? = null,
     private val onPosition: (BluetoothDevice, Boolean, Boolean) -> Unit = { _, _, _ -> },
-    private val onProximity: (BleProximityStatus) -> Unit = PodsRepository::onBleProximityUpdate,
+    private val onProximity: (BleProximityStatus) -> Unit = { PodsRepository.onBleProximityUpdate(it) },
     private val onAnswered: (String) -> Unit = {},
     private val onEnded: (String) -> Unit = {},
     onLidUnknown: (String) -> Unit = PodsRepository::onLidUnknown,

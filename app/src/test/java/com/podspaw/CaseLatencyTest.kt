@@ -6,6 +6,8 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.data.closedWithBudsInside
 import com.podspaw.feature.dashboard.toBatteryBentoSlice
 import com.podspaw.feature.dashboard.toHeroStageSlice
+import com.podspaw.feature.dashboard.toEntryPortalSlice
+import com.podspaw.feature.dashboard.toSmartAudioSlice
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
@@ -71,8 +73,9 @@ class CaseLatencyTest {
             assertFalse(data.links.reading)
             now = origin + start
             repo.markReading(address)
-            assertEquals(R.string.status_reading, data.toHeroStageSlice().statusLabel)
-            assertTrue(data.toHeroStageSlice().pending)
+            assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
+            assertFalse(data.toHeroStageSlice().pending)
+            assertTrue(data.toHeroStageSlice().proximityOnly)
             assertFalse(data.aacpConnected || data.mediaAvailable)
             now = origin + firstBattery
             receiveData()
@@ -89,8 +92,90 @@ class CaseLatencyTest {
         repo.updateLinks { it.copy(musicUnavailable = true) }
         assertEquals(R.string.status_audio_failed, data.toHeroStageSlice().statusLabel)
         repo.markReading(address)
-        assertEquals(R.string.status_reading, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
         assertFalse(data.links.musicUnavailable || data.aacpConnected || data.mediaAvailable)
+    }
+
+    @Test fun openAndBatteryPrecedeDirectReplyEvenAcrossAConnectionTimeout() {
+        repo.onBleProximityUpdate(report(true), discover = true)
+        repo.markReading(address)
+        for (delta in listOf(0, 2300, 2300, 557)) {
+            now += delta
+            repo.onBleProximityUpdate(report(true), discover = true)
+            val hero = data.toHeroStageSlice()
+            assertEquals(R.string.status_case_open, hero.statusLabel)
+            assertTrue(hero.proximityOnly)
+            assertFalse(hero.pending || hero.dataOnly || data.mediaAvailable || data.aacpConnected)
+            assertEquals("82%", data.toBatteryBentoSlice().caseBattery.percentage)
+        }
+        repo.finishReading(address, failed = true)
+        assertEquals(R.string.status_case_open, data.toHeroStageSlice().statusLabel)
+        now += 54
+        repo.markReading(address)
+        repo.updateLinks { it.copy(music = true, routed = true, sessionId = 1L) }
+        assertEquals(R.string.status_case_open, data.toHeroStageSlice().statusLabel)
+        now += 1064
+        receiveData()
+        assertEquals(R.string.status_data_ready, data.toHeroStageSlice().statusLabel)
+        assertFalse(data.toHeroStageSlice().proximityOnly)
+        assertFalse(data.toSmartAudioSlice().isConnected || data.toEntryPortalSlice().isConnected)
+        assertFalse(data.acceptsControl(1L) || data.mediaAvailable)
+        repo.updateEarDetection(inside.copy(rightInCase = false))
+        assertTrue(data.acceptsControl(1L) && data.mediaAvailable)
+    }
+
+    @Test fun batteryWithoutLidDoesNotInventOpeningOrOverrideAConfirmedClose() {
+        val uncertain = report(true).copy(lidReliable = false)
+        repo.onBleProximityUpdate(uncertain, discover = true)
+        repo.markReading(address)
+        assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
+        assertEquals("82%", data.displayCaseBattery.percentage)
+        assertFalse(data.toHeroStageSlice().pending)
+        repo.onBleProximityUpdate(report(true), discover = true)
+        now += 25
+        repo.onBleProximityUpdate(uncertain.copy(sampleMs = now), discover = true)
+        assertEquals(R.string.status_case_open, data.toHeroStageSlice().statusLabel)
+        assertFalse(data.bleLidOpen)
+        repo.onBleProximityUpdate(report(false))
+        repo.onBleProximityUpdate(uncertain.copy(sampleMs = now), discover = true)
+        assertEquals(R.string.status_case_closed, data.toHeroStageSlice().statusLabel)
+        assertFalse(data.links.caseOpenHint)
+        repo.onDisconnected(keepCaseHistory = true)
+        assertEquals(R.string.status_disconnected, data.toHeroStageSlice().statusLabel)
+        assertTrue(data.displayCaseBattery.historical)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun unconfirmedReportsDoNotExtendTheOriginalLidDeadline() = runTest {
+        val previousScope = repo.expiryScope
+        try {
+            repo.expiryScope = this
+            repo.elapsedMs = { 10_000L + testScheduler.currentTime }
+            repo.onBleProximityUpdate(report(true).copy(sampleMs = 9_500L), discover = true)
+            repo.markReading(address)
+            advanceTimeBy(2_999L)
+            repo.onBleProximityUpdate(report(true).copy(lidReliable = false, sampleMs = 12_999L), discover = true)
+            assertEquals(R.string.status_case_open, data.toHeroStageSlice().statusLabel)
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
+            assertFalse(data.toHeroStageSlice().pending || data.aacpConnected)
+            assertEquals("82%", data.displayCaseBattery.percentage)
+        } finally {
+            repo.onDisconnected()
+            repo.expiryScope = previousScope
+            repo.elapsedMs = originalClock
+        }
+    }
+
+    @Test fun staleBatteryHintCannotClaimOpenAndAudioProgressRemainsVisible() {
+        repo.onBleProximityUpdate(requireNotNull(report(true).atDelivery(now + 5_000)), discover = true)
+        assertFalse(data.links.caseOpenHint)
+        assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
+        repo.updateLinks { it.copy(requestingMusic = true) }
+        assertEquals(R.string.status_connecting, data.toHeroStageSlice().statusLabel)
+        assertTrue(data.toHeroStageSlice().pending)
+        assertFalse(data.toHeroStageSlice().proximityOnly)
     }
 
     @Test fun verifiedCloseCollapsesCaseBeforeAndroidReleasesAudioAndSurvivesLateReplies() {

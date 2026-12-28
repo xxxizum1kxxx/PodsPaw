@@ -20,6 +20,7 @@ import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadOrientationSample
+import com.podspaw.protocol.LID_CLOSE_TIMEOUT_MS
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.StemPressBudType
 import com.podspaw.protocol.StemPressType
@@ -65,6 +66,7 @@ object PodsRepository {
     internal var expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var batteryExpiry: Job? = null
     private var nextExpiry: Long? = null
+    private var openHintUntilMs: Long? = null
     private var batteries = BatteryReadingMerger()
     private val standbyEvidence = CaseStandbyEvidence()
 
@@ -76,6 +78,7 @@ object PodsRepository {
     private fun clearReadings() {
         batteryExpiry?.cancel()
         nextExpiry = null
+        openHintUntilMs = null
         batteries = BatteryReadingMerger()
         standbyEvidence.reset()
     }
@@ -88,7 +91,8 @@ object PodsRepository {
         val right = batteries.reading(BatteryComponent.RIGHT, now)
         val case = batteries.reading(BatteryComponent.CASE, now)
         val standbyUntil = _state.value.caseStandbyUntil?.takeIf { it > now }
-        val deadline = listOfNotNull(batteries.nextChange(now), standbyUntil).minOrNull()
+        openHintUntilMs = openHintUntilMs?.takeIf { it > now }
+        val deadline = listOfNotNull(batteries.nextChange(now), standbyUntil, openHintUntilMs).minOrNull()
         if (deadline != nextExpiry || batteryExpiry?.isActive != true) {
             batteryExpiry?.cancel()
             nextExpiry = deadline
@@ -107,7 +111,10 @@ object PodsRepository {
         }
         val before = _state.value
         _state.update {
-            it.copy(leftBattery = left, rightBattery = right, caseBattery = case, caseStandbyUntil = standbyUntil)
+            val links = if (it.links.caseOpenHint && openHintUntilMs == null) {
+                it.links.copy(caseOpenHint = false)
+            } else it.links
+            it.copy(links = links, leftBattery = left, rightBattery = right, caseBattery = case, caseStandbyUntil = standbyUntil)
         }
         if (before.caseBattery != case && DiagnosticsLog.isEnabled) {
             DiagnosticsLog.log("Battery", "case=${case.percentage} history=${case.historical} nextMs=${deadline?.minus(now)}")
@@ -628,18 +635,28 @@ object PodsRepository {
     }
 
     @Synchronized
-    fun onBleProximityUpdate(status: BleProximityStatus) {
+    fun onBleProximityUpdate(status: BleProximityStatus, discover: Boolean = false) {
         val current = state.value
         if (current.previewDemoMode || !status.address.equals(current.deviceAddress, true) &&
             current.deviceAddress != null && (current.aacpConnected || current.links.discovered)
         ) return
         val links = current.links
+        val now = elapsedMs()
         val known = status.lidReliable && !status.delayed
         val worn = !status.delayed && (status.leftInEar || status.rightInEar)
         val dismiss = when {
             (known && status.lidOpen) || worn || links.position == BudPosition.OUTSIDE -> false
             status.closedWithBudsInside(links.position) && current.model.formFactor != AirPodsFormFactor.MAX -> true
             else -> links.caseDismissed
+        }
+        // The two earbuds can alternate reliable lid reports with battery-only reports.
+        // Bridge that gap only for presentation, without changing service or audio intent.
+        val discovered = !dismiss && (discover || links.discovered)
+        openHintUntilMs = when {
+            !discovered || worn || current.model.formFactor == AirPodsFormFactor.MAX -> null
+            known && status.lidOpen -> status.sampleMs?.plus(LID_CLOSE_TIMEOUT_MS)?.takeIf { it > now }
+            known -> null
+            else -> openHintUntilMs?.takeIf { it > now }
         }
         if (worn || dismiss) standbyEvidence.reset() else if (known) standbyEvidence.cancelPair()
         _state.update { it.copy(
@@ -650,15 +667,17 @@ object PodsRepository {
                 lidKnown = known,
                 caseDismissed = dismiss,
                 reading = !dismiss && it.links.reading,
-                discovered = !dismiss && it.links.discovered,
+                discovered = discovered,
+                caseOpenHint = openHintUntilMs != null,
             ),
         ) }
-        if (current.caseAtRest != state.value.caseAtRest) notifyObserver()
-        if (!current.aacpConnected && !current.links.discovered) return
+        if (current.caseAtRest != state.value.caseAtRest || links.discovered != discovered ||
+            links.caseOpenHint != state.value.links.caseOpenHint
+        ) notifyObserver()
+        if (!current.aacpConnected && !links.discovered && !discovered) return
         if (current.modelNumber == null && status.modelName == AirPodsModels.AirPodsPro3.name &&
             DeviceModelCache.lookupModelId(AppSettings.deviceModelsByAddress.value, current.deviceAddress) == null
         ) _state.update { it.copy(model = AirPodsModels.AirPodsPro3) }
-        val now = elapsedMs()
         val source = if (status.exactPrecision) BatteryReadingMerger.Source.PRECISE else BatteryReadingMerger.Source.COARSE
         fun add(component: BatteryComponent, level: Int?, charging: Boolean) {
             if (level == null) return
@@ -674,11 +693,11 @@ object PodsRepository {
         refreshReadings()
     }
 
+    @Synchronized
     fun onLidUnknown(address: String) {
-        _state.update {
-            if (it.deviceAddress == address) it.copy(bleLidOpen = false, links = it.links.copy(lidKnown = false))
-            else it
-        }
+        if (state.value.deviceAddress != address) return
+        openHintUntilMs = null
+        _state.update { it.copy(bleLidOpen = false, links = it.links.copy(lidKnown = false, caseOpenHint = false)) }
     }
 
     fun onHeadOrientation(sample: HeadOrientationSample) {
@@ -715,6 +734,7 @@ object PodsRepository {
     @Synchronized
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE, keepCaseHistory: Boolean = false) {
         standbyEvidence.reset()
+        openHintUntilMs = null
         if (keepCaseHistory && reason == DisconnectReason.NONE) {
             batteries.endDirect(disconnected = true)
         } else {

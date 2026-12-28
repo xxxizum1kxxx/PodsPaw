@@ -13,12 +13,12 @@
     <string name="status_data_ready">数据已连接</string>
     <string name="open_case_for_battery">打开充电盒即可查看电量。</string>
     <string name="status_case_standby">待机中</string>
-    <string name="reading_battery_hint">电量会自动更新，无需点按连接。</string>
+    <string name="battery_auto_update">电量自动更新</string>
     <string name="status_case_closed">已合盖</string>
     <string name="status_audio_ready">音频已连接</string>
     <string name="status_calls_ready">通话已连接</string>
     <string name="status_nearby">已发现</string>
-    <string name="status_reading">正在读取</string>
+    <string name="status_case_open">已开盖</string>
     <string name="status_audio_failed">音频未连接</string>
     <string name="audio_standby">音频待命</string>
     <string name="buds_in_case">双耳在盒内</string>
