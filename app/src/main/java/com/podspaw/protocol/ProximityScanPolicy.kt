@@ -24,9 +24,9 @@ internal class ProximityScanHistory {
     private var lastNanos = 0L
     private var lidDeadline: Long? = null
 
-    fun reset(nowNanos: Long) {
+    fun reset(nowNanos: Long, keepLidDeadline: Boolean = false) {
         lastNanos = nowNanos
-        lidDeadline = null
+        if (!keepLidDeadline) lidDeadline = null
     }
 
     /** ScanResult timestamps use time since boot, including sleep. Only verified samples advance the cursor. */
@@ -52,6 +52,38 @@ internal class ProximityScanHistory {
         if (nowMs < due) return due - nowMs
         lidDeadline = null
         return 0L
+    }
+}
+
+/** Per-target scan credentials and a bounded cache of address matches, owned by the scanner lock. */
+internal class ProximityScanIdentity(irk: ByteArray? = null, encKey: ByteArray? = null) {
+    val irk = irk?.takeIf { it.size == KEY_BYTES }?.copyOf()
+    val encKey = encKey?.takeIf { it.size == KEY_BYTES }?.copyOf()
+    private val addressMatches = linkedMapOf<String, Boolean>()
+
+    /** Ignore malformed updates. An identity change invalidates the previous payload key. */
+    fun updated(identity: ByteArray?, payload: ByteArray?): ProximityScanIdentity {
+        if (identity != null && identity.size != KEY_BYTES) return this
+        val nextIdentity = identity ?: irk
+        val changed = !irk.contentEquals(nextIdentity)
+        val nextPayload = payload?.takeIf { it.size == KEY_BYTES } ?: encKey.takeUnless { changed && irk != null }
+        if (!changed && encKey.contentEquals(nextPayload)) return this
+        return ProximityScanIdentity(nextIdentity, nextPayload)
+    }
+
+    /** Repeated nearby devices need one match check per identity, including nonmatches. */
+    fun matches(address: String, verify: (String, ByteArray) -> Boolean): Boolean {
+        val identity = irk ?: return false
+        addressMatches[address]?.let { return it }
+        val matchesTarget = verify(address, identity)
+        if (addressMatches.size >= MAX_ADDRESSES) addressMatches.remove(addressMatches.keys.first())
+        addressMatches[address] = matchesTarget
+        return matchesTarget
+    }
+
+    private companion object {
+        const val KEY_BYTES = 16
+        const val MAX_ADDRESSES = 32
     }
 }
 

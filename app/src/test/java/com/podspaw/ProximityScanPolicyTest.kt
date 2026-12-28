@@ -2,11 +2,13 @@ package com.podspaw
 
 import android.os.Build
 import com.podspaw.protocol.ProximityScanHistory
+import com.podspaw.protocol.ProximityScanIdentity
 import com.podspaw.protocol.ProximityScanType
 import com.podspaw.protocol.ProximityScanWindow
 import com.podspaw.protocol.proximitySampleMs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -108,6 +110,73 @@ class ProximityScanPolicyTest {
         assertTrue(history.accepted(6_000 * MS, delayed = false))
         assertEquals(0L, history.checkLid(60_000))
         assertEquals(null, history.checkLid(60_001))
+    }
+
+    @Test fun identityUpdatesRecheckBothMatchesAndNonmatchesWithoutKeepingTheOldPayloadKey() {
+        val key = ByteArray(16) { 1 }
+        val payload = ByteArray(16) { 2 }
+        val old = ProximityScanIdentity(key, payload)
+        key.fill(0)
+        payload.fill(0)
+        assertEquals(2, old.encKey!!.first().toInt())
+        var checks = 0
+        val match = { address: String, bytes: ByteArray ->
+            checks++
+            address == bytes.first().toString()
+        }
+        repeat(100) {
+            assertTrue(old.matches("1", match))
+            assertFalse(old.matches("3", match))
+        }
+        assertSame(old, old.updated(ByteArray(16) { 1 }, ByteArray(16) { 2 }))
+        assertEquals(2, checks)
+        val next = old.updated(ByteArray(16) { 3 }, null)
+        assertEquals(null, next.encKey)
+        assertFalse(next.matches("1", match))
+        assertTrue(next.matches("3", match))
+        assertEquals(4, checks)
+        val refreshed = next.updated(null, ByteArray(16) { 4 })
+        assertTrue(refreshed.matches("3", match))
+        assertEquals(4, refreshed.encKey!!.first().toInt())
+        assertEquals(5, checks)
+    }
+
+    @Test fun brokenCredentialsCannotEnableRecognitionOrOverwriteValidKeys() {
+        val valid = ByteArray(16) { 1 }
+        val active = ProximityScanIdentity(valid, valid)
+        for (size in listOf(0, 15, 17, 32)) {
+            val malformed = ByteArray(size)
+            val invalid = ProximityScanIdentity(malformed, malformed)
+            assertEquals(null, invalid.irk)
+            assertEquals(null, invalid.encKey)
+            assertFalse(invalid.matches("a") { _, _ -> error("no identity") })
+            assertSame(active, active.updated(malformed, ByteArray(16) { 2 }))
+            assertSame(active, active.updated(null, malformed))
+            assertEquals(null, active.updated(ByteArray(16) { 3 }, malformed).encKey)
+        }
+    }
+
+    @Test fun theAddressCacheIsBoundedAndDoesNotFollowAnotherTarget() {
+        var calls = 0
+        val match = { _: String, _: ByteArray -> calls++; false }
+        val identity = ProximityScanIdentity(ByteArray(16))
+        repeat(33) { identity.matches(it.toString(), match) }
+        identity.matches("32", match)
+        assertEquals(33, calls)
+        identity.matches("0", match)
+        assertEquals(34, calls)
+        ProximityScanIdentity(ByteArray(16)).matches("32", match)
+        assertEquals(35, calls)
+    }
+
+    @Test fun credentialsChangingMidBatchInvalidateQueuedFramesButKeepTheExistingExpiry() {
+        val history = ProximityScanHistory()
+        assertTrue(history.accepted(1_000 * MS, delayed = false))
+        history.reset(2_000 * MS, keepLidDeadline = true)
+        assertEquals("duplicateOrOlder", history.rejectReason(1_999 * MS, 2_001 * MS))
+        assertEquals(null, history.rejectReason(2_001 * MS, 2_001 * MS))
+        assertEquals(1L, history.checkLid(4_499))
+        assertEquals(0L, history.checkLid(4_500))
     }
 
     private companion object { const val MS = 1_000_000L }
