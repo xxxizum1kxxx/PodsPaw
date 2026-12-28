@@ -37,6 +37,7 @@ import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.DisconnectReason
+import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.feature.widgets.PodsWidgetUpdater
@@ -344,7 +345,7 @@ class PodsService : Service() {
     private fun position(device: BluetoothDevice, outside: Boolean, bothInside: Boolean) {
         if (!enabled() || device.address != session.target) return
         session.onPosition(outside, bothInside)
-        if (bothInside && !session.manual) {
+        if (bothInside) {
             audioJob?.cancel()
             audioBlocked = false
             PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
@@ -356,6 +357,7 @@ class PodsService : Service() {
     }
 
     private fun ensureAudio(device: BluetoothDevice) {
+        if (PodsRepository.state.value.links.position == BudPosition.INSIDE) return
         if (!enabled() || audioBlocked || !session.requestAudio(
                 SystemClock.elapsedRealtime(), PodsRepository.state.value.links.music,
             )
@@ -412,6 +414,7 @@ class PodsService : Service() {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 try {
                     if (!enabled() || !session.current(address, ticket) || audioBlocked ||
+                        PodsRepository.state.value.links.position == BudPosition.INSIDE ||
                         (!session.manual && !session.outside) ||
                         SystemClock.elapsedRealtime() - queryStarted > BluetoothSession.QUERY_TIMEOUT_MS
                     ) return
@@ -478,7 +481,9 @@ class PodsService : Service() {
             delay(BluetoothSession.MANUAL_TIMEOUT_MS)
             if (!session.current(device.address, ticket)) return@launch
             session.finishManual()
-            PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = !it.music) }
+            PodsRepository.updateLinks {
+                it.copy(requestingMusic = false, musicUnavailable = !it.music && it.position != BudPosition.INSIDE)
+            }
             releaseIfIdle()
         }
         readDevice(device, silent = false)
@@ -625,11 +630,8 @@ class PodsService : Service() {
 
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
         PodsRepository.onSetHeadTracking = { enabled -> aacpClient.setHeadTracking(enabled) }
-        PodsRepository.onEarDetectionEvent = { ear ->
-            if (PodsRepository.state.value.links.routed && ear.leftKnown && ear.rightKnown) {
-                mediaController.onEarStateChanged(ear)
-            }
-        }
+        PodsRepository.onEarDetectionEvent = mediaController::onEarStateChanged
+        PodsRepository.onMediaUnavailable = mediaController::reset
         PodsRepository.onHeadGestureDetected = { gesture -> headGestureCallController.onGestureDetected(gesture) }
         PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
@@ -836,13 +838,12 @@ class PodsService : Service() {
             mediaController.reset()
             val state = PodsRepository.state.value
             val ear = state.earDetection
-            if (active && state.aacpConnected && ear.leftKnown && ear.rightKnown) {
+            if (active && state.isConnected && ear.leftKnown && ear.rightKnown) {
                 // The first observation after reset only establishes the baseline.
                 mediaController.onEarStateChanged(ear)
             }
         }
         PodsRepository.updateLinks { it.copy(routed = active) }
-        PodsRepository.autoEq.onAudioRouteChanged(active)
     }
 
     @SuppressLint("MissingPermission")
@@ -884,6 +885,7 @@ class PodsService : Service() {
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSetHeadTracking = null
         PodsRepository.onEarDetectionEvent = null
+        PodsRepository.onMediaUnavailable = null
         PodsRepository.onHeadGestureDetected = null
         PodsRepository.onDisconnectRequested = null
         PodsRepository.onRenameAlias = null

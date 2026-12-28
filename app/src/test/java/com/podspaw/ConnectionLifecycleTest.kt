@@ -52,7 +52,22 @@ class ConnectionLifecycleTest {
         assertFalse(PodsRepository.state.value.isConnected)
         PodsRepository.updateLinks { it.copy(calls = true) }
         assertFalse(PodsRepository.state.value.isConnected)
-        PodsRepository.updateLinks { it.copy(music = true) }
+        PodsRepository.updateLinks { it.copy(music = true, routed = true, sessionId = 7L) }
+        assertFalse(PodsRepository.state.value.isConnected)
+        val inside = com.podspaw.protocol.EarDetectionState(leftInCase = true, rightInCase = true)
+        PodsRepository.updateEarDetection(inside)
+        assertFalse(PodsRepository.state.value.acceptsControl(7L))
+        assertFalse(PodsRepository.state.value.mediaAvailable)
+        PodsRepository.setListeningMode(ListeningMode.OFF)
+        assertTrue(sentAacp.isEmpty())
+        PodsRepository.updateEarDetection(inside.copy(rightInCase = false))
+        assertTrue(PodsRepository.state.value.acceptsControl(7L))
+        assertTrue(PodsRepository.state.value.mediaAvailable)
+        assertTrue(PodsRepository.autoEq.state.value.airPodsConnected)
+        PodsRepository.updateEarDetection(inside)
+        assertFalse(PodsRepository.autoEq.state.value.airPodsConnected)
+        assertFalse(PodsRepository.state.value.acceptsControl(7L))
+        PodsRepository.updateEarDetection(inside.copy(leftInCase = false))
         assertTrue(PodsRepository.state.value.isConnected)
         PodsRepository.updateLinks { it.copy(music = false) }
         assertFalse(PodsRepository.state.value.isConnected)

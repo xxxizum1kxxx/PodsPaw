@@ -110,7 +110,9 @@ class HeadGestureCallController(
         if (isRingingArmed) {
             isRingingArmed = false
             val current = PodsRepository.state.value
-            if (!current.links.calls || !(current.earDetection.leftInEar || current.earDetection.rightInEar)) return
+            if (!current.links.calls || !current.aacpConnected || !current.controls.headGesturesEnabled ||
+                !(current.earDetection.leftInEar || current.earDetection.rightInEar)
+            ) return
             playFeedbackTone(accepted = gesture == HeadGesture.NOD_YES)
             if (hasAnswerCallsPermission(context)) {
                 val tm = telecomManager
@@ -139,7 +141,9 @@ class HeadGestureCallController(
         }
         if (isTestingGestures) {
             val current = PodsRepository.state.value
-            if (!current.links.calls || !(current.earDetection.leftInEar || current.earDetection.rightInEar)) return
+            if (!current.links.calls || !current.aacpConnected || !current.controls.headGesturesEnabled ||
+                !(current.earDetection.leftInEar || current.earDetection.rightInEar)
+            ) return
             playFeedbackTone(accepted = gesture == HeadGesture.NOD_YES)
             DiagnosticsLog.log("Head", "Test gesture confirmed: $gesture")
         }

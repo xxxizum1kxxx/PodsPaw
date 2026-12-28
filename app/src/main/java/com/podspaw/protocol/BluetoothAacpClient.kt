@@ -617,7 +617,7 @@ class BluetoothAacpClient(
             AacpOpcodes.CONVERSATION_AWARENESS -> {
                 val status = AacpPacketCodec.decodeConversationAwareness(frame) ?: return
                 Log.d("PodsPawAACP", "RX CONVERSATION_AWARENESS (${frame.size}B) status=$status")
-                if (sessionVisible && PodsRepository.state.value.links.routed) {
+                if (sessionVisible && PodsRepository.state.value.mediaAvailable) {
                     DiagnosticsLog.log("CA", "Conversation awareness status=$status")
                     onConversationAwareness?.invoke(status)
                 }
@@ -625,7 +625,7 @@ class BluetoothAacpClient(
 
             AacpOpcodes.STEM_PRESS -> {
                 Log.d("PodsPawAACP", "RX STEM_PRESS (${frame.size}B)")
-                if (!sessionVisible || !PodsRepository.state.value.links.routed) return
+                if (!sessionVisible || !PodsRepository.state.value.mediaAvailable) return
                 val parsed = AacpPacketCodec.decodeStemPress(frame) ?: return
                 DiagnosticsLog.log("Stem", "Stem press ${parsed.first} on ${parsed.second}")
                 PodsRepository.onStemPress(parsed.first, parsed.second)
@@ -664,7 +664,7 @@ class BluetoothAacpClient(
             PodsRepository.applyRemoteControlCommand(id, value)
         }
         stashedHardwareEq?.let { PodsRepository.updateHardwareEq(it, fromRemote = true) }
-        stashedEar?.let { PodsRepository.updateEarDetection(it) }
+        stashedEar?.let { PodsRepository.updateEarDetection(it, replay = true) }
         clearSilentStashLocked()
     }
 

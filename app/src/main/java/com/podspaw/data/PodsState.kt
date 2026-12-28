@@ -55,8 +55,11 @@ data class ControlsConfig(
 )
 
 /** Independent from the availability of interactive controls. */
+enum class BudPosition { UNKNOWN, INSIDE, OUTSIDE }
+
 @Immutable
 data class BluetoothLinks(
+    val position: BudPosition = BudPosition.UNKNOWN,
     val discovered: Boolean = false,
     val reading: Boolean = false,
     val music: Boolean = false,
@@ -106,6 +109,20 @@ data class PodsUiState(
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
 
     val dataOnly: Boolean get() = aacpConnected && !isConnected
+
+    val mediaAvailable: Boolean
+        get() = isConnected && aacpConnected && links.music && links.routed && !previewDemoMode
+
+    internal fun withLinkState(next: BluetoothLinks): PodsUiState {
+        val usable = next.position == BudPosition.OUTSIDE ||
+            model.formFactor == com.podspaw.protocol.AirPodsFormFactor.MAX
+        val connection = when {
+            !aacpConnected -> connectionState
+            usable && next.music -> ConnectionState.CONNECTED
+            else -> ConnectionState.DISCONNECTED
+        }
+        return copy(links = next, connectionState = connection)
+    }
 
     fun acceptsControl(session: Long): Boolean =
         isConnected && aacpConnected && !previewDemoMode && links.sessionId != 0L && links.sessionId == session
