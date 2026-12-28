@@ -95,14 +95,18 @@ object PodsRepository {
     @Synchronized
     private fun clearReadings() {
         batteryExpiry?.cancel()
+        batteryExpiry = null
         nextExpiry = null
         openHintUntilMs = null
         batteries = BatteryReadingMerger()
         standbyEvidence.reset()
     }
 
+    /** Rebase the coroutine delay on elapsed time after Android has suspended the process. */
+    fun refreshReadings() = refreshReadings(rebase = true)
+
     @Synchronized
-    fun refreshReadings() {
+    private fun refreshReadings(rebase: Boolean) {
         if (_state.value.previewDemoMode) return
         val now = elapsedMs()
         val left = batteries.reading(BatteryComponent.LEFT, now)
@@ -111,7 +115,12 @@ object PodsRepository {
         val standbyUntil = _state.value.caseStandbyUntil?.takeIf { it > now }
         openHintUntilMs = openHintUntilMs?.takeIf { it > now }
         val deadline = listOfNotNull(batteries.nextChange(now), standbyUntil, openHintUntilMs).minOrNull()
-        if (deadline != nextExpiry || batteryExpiry?.isActive != true) {
+        // Keep an earlier alarm when repeated samples only move expiry later. It will recheck
+        // the latest observations once. A newly earlier boundary must still preempt this alarm.
+        val armed = nextExpiry
+        val reuse = !rebase && armed != null && deadline != null && now < armed && armed <= deadline &&
+            batteryExpiry?.isActive == true
+        if (!reuse) {
             batteryExpiry?.cancel()
             nextExpiry = deadline
             batteryExpiry = deadline?.let { due ->
@@ -123,7 +132,7 @@ object PodsRepository {
                         if (remaining <= 0L) break
                         delay(remaining)
                     }
-                    refreshReadings()
+                    refreshReadings(rebase = false)
                 }
             }
         }
@@ -958,7 +967,7 @@ object PodsRepository {
         if (status.caseFromCache && status.caseBattery != null && status.sampleMs != null) {
             batteries.restoreCase(status.caseBattery, status.sampleMs)
         }
-        refreshReadings()
+        refreshReadings(rebase = false)
     }
 
     @Synchronized
@@ -1049,7 +1058,7 @@ object PodsRepository {
             }
         ) _state.update { it.copy(caseStandbyUntil = null) }
         readings.forEach { batteries.record(it, BatteryReadingMerger.Source.DIRECT, observedMs) }
-        refreshReadings()
+        refreshReadings(rebase = false)
     }
 
     private fun EarDetectionState.position(previous: BudPosition = BudPosition.UNKNOWN) = when {

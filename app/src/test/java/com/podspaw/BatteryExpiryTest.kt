@@ -1,0 +1,81 @@
+package com.podspaw
+
+import com.podspaw.data.PodsRepository
+import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.BatteryStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BatteryExpiryTest {
+    private val repo = PodsRepository
+    private val box = BatteryReading(BatteryComponent.CASE, 81, BatteryStatus.CHARGING)
+    private val left = BatteryReading(BatteryComponent.LEFT, 73, BatteryStatus.NOT_CHARGING)
+    private var sleep = 0L
+
+    private fun virtualTime(test: TestScope.() -> Unit) = runTest {
+        val originalScope = repo.expiryScope
+        val clock = repo.elapsedMs
+        val timer = SupervisorJob()
+        try {
+            repo.onDisconnected()
+            repo.expiryScope = CoroutineScope(coroutineContext + timer)
+            repo.elapsedMs = { currentTime + sleep }
+            repo.selectTarget("A", "Pods")
+            test()
+        } finally {
+            repo.onDisconnected()
+            timer.cancel()
+            repo.elapsedMs = clock
+            repo.expiryScope = originalScope
+        }
+    }
+
+    @Test fun repeatedReportsUseOneTimerAndExpireFromTheLastSample() = virtualTime {
+        repo.updateBatteries(listOf(box))
+        runCurrent()
+        val owner = requireNotNull(repo.expiryScope.coroutineContext[kotlinx.coroutines.Job])
+        val first = owner.children.single()
+        repeat(300) {
+            advanceTimeBy(50)
+            repo.updateBatteries(listOf(box, left))
+            assertSame(first, owner.children.single())
+        }
+        advanceTimeBy(29_999)
+        runCurrent()
+        assertTrue(repo.state.value.caseBattery.isCharging)
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(repo.state.value.caseBattery.historical)
+        assertFalse(repo.state.value.caseBattery.isCharging)
+        advanceTimeBy(270_000)
+        runCurrent()
+        assertFalse(repo.state.value.caseBattery.isAvailable || repo.state.value.leftBattery.isAvailable)
+        assertFalse(owner.children.any())
+    }
+
+    @Test fun earlierCaseBoundaryPreemptsTheBudTimerAndResumeAccountsForSleep() = virtualTime {
+        repo.updateBatteries(listOf(left))
+        advanceTimeBy(1_000)
+        repo.updateBatteries(listOf(box))
+        advanceTimeBy(3_000)
+        sleep = 26_999
+        repo.refreshReadings()
+        assertTrue(repo.state.value.caseBattery.isCharging)
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(repo.state.value.caseBattery.historical)
+        sleep += 270_000
+        repo.refreshReadings()
+        assertFalse(repo.state.value.caseBattery.isAvailable || repo.state.value.leftBattery.isAvailable)
+    }
+}

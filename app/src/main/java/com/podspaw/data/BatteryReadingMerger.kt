@@ -10,16 +10,23 @@ internal class BatteryReadingMerger {
     enum class Source { COARSE, PRECISE, DIRECT }
     private data class Sample(val reading: BatteryReading, val time: Long, val source: Source)
 
-    private val samples = mutableMapOf<Pair<BatteryComponent, Source>, Sample>()
-    private val observed = mutableMapOf<Pair<BatteryComponent, Source>, Long>()
+    // One bounded slot per component and source. Avoid rebuilding maps and filtered lists
+    // for every advertisement while a case is open.
+    private val samples = arrayOfNulls<Sample>(BatteryComponent.entries.size * Source.entries.size)
+    private val observed = LongArray(samples.size) { Long.MIN_VALUE }
     private var lastCase: Sample? = null
+
+    private fun slot(part: BatteryComponent, source: Source): Int {
+        val key = if (part == BatteryComponent.HEADSET) BatteryComponent.LEFT else part
+        return key.ordinal * Source.entries.size + source.ordinal
+    }
 
     /** Keep the original case observation time. Losing one link need not invalidate the other. */
     fun endDirect(disconnected: Boolean = false) {
         if (disconnected) {
-            samples.clear()
+            samples.fill(null)
         } else {
-            samples.keys.removeAll { it.second == Source.DIRECT }
+            for (part in BatteryComponent.entries) samples[slot(part, Source.DIRECT)] = null
         }
     }
 
@@ -30,12 +37,12 @@ internal class BatteryReadingMerger {
     }
 
     fun record(reading: BatteryReading, source: Source, time: Long) {
-        val part = if (reading.component == BatteryComponent.HEADSET) BatteryComponent.LEFT else reading.component
-        val key = part to source
-        if (reading.historical || time < (observed[key] ?: Long.MIN_VALUE)) return
+        val part = reading.component
+        val key = slot(part, source)
+        if (reading.historical || time < observed[key]) return
         observed[key] = time
         if (!reading.isAvailable) {
-            samples.remove(key)
+            samples[key] = null
             return
         }
         val sample = Sample(reading.copy(approximate = source == Source.COARSE), time, source)
@@ -46,13 +53,13 @@ internal class BatteryReadingMerger {
     }
 
     private fun choose(part: BatteryComponent, now: Long): Sample? {
-        val candidates = samples.filterKeys { it.first == part }.values
-        val fresh = candidates.filter { now - it.time < lifetime(part) }
-        val pool = fresh.ifEmpty { return null }
-        val precise = pool.filter { it.source != Source.COARSE }
-        val valid = precise.ifEmpty { pool }
-        val newest = valid.maxByOrNull { it.time } ?: return null
-        return valid.filter { newest.time - it.time <= 3_000 }.maxBy { it.source }
+        fun fresh(source: Source) = samples[slot(part, source)]?.takeIf {
+            now - it.time < lifetime(part)
+        }
+        val direct = fresh(Source.DIRECT)
+        val precise = fresh(Source.PRECISE)
+        if (direct != null && (precise == null || precise.time - direct.time <= 3_000L)) return direct
+        return precise ?: fresh(Source.COARSE)
     }
 
     fun reading(part: BatteryComponent, now: Long): BatteryReading {
@@ -65,9 +72,15 @@ internal class BatteryReadingMerger {
         return BatteryReading(part, 0, BatteryStatus.DISCONNECTED)
     }
 
-    fun nextChange(now: Long): Long? =
-        (samples.values.map { it.time + lifetime(it.reading.component) } +
-            listOfNotNull(lastCase?.let { it.time + HIDE_MS })).filter { it > now }.minOrNull()
+    fun nextChange(now: Long): Long? {
+        var next = lastCase?.let { it.time + HIDE_MS }?.takeIf { it > now } ?: Long.MAX_VALUE
+        for (sample in samples) {
+            if (sample == null) continue
+            val expiry = sample.time + lifetime(sample.reading.component)
+            if (expiry > now && expiry < next) next = expiry
+        }
+        return next.takeUnless { it == Long.MAX_VALUE }
+    }
 
     private fun lifetime(part: BatteryComponent) = if (part == CASE) 30_000L else HIDE_MS
 
