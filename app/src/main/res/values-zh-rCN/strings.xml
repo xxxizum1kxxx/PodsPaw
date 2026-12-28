@@ -60,6 +60,8 @@
     <string name="anc_setting_failed">设置未成功，请重试。</string>
     <string name="mode_anc_short">降噪</string>
     <string name="widget_noise_unavailable">噪声控制暂不可用</string>
+    <string name="widget_charging_marker">⚡</string>
+    <string name="widget_empty_level">—</string>
     <string name="adaptive_strength">自适应强度</string>
 
     <!-- Battery -->

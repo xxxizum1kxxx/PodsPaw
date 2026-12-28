@@ -116,6 +116,21 @@ class QuickSettingsAndWidgetsTest {
     }
 
     @Test
+    fun chargingMarkersCannotReduceTheWidthOfBatteryPercentages() {
+        val layout = File(projectRoot(), "app/src/main/res/layout/widget_battery.xml")
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(layout).getElementsByTagName("TextView")
+        val views = (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }
+            .associateBy { it.getAttribute("android:id") }
+        for (slot in listOf("left", "right", "case")) {
+            val pct = views.getValue("@+id/widget_${slot}_pct")
+            val marker = views.getValue("@+id/widget_${slot}_charging")
+            assertEquals("match_parent", pct.getAttribute("android:layout_width"))
+            assertNotEquals(marker.parentNode, pct.parentNode)
+            assertEquals(views.getValue("@+id/widget_${slot}_label").parentNode, marker.parentNode)
+        }
+    }
+
+    @Test
     fun batteryReadingChargingFlagsMatchWidgetVisibilityLogic() {
         val charging = BatteryReading(BatteryComponent.LEFT, 75, BatteryStatus.CHARGING)
         val optimized = BatteryReading(BatteryComponent.CASE, 80, BatteryStatus.OPTIMIZED_CHARGING)

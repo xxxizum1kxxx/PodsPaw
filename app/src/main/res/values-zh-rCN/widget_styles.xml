@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The short Chinese labels share the row equally. -->
+    <style name="WidgetMode.Transparency" parent="WidgetMode" />
+    <style name="WidgetMode.Adaptive" parent="WidgetMode" />
+</resources>

@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Vertical bounds keep the entire widget visible in an 80dp launcher cell. -->
+    <style name="WidgetText">
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">5sp</item>
+        <item name="android:autoSizeStepGranularity">0.5sp</item>
+    </style>
+
+    <style name="WidgetText.Title">
+        <item name="android:autoSizeMaxTextSize">14sp</item>
+        <item name="android:textColor">@color/widget_text_primary</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="WidgetText.Label">
+        <item name="android:autoSizeMaxTextSize">11sp</item>
+        <item name="android:textColor">@color/widget_text_secondary</item>
+    </style>
+
+    <style name="WidgetText.Percentage">
+        <item name="android:autoSizeMaxTextSize">15sp</item>
+        <item name="android:textColor">@color/widget_text_primary</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="WidgetText.Charging">
+        <item name="android:autoSizeMaxTextSize">12sp</item>
+        <item name="android:textColor">@color/widget_accent_text</item>
+    </style>
+    <style name="WidgetMode" parent="WidgetText">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">36dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:autoSizeMaxTextSize">11sp</item>
+        <item name="android:background">@drawable/widget_pill_bg</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">2dp</item>
+        <item name="android:textColor">@color/widget_pill_inactive_text</item>
+    </style>
+
+    <style name="WidgetMode.Transparency">
+        <item name="android:layout_weight">1.95</item>
+    </style>
+
+    <style name="WidgetMode.Adaptive">
+        <item name="android:layout_weight">1.5</item>
+    </style>
+</resources>
