@@ -24,8 +24,7 @@ internal object AirPodsPro3Quirks {
             earliestMs = 0L
         }
 
-        fun canWaitForUnknownLid(visible: Boolean, firstAttempt: Boolean, charging: Boolean) =
-            visible || coldSince != null || (firstAttempt && charging)
+        val waitingForLid: Boolean get() = coldSince != null
 
         fun observe(sample: Long, now: Long, worn: Boolean, lidKnown: Boolean, charging: Boolean) {
             if (musicFirst) return

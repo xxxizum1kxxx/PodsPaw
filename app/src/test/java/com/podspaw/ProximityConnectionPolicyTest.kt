@@ -4,6 +4,8 @@ import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.ModelEvidence
+import com.podspaw.protocol.ProximityReads
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.atDelivery
@@ -13,7 +15,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProximityConnectionPolicyTest {
-    private val session = BluetoothSession().apply { begin("A") }
+    private val session = BluetoothSession().apply {
+        begin("A")
+        reads.selectTiming(AirPodsModels.AirPodsPro3)
+    }
     private val pending = PodsUiState(deviceAddress = "A", links = BluetoothLinks(reading = true, sessionId = 7L))
 
     private fun wearing(time: Long) = BleProximityStatus(
@@ -228,6 +233,54 @@ class ProximityConnectionPolicyTest {
         assertTrue(session.requestAudio(1_000, false))
     }
 
+    @Test fun allModelsAndEvidenceLevelsShareOneGateForPassiveReturnAndReadTiming() {
+        for (model in AirPodsModels.all) for (evidence in ModelEvidence.entries) {
+            val current = pending.copy(model = model, modelEvidence = evidence)
+            val verified = model == AirPodsModels.AirPodsPro3 &&
+                evidence in setOf(ModelEvidence.PAIRING, ModelEvidence.DIRECT)
+            val timing = current.timingModel
+            assertEquals(!verified, session.mayProbeOnReturn("A", current, timing?.id, true))
+            assertTrue(session.mayProbeOnReturn("A", current, timing?.id, false))
+            for (raw in listOf(false, true)) {
+                // Even a scan labeled Pro 3 cannot grant timing, nor can the raw bit prove an open.
+                val read = ProximityReads()
+                read.selectTiming(timing)
+                val scan = open(100).copy(lidReliable = false, lidOpen = raw)
+                read.observe(scan, 100, false, false, true)
+                assertEquals(if (verified) 2_000L else 0L, read.delayMs(100))
+                val wear = ProximityReads()
+                wear.selectTiming(timing)
+                wear.observe(wearing(1_000), 1_000, false, true, false)
+                assertEquals(if (verified) 1_500L else 0L, wear.delayMs(1_000))
+            }
+        }
+    }
+
+    @Test fun losingTheModelCancelsAPendingSuggestionButDoesNotResetTheRetryBudget() {
+        val reads = session.reads
+        reads.observe(open(100).copy(lidReliable = false), 100, false, false, false)
+        assertEquals(2_000L, reads.delayMs(100))
+        reads.selectTiming(null)
+        assertNull(reads.delayMs(2_100))
+        reads.observe(open(2_200), 2_200, true, false, true)
+        assertTrue(reads.consume(2_200))
+        reads.started(2_200)
+        reads.ended(3_000)
+        reads.selectTiming(AirPodsModels.AirPodsPro3)
+        reads.observe(open(3_100), 3_100, false, false, true)
+        assertEquals(650L, reads.delayMs(3_100))
+        assertTrue(reads.consume(3_750))
+    }
+
+    @Test fun anUnreliableLidBitAloneNeverRequestsABackgroundReadEvenWithoutSpecialTiming() {
+        val reads = ProximityReads()
+        val scan = open(100).copy(lidReliable = false, lidOpen = true, rightCharging = false)
+        reads.observe(scan, 100, false, false, false)
+        assertNull(reads.delayMs(100))
+        reads.observe(scan.copy(sampleMs = 200), 200, false, false, true)
+        assertTrue(reads.consume(200))
+    }
+
     @Test fun pixelColdRemovalDoesNotStartADataReadBeforeWear() {
         // Elapsed from the first 23:56:29.203 scan. The original early probe was
         // followed by one 20.24 s Android connection, even across three sockets.
@@ -270,6 +323,7 @@ class ProximityConnectionPolicyTest {
     @Test fun unknownLidNeverTrustsTheRawBitAndStableChargingStillGetsOneSilentRead() {
         for (rawLid in listOf(false, true)) {
             val reads = BluetoothSession().apply { begin("A") }.reads
+            reads.selectTiming(AirPodsModels.AirPodsPro3)
             val nearby = open(1_000).copy(lidReliable = false, lidOpen = rawLid)
             reads.observe(nearby, 1_004, false, false, false)
             assertEquals(1_996L, reads.delayMs(1_004))

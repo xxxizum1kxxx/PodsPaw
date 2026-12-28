@@ -10,6 +10,7 @@ import com.podspaw.feature.dashboard.toHeroStageSlice
 import com.podspaw.feature.dashboard.toEntryPortalSlice
 import com.podspaw.feature.dashboard.toSmartAudioSlice
 import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.AirPodsDeviceInfo
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
@@ -38,12 +39,14 @@ class CaseLatencyTest {
 
     @Before fun setUp() {
         repo.onDisconnected()
+        repo.stopObservingPairings()
         repo.elapsedMs = { now }
         repo.selectTarget(address, "AirPods Pro 3")
     }
 
     @After fun tearDown() {
         repo.onDisconnected()
+        repo.stopObservingPairings()
         repo.elapsedMs = originalClock
     }
 
@@ -66,6 +69,7 @@ class CaseLatencyTest {
             initialReadings = charging.map { it to now },
             initialEar = inside,
         )
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = model.modelNumbers.first()))
     }
 
     @Test fun foregroundReadKeepsHomeDisconnectedUntilTheFirstBattery() {
@@ -304,6 +308,24 @@ class CaseLatencyTest {
         repo.updateEarDetection(inside)
         now += 165
         repo.updateEarDetection(inside)
+    }
+
+    @Test fun aNameAndAnAdvertisementNeverAuthorizeStandbyAndAConflictRetractsIt() {
+        repo.onBleProximityUpdate(report(false).copy(lidReliable = false), discover = true)
+        val model = AirPodsModels.AirPodsPro3
+        repo.onConnected(model.name, address, model, confirmedData = true,
+            initialReadings = charging.map { it to now }, initialEar = inside)
+        pairAfterRest()
+        assertFalse(data.caseAtRest)
+        assertNull(repo.timingModelFor(address))
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = "A3065"))
+        pairAfterRest()
+        assertTrue(data.caseAtRest)
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = AirPodsModels.AirPodsPro2USBC.modelNumbers.first()))
+        assertNull(repo.timingModelFor(address))
+        assertFalse(data.caseAtRest)
+        pairAfterRest()
+        assertFalse(data.caseAtRest)
     }
 
     @Test fun replayInCaseReportsFromThreePixelCyclesKeepsStandbyIndependentOfRealLinks() {

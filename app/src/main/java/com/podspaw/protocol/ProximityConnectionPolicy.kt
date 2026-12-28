@@ -70,12 +70,22 @@ internal class ProximityReads {
     private var closed = false
     private var failures = 0
     private var notBefore = 0L
-    private val timing = AirPodsPro3Quirks.ProbeTiming()
+    private var timing: AirPodsPro3Quirks.ProbeTiming? = null
+    private val earliestMs get() = maxOf(notBefore, timing?.earliestMs ?: 0L)
+
+    /** The caller resolves the current pairing. An advertisement cannot authorize timing by name. */
+    fun selectTiming(model: AirPodsModelSpec?) {
+        val eligible = AirPodsPro3Quirks.appliesTo(model?.id)
+        if (eligible == (timing != null)) return
+        // A queued product-specific suggestion loses its authority with the pairing.
+        if (timing != null) pendingSample = null
+        timing = if (eligible) AirPodsPro3Quirks.ProbeTiming() else null
+    }
 
     val awaitingReply: Boolean get() = startedAt != null
 
     fun started(now: Long) {
-        timing.reset()
+        timing?.reset()
         startedAt = now
         pendingSample = null
     }
@@ -96,7 +106,7 @@ internal class ProximityReads {
     }
 
     fun close() {
-        timing.reset()
+        timing?.reset()
         pendingSample = null
         lastSeen = null
         failures = 0
@@ -120,7 +130,7 @@ internal class ProximityReads {
         val returned = lastSeen?.let { sample - it > QUIET_MS } == true
         if (returned) {
             failures = 0
-            timing.reset()
+            timing?.reset()
         }
         closed = false
         lastSeen = sample
@@ -128,18 +138,17 @@ internal class ProximityReads {
         // attempt. Repeated unchanged advertisements need a sample after failure.
         val start = startedAt
         if (start != null && (sample <= start || !opening && !worn)) return
-        val pro3 = status.modelName == AirPodsModels.AirPodsPro3.name
-        val uncertain = pro3 && !status.lidReliable
+        val uncertain = !status.lidReliable
         // The raw lid bit on a report from an out-of-case transmitter is not
         // an open event. Live battery can still justify a silent, deferred read.
         val charging = status.leftCharging && status.rightCharging
-        val probe = uncertain && timing.canWaitForUnknownLid(visible, failures == 0, charging)
+        val probe = uncertain && (visible || timing?.waitingForLid == true || failures == 0 && charging)
         if (!(opening || worn || (status.lidOpen && !uncertain) || probe ||
                 (visible && (failures > 0 || returned)))
         ) return
         pendingSample = sample
-        if (start == null && pro3 && failures == 0) {
-            timing.observe(sample, now, worn, status.lidReliable, charging)
+        if (start == null && failures == 0) {
+            timing?.observe(sample, now, worn, status.lidReliable, charging)
         }
     }
 
@@ -147,13 +156,13 @@ internal class ProximityReads {
 
     /** Delayed battery hints have their own one-shot allowance, never bypass a cooldown. */
     fun allowsHint(sample: Long, now: Long): Boolean =
-        !closed && !awaitingReply && sample > endedAt && failures <= MAX_RETRIES && now >= maxOf(notBefore, timing.earliestMs)
+        !closed && !awaitingReply && sample > endedAt && failures <= MAX_RETRIES && now >= earliestMs
 
     /** Recheck at dispatch. A queued task is not evidence that the case is still open. */
     fun delayMs(now: Long): Long? {
         val sample = pendingSample ?: return null
         if (closed || awaitingReply || failures > MAX_RETRIES || now - sample !in 0..LID_CLOSE_TIMEOUT_MS) return null
-        return (maxOf(notBefore, timing.earliestMs) - now).coerceAtLeast(0L)
+        return (earliestMs - now).coerceAtLeast(0L)
     }
 
     fun consume(now: Long): Boolean {

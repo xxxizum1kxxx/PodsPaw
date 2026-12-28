@@ -634,8 +634,10 @@ object PodsRepository {
     @Synchronized
     internal fun stopObservingPairings() {
         pairingModels.clear()
+        standbyEvidence.reset()
         _state.update { old ->
-            if (!old.modelEvidence.allowsTiming) old else old.copy(modelEvidence = ModelEvidence.DISPLAY)
+            if (!old.modelEvidence.allowsTiming) old
+            else old.copy(modelEvidence = ModelEvidence.DISPLAY, caseStandbyUntil = null)
         }
     }
 
@@ -887,9 +889,12 @@ object PodsRepository {
             else -> ModelEvidence.UNRECOGNIZED
         }
         val matched = direct?.takeIf { evidence == ModelEvidence.DIRECT } ?: before.model
+        val allowStandby = evidence.allowsTiming && AirPodsPro3Quirks.appliesTo(matched.id)
+        if (!allowStandby) standbyEvidence.reset()
         _state.update {
             it.copy(
                 deviceName = info.name.ifBlank { it.deviceName },
+                caseStandbyUntil = it.caseStandbyUntil.takeIf { allowStandby },
                 model = matched,
                 modelEvidence = evidence,
                 modelNumber = if (evidence == ModelEvidence.CONFLICT) null else info.modelNumber.ifBlank { it.modelNumber },
@@ -1089,7 +1094,7 @@ object PodsRepository {
         val now = elapsedMs()
         val inside = ear.position() == BudPosition.INSIDE && !ear.leftInEar && !ear.rightInEar
         val suggestStandby = standbyEvidence.position(inside, now) &&
-            AirPodsPro3Quirks.appliesTo(before.model.id) && !before.bleLidOpen && !before.caseAtRest
+            AirPodsPro3Quirks.appliesTo(before.timingModel?.id) && !before.bleLidOpen && !before.caseAtRest
         _state.update { old ->
             val until = when {
                 !inside -> null

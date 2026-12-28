@@ -66,14 +66,14 @@ import java.util.Locale
 internal fun BluetoothSession.mayProbeOnReturn(
     address: String,
     state: PodsUiState,
-    modelId: String,
+    timingModelId: String?,
     canRecognize: Boolean,
 ): Boolean {
     if (suppressed || manual || state.previewDemoMode || target != null && target != address) return false
     if (state.deviceAddress == address && (state.caseAtRest || state.links.requestingMusic)) return false
     // An existing audio connection is queried separately, even when we wait for a scan.
     // Keep the startup fallback for first use and scanners without an identity.
-    return !AirPodsPro3Quirks.preferScan(modelId, canRecognize)
+    return !AirPodsPro3Quirks.preferScan(timingModelId, canRecognize)
 }
 
 /** A proximity report only bridges the gap until a direct position is available. */
@@ -334,6 +334,8 @@ class PodsService : Service() {
     }
 
     private fun dispatchPendingRead(device: BluetoothDevice, opening: Boolean = false) {
+        if (session.target != device.address) return
+        session.reads.selectTiming(PodsRepository.timingModelFor(device.address))
         val now = SystemClock.elapsedRealtime()
         val wait = session.reads.delayMs(now) ?: return
         if (wait > 0L) {
@@ -429,6 +431,7 @@ class PodsService : Service() {
         val previous = PodsRepository.state.value
         PodsRepository.onBleProximityUpdate(status, discover = openEdge || foregroundSample)
         val current = PodsRepository.state.value
+        session.reads.selectTiming(PodsRepository.timingModelFor(status.address))
         if (closedInCase && session.manual) cancelManualReconnectTimeout()
         trace(when {
             !current.aacpConnected && !current.links.discovered -> "lidOnly"
@@ -978,9 +981,9 @@ class PodsService : Service() {
                     queryConnectedProfiles()
                     if (!startedFromBackground && intent != null && aacpClient.activeDeviceAddress == null) {
                         aacpClient.findPairedAirPods()?.let { device ->
-                            val model = PodsRepository.resolveInitialModel(device.address, toCandidate(device)?.name)
+                            val model = PodsRepository.timingModelFor(device.address)
                             val probe = session.mayProbeOnReturn(
-                                device.address, PodsRepository.state.value, model.id,
+                                device.address, PodsRepository.state.value, model?.id,
                                 aacpClient.canRecognizeNearby(device.address),
                             )
                             if (probe) readDevice(device, silent = true)
