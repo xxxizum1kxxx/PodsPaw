@@ -34,6 +34,9 @@ import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
+import com.podspaw.protocol.BluetoothSession
+import com.podspaw.protocol.ModelEvidence
+import com.podspaw.service.mayRequestAudio
 import com.podspaw.ui.shell.PodsTab
 import com.podspaw.ui.shell.isAvailable
 import com.podspaw.ui.shell.selectDistinct
@@ -187,6 +190,37 @@ class StateSliceSelectorsTest {
             assertFalse(state.withLinkState(state.links.copy(requestingMusic = true)).toHeroStageSlice().retryAudio)
         }
         assertTrue(reading.copy(model = AirPodsModels.AirPodsMaxUSBC).toHeroStageSlice().retryAudio)
+    }
+
+    @Test fun aConfirmedHeadsetCanOfferAudioWithoutInventingAnOutOfCaseEvent() {
+        for (model in AirPodsModels.all) for (level in ModelEvidence.entries) {
+            val state = PodsUiState(
+                deviceAddress = "A", model = model, modelEvidence = level,
+                aacpConnected = true, links = BluetoothLinks(sessionId = 1),
+            )
+            val confirmed = model in listOf(AirPodsModels.AirPodsMax, AirPodsModels.AirPodsMaxUSBC) &&
+                level in listOf(ModelEvidence.PAIRING, ModelEvidence.DIRECT)
+            val hero = state.toHeroStageSlice()
+            assertEquals("${model.id} $level", confirmed, hero.retryAudio)
+            assertEquals(confirmed, state.offerAudioButton)
+            assertEquals(confirmed, hero.reconnectTarget?.matches(state) == true)
+            val session = BluetoothSession()
+            session.begin("A")
+            assertFalse(session.mayRequestAudio(state, 110))
+            if (!confirmed) continue
+            session.begin("A", pressedAt = 110)
+            assertTrue(session.mayRequestAudio(state, 111))
+            assertFalse(session.mayRequestAudio(state, 10_110))
+            assertFalse(state.copy(deviceAddress = null).toHeroStageSlice().retryAudio)
+            val inside = state.withLinkState(state.links.copy(position = BudPosition.INSIDE, musicUnavailable = true))
+            assertFalse(inside.toHeroStageSlice().retryAudio)
+            val pending = state.withLinkState(state.links.copy(requestingMusic = true))
+            assertFalse(pending.toHeroStageSlice().retryAudio)
+            assertFalse(pending.offerAudioButton)
+            assertEquals(R.string.status_connecting, pending.connectionLabel)
+            assertEquals(R.string.status_audio_failed, state.copy(links = state.links.copy(musicUnavailable = true)).connectionLabel)
+            assertFalse(state.withLinkState(state.links.copy(music = true)).toHeroStageSlice().retryAudio)
+        }
     }
 
     private fun <S, T> TestScope.collectSliceCount(

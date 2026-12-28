@@ -160,6 +160,16 @@ data class PodsUiState(
 
     val dataOnly: Boolean get() = aacpConnected && !isConnected
 
+    /** Only a visible button can turn this into intent. Headphones have no bud removal event. */
+    internal val offerAudioButton: Boolean
+        get() = !isConnected && !previewDemoMode && !caseAtRest && !links.music && !links.requestingMusic &&
+            when (links.position) {
+                BudPosition.INSIDE -> false
+                BudPosition.OUTSIDE -> true
+                BudPosition.UNKNOWN -> (dataOnly && isConfirmedMax) ||
+                    (links.musicUnavailable && model.formFactor == AirPodsFormFactor.MAX)
+            }
+
     /** Show nearby readings while a direct connection is still unconfirmed. */
     val proximityOnly: Boolean
         get() = !previewDemoMode && !isConnected && !aacpConnected && !caseAtRest &&

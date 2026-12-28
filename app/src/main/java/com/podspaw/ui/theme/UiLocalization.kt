@@ -38,7 +38,7 @@ val PodsUiState.connectionLabel: Int
         links.caseDismissed -> R.string.status_case_closed
         caseStandbyUntil != null -> R.string.status_case_standby
         proximityOnly -> if (links.caseOpenHint) R.string.status_case_open else R.string.status_nearby
-        dataOnly && links.position != com.podspaw.data.BudPosition.OUTSIDE -> R.string.status_data_ready
+        dataOnly && !isConfirmedMax && links.position != com.podspaw.data.BudPosition.OUTSIDE -> R.string.status_data_ready
         links.music -> R.string.status_audio_ready
         links.requestingMusic -> R.string.status_connecting
         links.musicUnavailable -> R.string.status_audio_failed
@@ -51,6 +51,7 @@ val PodsUiState.connectionLabel: Int
 @get:StringRes
 val PodsUiState.audioControlHint: Int?
     get() = when {
+        isConfirmedMax && !isConnected -> R.string.controls_after_audio
         links.caseDismissed -> R.string.open_case_for_battery
         caseStandbyUntil != null || proximityOnly -> R.string.take_out_for_audio
         !dataOnly -> null

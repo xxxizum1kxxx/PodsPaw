@@ -43,6 +43,7 @@ import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.ModelEvidence
 import com.podspaw.service.PodsService
 import com.podspaw.ui.shell.LocalPreviewAutoEqProMode
 import com.podspaw.ui.shell.LocalPreviewAutoEqState
@@ -601,6 +602,19 @@ private fun DashboardAudioReleasedPreview() {
     PreviewShell(sampleConnectedState().copy(
         connectionState = ConnectionState.DISCONNECTED,
         links = BluetoothLinks(position = BudPosition.OUTSIDE, musicReleased = true),
+    ), dark = false)
+}
+
+@Preview(name = "Headphones data only ZH", widthDp = 360, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardHeadphonesDataPreview() {
+    PreviewShell(PodsUiState(
+        aacpConnected = true,
+        deviceName = "AirPods Max",
+        deviceAddress = "preview",
+        model = AirPodsModels.AirPodsMaxUSBC,
+        modelEvidence = ModelEvidence.DIRECT,
+        leftBattery = BatteryReading(BatteryComponent.HEADSET, 76, BatteryStatus.NOT_CHARGING),
     ), dark = false)
 }
 

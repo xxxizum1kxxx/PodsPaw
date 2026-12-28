@@ -91,7 +91,6 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.core.settings.AppSettings
-import com.podspaw.data.BudPosition
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
@@ -225,10 +224,9 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
             DashboardStatus.DATA_CONNECTED
         else -> DashboardStatus.DISCONNECTED
     }
-    val outside = links.position == BudPosition.OUTSIDE || model.formFactor == AirPodsFormFactor.MAX
     val mode = dashboardMode
-    val retryAudio = status == DashboardStatus.DATA_CONNECTED && outside &&
-        (links.musicUnavailable || dataOnly && links.musicReleased) && !links.requestingMusic && !links.music
+    val retryAudio = status == DashboardStatus.DATA_CONNECTED && offerAudioButton &&
+        (links.musicUnavailable || dataOnly && (links.musicReleased || isConfirmedMax))
     val reconnect = status == DashboardStatus.DISCONNECTED && !caseAtRest &&
         connectionState != ConnectionState.CONNECTING && !links.requestingMusic
     return HeroStageSlice(
