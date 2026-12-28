@@ -5,7 +5,9 @@ import com.podspaw.data.BudPosition
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.ListeningSync
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.reportsOutside
 import com.podspaw.feature.dashboard.supportedListeningModes
+import com.podspaw.feature.dashboard.toBatteryBentoSlice
 import com.podspaw.feature.widgets.WidgetSnapshot
 import com.podspaw.notification.liveStatus
 import com.podspaw.protocol.AirPodsModels
@@ -13,6 +15,7 @@ import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.EarDetectionState
+import com.podspaw.protocol.EarSideResolver
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.ModelEvidence
 import com.podspaw.service.modeTile
@@ -55,6 +58,43 @@ class SystemSurfacesTest {
                 assertEquals(pair.caseBattery, widget.case)
                 assertTrue(state.leftBattery.isCharging && state.rightBattery.isCharging)
             }
+        }
+    }
+
+    @Test fun anUnresolvedSwapCannotBringBackMoreChargingBadgesThanBudsLeftInTheCase() {
+        val inside = EarDetectionState(leftInCase = true, rightInCase = true)
+        for (inCase in listOf(true, false)) for (leftCharging in listOf(true, false)) {
+            val order = EarSideResolver()
+            order.observe(EarDetectionState(leftInEar = true, rightInCase = inCase), 0)
+            order.observe(EarDetectionState(rightInEar = true, leftInCase = inCase), 10)
+            val leftStatus = if (leftCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING
+            val pair = active.copy(
+                links = active.links.copy(position = BudPosition.OUTSIDE),
+                leftBattery = BatteryReading(BatteryComponent.LEFT, 63, leftStatus),
+                rightBattery = BatteryReading(BatteryComponent.RIGHT, 98, BatteryStatus.OPTIMIZED_CHARGING),
+                caseBattery = BatteryReading(BatteryComponent.CASE, 84, BatteryStatus.CHARGING),
+                earDetection = requireNotNull(order.expire(190)),
+            )
+            assertFalse(pair.earDetection.reportsOutside)
+            assertFalse(pair.earDetection.leftKnown || pair.earDetection.rightKnown)
+            val dashboard = pair.toBatteryBentoSlice()
+            val widget = WidgetSnapshot.of(pair, false).battery
+            val live = pair.liveStatus(null, true, null)
+            assertFalse(dashboard.leftBattery.isCharging)
+            assertEquals(inCase && !leftCharging, dashboard.rightBattery.isOptimizedCharging)
+            assertEquals("63%", dashboard.leftBattery.percentage)
+            assertEquals("98%", dashboard.rightBattery.percentage)
+            assertEquals(pair.caseBattery, dashboard.caseBattery)
+            assertEquals(dashboard.leftBattery, widget.left)
+            assertEquals(dashboard.rightBattery, widget.right)
+            assertEquals(dashboard.leftBattery, live.leftBattery)
+            assertEquals(dashboard.rightBattery, live.rightBattery)
+            assertTrue(pair.rightBattery.isOptimizedCharging)
+            val returned = pair.copy(earDetection = order.observe(inside, 250))
+            assertEquals(leftCharging, returned.displayLeftBattery.isCharging)
+            assertTrue(returned.displayRightBattery.isOptimizedCharging)
+            assertTrue(pair.copy(earDetection = EarDetectionState(leftKnown = false, rightKnown = false))
+                .displayRightBattery.isCharging)
         }
     }
 

@@ -162,12 +162,15 @@ data class PodsUiState(
      * depends on position. Keep the measured charge for merging and low-battery alerts. */
     private fun displayBud(reading: BatteryReading, outside: Boolean): BatteryReading {
         if (caseAtRest) return reading.copy(status = BatteryStatus.DISCONNECTED)
-        if (!outside || !reading.isCharging || !aacpConnected || links.position != BudPosition.OUTSIDE ||
+        if (!reading.isCharging || !aacpConnected || links.position != BudPosition.OUTSIDE ||
             previewDemoMode || reading.component == BatteryComponent.HEADSET
         ) return reading
         val ear = earDetection
+        // Hide mutually impossible badges together without guessing which bud changed sides.
+        val conflict = ear.unresolvedOutsideCount == 2 ||
+            ear.unresolvedOutsideCount == 1 && leftBattery.isCharging && rightBattery.isCharging
         val bothOutside = ear.leftKnown && ear.rightKnown && !ear.leftInCase && !ear.rightInCase
-        if (!ear.sidesAssigned && !bothOutside) return reading
+        if (!conflict && !(outside && (ear.sidesAssigned || bothOutside))) return reading
         return reading.copy(status = BatteryStatus.NOT_CHARGING)
     }
 

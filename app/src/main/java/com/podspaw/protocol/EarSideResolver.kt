@@ -63,7 +63,12 @@ internal class EarSideResolver {
     fun expire(now: Long): EarDetectionState? {
         val end = deadline ?: return null
         if (now < end) return null
-        return accept(EarDetectionState(leftKnown = false, rightKnown = false))
+        // A swap involves two known slots. Reversing them never changes how many are in the case.
+        val swap = pending ?: return null
+        return accept(EarDetectionState(
+            leftKnown = false, rightKnown = false, sidesAssigned = false,
+            unresolvedOutsideCount = if (swap.leftInCase || swap.rightInCase) 1 else 2,
+        ))
     }
 
     private fun accept(value: EarDetectionState): EarDetectionState {
@@ -77,4 +82,8 @@ internal class EarSideResolver {
 }
 
 internal fun EarDetectionState.reverseSides() =
-    EarDetectionState(rightInEar, leftInEar, rightInCase, leftInCase, rightKnown, leftKnown, sidesAssigned)
+    copy(
+        leftInEar = rightInEar, rightInEar = leftInEar,
+        leftInCase = rightInCase, rightInCase = leftInCase,
+        leftKnown = rightKnown, rightKnown = leftKnown,
+    )

@@ -139,6 +139,8 @@ data class EarDetectionState(
     val rightKnown: Boolean = true,
     // Position packets use primary/secondary slots before the first valid battery order.
     val sidesAssigned: Boolean = true,
+    // After a swap timeout only the count survives, for charging display. Neither side is actionable.
+    internal val unresolvedOutsideCount: Int = 0,
 )
 
 data class AirPodsDeviceInfo(
