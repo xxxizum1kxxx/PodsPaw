@@ -783,7 +783,7 @@ object PodsRepository {
                 modelEvidence = if (pairingModels.lookup(address) == model) ModelEvidence.PAIRING else ModelEvidence.DISPLAY,
             )
         }
-        DiagnosticsLog.log("Pods", "Connecting: ${name.ifBlank { model.shortName }} (${model.name})")
+        DiagnosticsLog.log("Pods", "Connecting: $address (${model.name})")
         notifyObserver()
     }
 
@@ -923,7 +923,7 @@ object PodsRepository {
         }
         cacheConfirmedModel(before.deviceAddress, info.modelNumber, evidence == ModelEvidence.CONFLICT)
         syncMedia(before)
-        DiagnosticsLog.log("Pods", "Info: ${info.modelNumber} fw=${info.version1} → ${matched.shortName}")
+        DiagnosticsLog.log("Pods", "Info: model=${matched.id} evidence=$evidence")
         notifyObserver()
     }
 

@@ -267,7 +267,7 @@ class PodsService : Service() {
                     val sessionId = intent.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, -1)
                     val pkg = intent.getStringExtra(AudioEffect.EXTRA_PACKAGE_NAME)
                     if (sessionId > 0) {
-                        DiagnosticsLog.log("AutoEq", "Session opened id=$sessionId pkg=${pkg ?: "?"}")
+                        DiagnosticsLog.log("AutoEq", "Session opened id=$sessionId")
                         PodsRepository.autoEq.onSessionOpened(sessionId, pkg)
                     }
                 }
@@ -1185,11 +1185,11 @@ class PodsService : Service() {
             null
         } catch (e: ForegroundServiceStartNotAllowedException) {
             promotionDenied = true
-            DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
+            DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.javaClass.simpleName}")
             if (state.isConnected) notification else null
         } catch (t: Throwable) {
             promotionDenied = true
-            DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
+            DiagnosticsLog.log("Service", "startForeground skipped: ${t.javaClass.simpleName}")
             if (state.isConnected) notification else null
         }
     }
@@ -1257,7 +1257,7 @@ class PodsService : Service() {
         if (!BluetoothAacpClient.hasBluetoothConnectPermission(this)) return
         val device = resolveDevice(address) ?: return
         runCatching { device.setAlias(name) }
-            .onFailure { t -> DiagnosticsLog.log("Service", "setAlias skipped: ${t.message}") }
+            .onFailure { t -> DiagnosticsLog.log("Service", "setAlias skipped: ${t.javaClass.simpleName}") }
     }
 
     @SuppressLint("MissingPermission")
@@ -1394,7 +1394,7 @@ class PodsService : Service() {
                     Intent(context, PodsService::class.java).setAction(ACTION_RECONNECT),
                 )
             }.onFailure { t ->
-                DiagnosticsLog.log("Service", "requestReconnect skipped: ${t.message}")
+                DiagnosticsLog.log("Service", "requestReconnect skipped: ${t.javaClass.simpleName}")
             }
         }
     }

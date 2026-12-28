@@ -2,6 +2,11 @@ package com.podspaw
 
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
+import com.podspaw.data.DisconnectReason
+import com.podspaw.data.PodsRepository
+import com.podspaw.protocol.AirPodsDeviceInfo
+import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.socketDiagnostic
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +26,33 @@ class DiagnosticsLogTest {
         assertTrue(DiagnosticsLog.lines.value.isEmpty())
     }
 
+    @Test fun labelsAndUntrustedDeviceInfoDoNotAppearInExportedBluetoothEvents() {
+        DiagnosticsLog.setEnabled(true)
+        val address = "AA:BB:CC:DD:EE:FF"
+        val label = "Private Label"
+        val model = AirPodsModels.AirPodsPro3
+        val saved = listOf(AppSettings.lastDeviceAddress, AppSettings.lastDeviceName, AppSettings.lastDeviceModel)
+            .associateWith { it.value }
+        try {
+            PodsRepository.onConnecting(label, address, model)
+            PodsRepository.onConnected(label, address, model, confirmedData = true)
+            PodsRepository.onDeviceInfoReceived(AirPodsDeviceInfo(
+                name = label, modelNumber = label, version1 = label, serialNumber = label,
+            ))
+            DiagnosticsLog.log("AACP", java.io.IOException(label).socketDiagnostic())
+            val dump = DiagnosticsLog.dumpText("Review AA-BB-CC-DD-EE-FF")
+            assertFalse(dump.contains(label))
+            assertFalse(dump.contains("AA:BB"))
+            assertFalse(dump.contains("AA-BB"))
+            assertTrue(dump.startsWith("Review device#1"))
+            assertTrue(dump.contains("IOException"))
+            assertTrue(dump.contains("evidence="))
+        } finally {
+            PodsRepository.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
+            PodsRepository.stopObservingPairings()
+            saved.forEach { (key, value) -> AppSettings.set(key, value) }
+        }
+    }
 
     @Before
     fun setUp() {

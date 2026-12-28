@@ -286,7 +286,7 @@ class EarDetectionMediaController(
             am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
             am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
         }.onFailure { t ->
-            DiagnosticsLog.log("Media", "Media key $keyCode failed: ${t.message}")
+            DiagnosticsLog.log("Media", "Media key $keyCode failed: ${t.javaClass.simpleName}")
         }.isSuccess
     }
 

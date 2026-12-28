@@ -200,7 +200,7 @@ object CompanionDeviceBridge {
                 )
             }
         }.onFailure { t ->
-            DiagnosticsLog.log("Companion", "CDM associate failed: ${t.message}")
+            DiagnosticsLog.log("Companion", "CDM associate failed: ${t.javaClass.simpleName}")
             onError(t.message ?: "Association failed")
         }
     }

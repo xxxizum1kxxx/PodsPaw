@@ -60,7 +60,7 @@ class HeadGestureCallController(
             listener = callback
             DiagnosticsLog.log("Head", "TelephonyCallback registered for head gestures")
         }.onFailure { t ->
-            DiagnosticsLog.log("Head", "TelephonyCallback registration failed: ${t.message}")
+            DiagnosticsLog.log("Head", "TelephonyCallback registration failed: ${t.javaClass.simpleName}")
         }
     }
 

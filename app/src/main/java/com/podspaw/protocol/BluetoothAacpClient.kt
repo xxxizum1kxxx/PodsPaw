@@ -6,8 +6,10 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
+import android.bluetooth.BluetoothSocketException
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.podspaw.core.settings.AppSettings
@@ -27,6 +29,14 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+
+/** Framework exception messages may include peer names, addresses or other environment details. */
+internal fun Throwable.socketDiagnostic(): String {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && this is BluetoothSocketException) {
+        return "BluetoothSocketException code=$errorCode"
+    }
+    return javaClass.simpleName
+}
 
 /**
  * Classic BR/EDR L2CAP AirPods client:
@@ -75,7 +85,7 @@ class BluetoothAacpClient(
     @Volatile private var sentLegacyHeadTracking: Boolean = false
     private val packetWriter = AacpPacketWriter(
         scope = scope,
-        onWriteError = { t -> DiagnosticsLog.log("AACP", "Send failed: ${t.message}") },
+        onWriteError = { t -> DiagnosticsLog.log("AACP", "Send failed: ${t.socketDiagnostic()}") },
     )
     @Volatile private var aacpSocket: BluetoothSocket? = null
     @Volatile private var aacpOut: OutputStream? = null
@@ -335,7 +345,7 @@ class BluetoothAacpClient(
                 it.address == suppressed || it.address.equals(preferred, true) || isAirPodsDevice(it)
             }
         }.onFailure { t ->
-            DiagnosticsLog.log("AACP", "Bonded device scan failed: ${t.message}")
+            DiagnosticsLog.log("AACP", "Bonded device scan failed: ${t.javaClass.simpleName}")
         }.getOrNull()
     }
 
@@ -485,7 +495,7 @@ class BluetoothAacpClient(
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
-            DiagnosticsLog.log("AACP", "Session $sessionToken dropped: ${t.message}")
+            DiagnosticsLog.log("AACP", "Session $sessionToken dropped: ${t.socketDiagnostic()} established=$established")
             established
         } finally {
             synchronized(connectLock) {

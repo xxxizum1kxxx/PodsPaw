@@ -24,7 +24,7 @@ object ClassicL2capSocketFactory {
         System.loadLibrary("bluetooth_socket")
         true
     }.onFailure { t ->
-        DiagnosticsLog.log("L2CAP", "libbluetooth_socket.so load failed: ${t.message}")
+        DiagnosticsLog.log("L2CAP", "libbluetooth_socket.so load failed: ${t.javaClass.simpleName}")
     }.getOrDefault(false)
 
     val hiddenApiExempted: Boolean
@@ -72,7 +72,7 @@ object ClassicL2capSocketFactory {
         }
 
         val msg = "Failed to create BR/EDR L2CAP socket for psm=0x${psm.toString(16)} after ${constructorSpecs.size} signatures"
-        DiagnosticsLog.log("L2CAP", "$msg: ${lastError?.message}")
+        DiagnosticsLog.log("L2CAP", "$msg: ${lastError?.socketDiagnostic()}")
         throw lastError ?: IllegalStateException(msg)
     }
 }

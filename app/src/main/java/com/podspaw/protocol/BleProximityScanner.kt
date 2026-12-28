@@ -372,7 +372,7 @@ class BleProximityScanner(
             DiagnosticsLog.log("BLE", "Proximity scanner started passive=$passive fast=$fast")
             true
         } catch (t: RuntimeException) {
-            DiagnosticsLog.log("BLE", "Scan start skipped: ${t.message}")
+            DiagnosticsLog.log("BLE", "Scan start skipped: ${t.javaClass.simpleName}")
             failedRegistration((passive || fast) && (t is IllegalArgumentException || t is UnsupportedOperationException))
         }
     }

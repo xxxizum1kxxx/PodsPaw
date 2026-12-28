@@ -16,7 +16,7 @@ import java.util.Locale
 object DiagnosticsLog {
     private const val MAX_ENTRIES = 200
     private val startNs = System.nanoTime()
-    private val address = Regex("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
+    private val address = Regex("(?i)(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}")
     private val devices = mutableMapOf<String, Int>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val entries = ArrayDeque<String>(MAX_ENTRIES)
@@ -39,16 +39,19 @@ object DiagnosticsLog {
         runCatching { Log.d("PodsPawAACP", message()) }
     }
 
+    private fun sanitize(value: String): String = address.replace(value) { match ->
+        val key = match.value.uppercase(Locale.US).replace('-', ':')
+        val id = devices[key] ?: if (devices.size < MAX_ENTRIES) (devices.size + 1).also { devices[key] = it } else null
+        if (id == null) "device#?" else "device#$id"
+    }.replace('\r', ' ').replace('\n', ' ')
+
     @Synchronized
     fun log(tag: String, message: String) {
         if (!enabled) return
         val stamp = timeFormat.format(Date())
-        val safe = address.replace(message) { match ->
-            val id = devices.getOrPut(match.value.uppercase(Locale.US)) { devices.size + 1 }
-            "device#$id"
-        }
+        val safe = sanitize(message)
         val elapsed = (System.nanoTime() - startNs) / 1_000_000
-        val line = "[$stamp +${elapsed}ms] $tag: $safe"
+        val line = "[$stamp +${elapsed}ms] ${sanitize(tag)}: $safe"
         if (entries.size >= MAX_ENTRIES) entries.removeFirst()
         entries.addLast(line)
         _lines.value = entries.toList()
@@ -58,7 +61,7 @@ object DiagnosticsLog {
     @Synchronized
     fun dumpText(header: String = ""): String = buildString {
         if (header.isNotBlank()) {
-            appendLine(header)
+            appendLine(sanitize(header))
             appendLine("---")
         }
         entries.forEach { appendLine(it) }
