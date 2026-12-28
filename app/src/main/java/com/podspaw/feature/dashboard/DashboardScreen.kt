@@ -546,11 +546,10 @@ private fun CalmModeStageSection(compact: Boolean, hint: ModeHintState, onOpenCo
             ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) ==
             PackageManager.PERMISSION_GRANTED
         val granted = connectOk && scanOk
+        val newlyGranted = granted && !btGranted
         btGranted = granted
         btDenied = !granted
-        if (granted) {
-            PodsService.requestReconnect(context)
-        }
+        if (newlyGranted) PodsService.startIfNeeded(context)
     }
 
     if (!isPreview) {
@@ -558,13 +557,12 @@ private fun CalmModeStageSection(compact: Boolean, hint: ModeHintState, onOpenCo
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     val nowGranted = PodsService.hasBluetoothPermissions(context)
-                    val wasMissing = !btGranted ||
-                        PodsRepository.state.value.disconnectReason == DisconnectReason.MISSING_PERMISSION
+                    val wasMissing = !btGranted
                     btGranted = nowGranted
                     if (nowGranted) {
                         btDenied = false
                         if (wasMissing && AppSettings.onboardingCompleted.value) {
-                            PodsService.requestReconnect(context)
+                            PodsService.startIfNeeded(context)
                         }
                     }
                 }

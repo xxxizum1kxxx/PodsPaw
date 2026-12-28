@@ -54,7 +54,8 @@ class PodsQuickSettingsService : TileService() {
                 PodsRepository.cycleListeningMode()
             }
         } else {
-            if (!state.dataOnly && !state.caseAtRest && !state.proximityOnly) PodsService.requestReconnect(this)
+            // Opening the sheet is a passive wake. Only its connection button may force audio.
+            if (!state.dataOnly && !state.caseAtRest && !state.proximityOnly) PodsService.startIfNeeded(this)
             launchQuickSettingsSheet()
         }
         updateTile()

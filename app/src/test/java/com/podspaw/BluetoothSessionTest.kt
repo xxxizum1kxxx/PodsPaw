@@ -2,10 +2,31 @@ package com.podspaw
 
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.AacpPacketCodec
+import com.podspaw.data.BudPosition
+import com.podspaw.data.PodsUiState
+import com.podspaw.service.mayRequestAudio
 import org.junit.Assert.*
 import org.junit.Test
 
 class BluetoothSessionTest {
+    @Test fun openingTheAppDoesNotGrantAudioAndReturningBothBudsRevokesManualIntent() {
+        val data = PodsUiState(deviceAddress = "A")
+        val session = BluetoothSession()
+        session.begin("A")
+        assertFalse(session.mayRequestAudio(data, 10))
+        session.begin("A", user = true)
+        assertTrue(session.mayRequestAudio(data, 11))
+        assertTrue(session.requestAudio(11, false))
+        val beforeReturn = session.audioGeneration
+        val inside = data.copy(links = data.links.copy(position = BudPosition.INSIDE))
+        assertFalse(session.mayRequestAudio(inside, 12))
+        session.onPosition(false, true)
+        assertFalse(session.manual)
+        assertNotEquals(beforeReturn, session.audioGeneration)
+        assertFalse(session.mayRequestAudio(data, 13))
+        assertFalse(session.requestAudio(4_011, false, retry = true))
+    }
+
     @Test fun targetMustBeUnambiguousAndOldRepliesExpire() {
         val candidates = listOf("a", "b")
         assertNull(BluetoothSession.select(candidates, "c"))

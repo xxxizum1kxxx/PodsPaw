@@ -179,7 +179,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                 onClick = {
                     richHaptics.celebrate()
                     AppSettings.set(AppSettings.onboardingCompleted, true)
-                    PodsService.requestReconnect(context)
+                    PodsService.startIfNeeded(context)
                     onDone()
                 },
                 modifier = Modifier.fillMaxWidth().height(54.dp),

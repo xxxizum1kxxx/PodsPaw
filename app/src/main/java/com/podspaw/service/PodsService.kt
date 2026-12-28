@@ -121,7 +121,7 @@ class PodsService : Service() {
 
     private val internalActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent == null || (intent.action != ACTION_RECONNECT && !validAction(intent))) return
+            if (intent == null || !validAction(intent)) return
             when (intent.action) {
                 PodsNotificationManager.ACTION_CYCLE_ANC -> {
                     PodsRepository.cycleListeningMode()
@@ -140,9 +140,6 @@ class PodsService : Service() {
                     if (validAction(intent) && code in 1..4) {
                         PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
                     }
-                }
-                ACTION_RECONNECT -> {
-                    handleManualReconnect()
                 }
             }
         }
@@ -429,6 +426,7 @@ class PodsService : Service() {
         val previous = PodsRepository.state.value
         PodsRepository.onBleProximityUpdate(status, discover = openEdge || foregroundSample)
         val current = PodsRepository.state.value
+        if (closedInCase && session.manual) cancelManualReconnectTimeout()
         trace(when {
             !current.aacpConnected && !current.links.discovered -> "lidOnly"
             previous.leftBattery != current.leftBattery || previous.rightBattery != current.rightBattery ||
@@ -522,6 +520,7 @@ class PodsService : Service() {
         if (!enabled() || device.address != session.target) return
         session.onPosition(outside, bothInside)
         if (bothInside) {
+            cancelManualReconnectTimeout()
             audioJob?.cancel()
             audioBlocked = false
             PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
@@ -649,6 +648,8 @@ class PodsService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun handleManualReconnect() {
+        val state = PodsRepository.state.value
+        if (state.previewDemoMode || state.links.caseDismissed || state.links.position == BudPosition.INSIDE) return
         cancelManualReconnectTimeout()
         val device = session.target?.let(::resolveDevice) ?: aacpClient.findPairedAirPods()
         if (device == null || !prepare(device, manual = true)) {
@@ -804,7 +805,6 @@ class PodsService : Service() {
             addAction(PodsNotificationManager.ACTION_CYCLE_ANC)
             addAction(PodsNotificationManager.ACTION_TOGGLE_EQ)
             addAction(ACTION_SET_MODE)
-            addAction(ACTION_RECONNECT)
         }
         ContextCompat.registerReceiver(
             this, internalActionReceiver, internalFilter, ContextCompat.RECEIVER_NOT_EXPORTED,
@@ -1134,7 +1134,7 @@ class PodsService : Service() {
     companion object {
         private const val EXTRA_STARTED_FROM_BACKGROUND = "started_from_background"
         const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
-        const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
+        private const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
         const val EXTRA_SESSION = "bluetooth_session"
         const val EXTRA_MODE_CODE = "mode_code"
         const val ACTION_CHECK_ACTIVE_PROFILES = "com.podspaw.action.CHECK_ACTIVE_PROFILES"
@@ -1171,7 +1171,9 @@ class PodsService : Service() {
             context: Context,
             fromBackground: Boolean = !PodsPawApplication.hasVisibleActivity,
         ) {
-            if (!AppSettings.autoConnectEnabled.value) return
+            if (!AppSettings.autoConnectEnabled.value || !hasBluetoothPermissions(context) ||
+                PodsRepository.state.value.previewDemoMode
+            ) return
             val intent = Intent(context, PodsService::class.java)
                 .setAction(ACTION_CHECK_ACTIVE_PROFILES)
             startServiceSafely(context, intent, fromBackground)
@@ -1189,6 +1191,7 @@ class PodsService : Service() {
             startServiceSafely(context, intent, fromBackground)
         }
 
+        /** Only the dashboard and quick sheet's explicit connection buttons grant manual intent. */
         fun requestReconnect(context: Context) {
             if (!hasBluetoothPermissions(context)) {
                 PodsRepository.onDisconnected(DisconnectReason.MISSING_PERMISSION)

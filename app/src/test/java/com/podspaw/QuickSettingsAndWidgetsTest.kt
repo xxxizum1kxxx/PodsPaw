@@ -127,8 +127,25 @@ class QuickSettingsAndWidgetsTest {
         val src = File(projectRoot(), "app/src/main/java/com/podspaw/service/PodsQuickSettingsService.kt").readText()
         assertFalse("Tile must not use Tile.STATE_UNAVAILABLE when disconnected", src.contains("Tile.STATE_UNAVAILABLE"))
         assertTrue("Tile must use Tile.STATE_INACTIVE when disconnected", src.contains("Tile.STATE_INACTIVE"))
-        assertTrue("Tile must wake PodsService when disconnected", src.contains("PodsService.requestReconnect"))
+        assertTrue("Tile must wake PodsService when disconnected", src.contains("PodsService.startIfNeeded(this)"))
+        assertTrue("Tile opens the quick sheet", src.contains("launchQuickSettingsSheet()"))
+        assertFalse("Opening the sheet must not claim a manual connection", src.contains("requestReconnect"))
         assertTrue("Tile must guard API 34+ startActivityAndCollapse(PendingIntent)", src.contains("Build.VERSION_CODES.UPSIDE_DOWN_CAKE"))
+    }
+
+    @Test
+    fun onlyConnectionButtonsMayBypassAutomaticAudioGating() {
+        val root = File(projectRoot(), "app/src/main/java/com/podspaw")
+        val call = "PodsService.requestReconnect("
+        val callers = root.walkTopDown().filter { it.extension == "kt" }
+            .flatMap { file -> file.readLines().filter { call in it }.map { file.name } }
+            .toList().sorted()
+        assertEquals(listOf("DashboardScreen.kt", "QuickSettingsSheetActivity.kt"), callers)
+        val home = File(root, "feature/dashboard/DashboardScreen.kt").readText()
+        assertTrue(home.contains("PodsService.startIfNeeded(context)"))
+        assertFalse(home.substringBefore("R.string.action_reconnect").contains(call))
+        val onboarding = File(root, "feature/onboarding/OnboardingScreen.kt").readText()
+        assertTrue(onboarding.contains("PodsService.startIfNeeded(context)"))
     }
 
     @Test

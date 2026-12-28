@@ -97,7 +97,9 @@ internal class BluetoothSession {
         if (out || bothInside) wear.clear()
         if (bothInside) {
             outside = false
-            if (!manual) resetAudio()
+            // Returning to the case ends the user's earlier connect attempt, including late callbacks.
+            manual = false
+            resetAudio()
         } else if (out) {
             outside = true
         }
