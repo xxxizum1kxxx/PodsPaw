@@ -24,7 +24,7 @@ internal class BatteryReadingMerger {
     }
 
     fun restoreCase(level: Int, time: Long) {
-        if (lastCase == null) lastCase = Sample(
+        if (level in 0..100 && lastCase == null) lastCase = Sample(
             BatteryReading(CASE, level, BatteryStatus.NOT_CHARGING, historical = true), time, Source.COARSE,
         )
     }
@@ -32,7 +32,7 @@ internal class BatteryReadingMerger {
     fun record(reading: BatteryReading, source: Source, time: Long) {
         val part = if (reading.component == BatteryComponent.HEADSET) BatteryComponent.LEFT else reading.component
         val key = part to source
-        if (time < (observed[key] ?: Long.MIN_VALUE)) return
+        if (reading.historical || time < (observed[key] ?: Long.MIN_VALUE)) return
         observed[key] = time
         if (!reading.isAvailable) {
             samples.remove(key)
@@ -41,7 +41,7 @@ internal class BatteryReadingMerger {
         val sample = Sample(reading.copy(approximate = source == Source.COARSE), time, source)
         samples[key] = sample
         if (part == CASE && time >= (lastCase?.time ?: Long.MIN_VALUE)) {
-            lastCase = choose(CASE, time) ?: sample
+            lastCase = sample
         }
     }
 
@@ -57,10 +57,7 @@ internal class BatteryReadingMerger {
 
     fun reading(part: BatteryComponent, now: Long): BatteryReading {
         val best = choose(part, now)
-        if (best != null) {
-            if (part == CASE) lastCase = best
-            return best.reading
-        }
+        if (best != null) return best.reading
         val old = lastCase
         if (part == CASE && old != null && now - old.time < HIDE_MS) {
             return old.reading.copy(status = BatteryStatus.NOT_CHARGING, historical = true)

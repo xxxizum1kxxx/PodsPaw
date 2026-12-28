@@ -81,6 +81,7 @@ class BluetoothAacpClient(
     @Volatile private var sessionVisible: Boolean = true
     @Volatile private var currentDevice: BluetoothDevice? = null
     @Volatile private var requestedSilentProbe: Boolean = false
+    private var lastValidBox: Pair<BatteryReading, Long>? = null
     private val stashedReadings = mutableMapOf<BatteryComponent, Pair<BatteryReading, Long>>()
     private var publication = ReadPublication()
 
@@ -198,9 +199,15 @@ class BluetoothAacpClient(
         val model = PodsRepository.resolveInitialModel(device.address, device.name)
         sessionVisible = true
         watchdog?.cancel()
+        val samples = buildList {
+            if (stashedReadings[BatteryComponent.CASE]?.first?.isAvailable == false) {
+                lastValidBox?.let(::add)
+            }
+            addAll(stashedReadings.values)
+        }
         PodsRepository.onConnected(
             device.name ?: model.shortName, device.address, model, confirmedData = true,
-            initialReadings = stashedReadings.values, initialEar = stashedEar,
+            initialReadings = samples, initialEar = stashedEar,
         )
         DiagnosticsLog.log("AACP", "session=$activeSessionToken published foreground=$visible")
         replaySilentStashLocked()
@@ -572,13 +579,23 @@ class BluetoothAacpClient(
                     }
                 }
                 val readings = AacpPacketCodec.decodeBattery(payload)
-                DiagnosticsLog.log("AACP", "session=$activeSessionToken RX BATTERY_INFO (${frame.size}B) -> $readings")
+                if (DiagnosticsLog.isEnabled) {
+                    val summary = readings.joinToString { reading ->
+                        if (reading.isAvailable) "${reading.component}=${reading.percentage} ${reading.status}"
+                        else "${reading.component}=unavailable"
+                    }
+                    DiagnosticsLog.log("AACP", "session=$activeSessionToken RX BATTERY_INFO $summary")
+                }
                 if (readings.isNotEmpty()) {
                     if (sessionVisible) {
                         PodsRepository.updateBatteries(readings)
                     } else {
                         val time = PodsRepository.elapsedMs()
-                        readings.forEach { stashedReadings[it.component] = it to time }
+                        readings.forEach {
+                            val sample = it to time
+                            stashedReadings[it.component] = sample
+                            if (it.component == BatteryComponent.CASE && it.isAvailable) lastValidBox = sample
+                        }
                         if (readings.any { it.isAvailable }) confirmReply()
                     }
                 }
@@ -708,6 +725,7 @@ class BluetoothAacpClient(
     }
 
     private fun clearSilentStashLocked() {
+        lastValidBox = null
         stashedReadings.clear()
         stashedEar = null
         stashedDeviceInfo = null

@@ -36,6 +36,29 @@ class BatteryReadingMergerTest {
         assertFalse(merger.reading(RIGHT, 300010).isAvailable)
     }
 
+    @Test fun unavailablePayloadsDoNotBecomeZeroOrFullAndValidExtremesSurvive() {
+        for (level in listOf(0, 100)) {
+            val live = box.copy(level = level)
+            merger.record(live, DIRECT, level.toLong())
+            assertEquals("$level%", merger.reading(CASE, level.toLong()).percentage)
+            merger.record(live.copy(status = DISCONNECTED), DIRECT, level + 1L)
+            assertTrue(merger.reading(CASE, level + 1L).historical)
+            assertFalse(merger.reading(CASE, level + 1L).isCharging)
+        }
+    }
+
+    @Test fun historyKeepsLatestSampleTimeEvenWhileDirectWinsThePrecisionTie() {
+        merger.record(box, DIRECT, 0)
+        merger.record(box.copy(level = 71), PRECISE, 2000)
+        assertEquals(72, merger.reading(CASE, 2000).level)
+        merger.endDirect(disconnected = true)
+        val stale = merger.reading(CASE, 301999)
+        assertTrue(stale.historical)
+        assertEquals(71, stale.level)
+        merger.record(stale, DIRECT, 301999)
+        assertEquals("—", merger.reading(CASE, 302000).percentage)
+    }
+
     @Test fun lossClearsBadgeAndCacheCannotRenew() {
         merger.record(box, DIRECT, 0)
         merger.record(box.copy(status = DISCONNECTED), DIRECT, 1000)
