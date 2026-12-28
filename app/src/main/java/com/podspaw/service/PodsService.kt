@@ -43,7 +43,7 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.data.closedWithBudsInside
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
-import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.quirks.AirPodsPro3Quirks
 import com.podspaw.protocol.BluetoothAacpClient
 import com.podspaw.protocol.BluetoothDeviceCandidate
 import com.podspaw.protocol.BluetoothEventCoordinator
@@ -73,7 +73,7 @@ internal fun BluetoothSession.mayProbeOnReturn(
     if (state.deviceAddress == address && (state.caseAtRest || state.links.requestingMusic)) return false
     // An existing audio connection is queried separately, even when we wait for a scan.
     // Keep the startup fallback for first use and scanners without an identity.
-    return modelId != AirPodsModels.AirPodsPro3.id || !canRecognize
+    return !AirPodsPro3Quirks.preferScan(modelId, canRecognize)
 }
 
 /** A proximity report only bridges the gap until a direct position is available. */

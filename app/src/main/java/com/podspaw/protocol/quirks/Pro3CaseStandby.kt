@@ -1,4 +1,4 @@
-package com.podspaw.data
+package com.podspaw.protocol.quirks
 
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
@@ -9,7 +9,7 @@ import com.podspaw.protocol.BatteryReading
  * reports or a position change. Only suggest temporary UI standby on an isolated
  * pair. Never publish a lid edge or alter a Bluetooth session on this evidence.
  */
-internal class CaseStandbyEvidence {
+internal class Pro3CaseStandby {
     private var chargedAt: Long? = null
     private var insideAt: Long? = null
     private var firstAt: Long? = null

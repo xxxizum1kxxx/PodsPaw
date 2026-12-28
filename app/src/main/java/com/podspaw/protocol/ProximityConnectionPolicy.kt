@@ -1,5 +1,7 @@
 package com.podspaw.protocol
 
+import com.podspaw.protocol.quirks.AirPodsPro3Quirks
+
 /**
  * Short-lived evidence for requesting music only. It never supplies a position to
  * the repository, unlocks controls, selects an output or simulates a media gesture.
@@ -68,20 +70,12 @@ internal class ProximityReads {
     private var closed = false
     private var failures = 0
     private var notBefore = 0L
-    private var coldSince: Long? = null
-    private var probeAfter = 0L
-    private var musicFirst = false
+    private val timing = AirPodsPro3Quirks.ProbeTiming()
 
     val awaitingReply: Boolean get() = startedAt != null
 
-    private fun clearProbeDelay() {
-        coldSince = null
-        probeAfter = 0L
-        musicFirst = false
-    }
-
     fun started(now: Long) {
-        clearProbeDelay()
+        timing.reset()
         startedAt = now
         pendingSample = null
     }
@@ -102,7 +96,7 @@ internal class ProximityReads {
     }
 
     fun close() {
-        clearProbeDelay()
+        timing.reset()
         pendingSample = null
         lastSeen = null
         failures = 0
@@ -126,7 +120,7 @@ internal class ProximityReads {
         val returned = lastSeen?.let { sample - it > QUIET_MS } == true
         if (returned) {
             failures = 0
-            clearProbeDelay()
+            timing.reset()
         }
         closed = false
         lastSeen = sample
@@ -138,29 +132,14 @@ internal class ProximityReads {
         val uncertain = pro3 && !status.lidReliable
         // The raw lid bit on a report from an out-of-case transmitter is not
         // an open event. Live battery can still justify a silent, deferred read.
-        val probe = uncertain && (visible || coldSince != null ||
-            (failures == 0 && status.leftCharging && status.rightCharging))
+        val charging = status.leftCharging && status.rightCharging
+        val probe = uncertain && timing.canWaitForUnknownLid(visible, failures == 0, charging)
         if (!(opening || worn || (status.lidOpen && !uncertain) || probe ||
                 (visible && (failures > 0 || returned)))
         ) return
         pendingSample = sample
-        if (start != null || !pro3 || failures > 0 || musicFirst) return
-
-        when {
-            worn -> {
-                // The profile request is asynchronous. Give it the first chance
-                // to start the link. A real link event bypasses this timer.
-                musicFirst = true
-                probeAfter = now + BluetoothSession.QUERY_TIMEOUT_MS
-            }
-            !uncertain -> clearProbeDelay()
-            else -> {
-                // The Pixel can keep a single connection attempt alive long after
-                // a data socket closes. Do not start one as the buds leave the case.
-                val first = coldSince ?: sample.also { coldSince = it }
-                val stable = status.leftCharging && status.rightCharging
-                probeAfter = maxOf(probeAfter, first + if (stable) BOX_PROBE_MS else REMOVAL_PROBE_MS)
-            }
+        if (start == null && pro3 && failures == 0) {
+            timing.observe(sample, now, worn, status.lidReliable, charging)
         }
     }
 
@@ -168,13 +147,13 @@ internal class ProximityReads {
 
     /** Delayed battery hints have their own one-shot allowance, never bypass a cooldown. */
     fun allowsHint(sample: Long, now: Long): Boolean =
-        !closed && !awaitingReply && sample > endedAt && failures <= MAX_RETRIES && now >= maxOf(notBefore, probeAfter)
+        !closed && !awaitingReply && sample > endedAt && failures <= MAX_RETRIES && now >= maxOf(notBefore, timing.earliestMs)
 
     /** Recheck at dispatch. A queued task is not evidence that the case is still open. */
     fun delayMs(now: Long): Long? {
         val sample = pendingSample ?: return null
         if (closed || awaitingReply || failures > MAX_RETRIES || now - sample !in 0..LID_CLOSE_TIMEOUT_MS) return null
-        return (maxOf(notBefore, probeAfter) - now).coerceAtLeast(0L)
+        return (maxOf(notBefore, timing.earliestMs) - now).coerceAtLeast(0L)
     }
 
     fun consume(now: Long): Boolean {
@@ -184,8 +163,6 @@ internal class ProximityReads {
     }
 
     private companion object {
-        const val BOX_PROBE_MS = 2_000L
-        const val REMOVAL_PROBE_MS = 6_000L
         const val MAX_RETRIES = 2
         const val FIRST_GAP_MS = 750L
         const val SECOND_GAP_MS = 2_500L

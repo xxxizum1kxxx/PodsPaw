@@ -19,6 +19,8 @@ import com.podspaw.protocol.DeviceModelCache
 import com.podspaw.protocol.DeviceValueCache
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.reverseSides
+import com.podspaw.protocol.quirks.AirPodsPro3Quirks
+import com.podspaw.protocol.quirks.Pro3CaseStandby
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadOrientationSample
@@ -84,7 +86,7 @@ object PodsRepository {
     private var nextExpiry: Long? = null
     private var openHintUntilMs: Long? = null
     private var batteries = BatteryReadingMerger()
-    private val standbyEvidence = CaseStandbyEvidence()
+    private val standbyEvidence = Pro3CaseStandby()
     // Access under the repository lock, for the lifetime of continuous bond monitoring only.
     private val pairingModels = PairingModels()
 
@@ -1087,11 +1089,11 @@ object PodsRepository {
         val now = elapsedMs()
         val inside = ear.position() == BudPosition.INSIDE && !ear.leftInEar && !ear.rightInEar
         val suggestStandby = standbyEvidence.position(inside, now) &&
-            before.model.id == AirPodsModels.AirPodsPro3.id && !before.bleLidOpen && !before.caseAtRest
+            AirPodsPro3Quirks.appliesTo(before.model.id) && !before.bleLidOpen && !before.caseAtRest
         _state.update { old ->
             val until = when {
                 !inside -> null
-                suggestStandby -> now + CaseStandbyEvidence.STANDBY_MS
+                suggestStandby -> now + Pro3CaseStandby.STANDBY_MS
                 else -> old.caseStandbyUntil
             }
             old.copy(earDetection = ear, caseStandbyUntil = until).withLinkState(old.links.copy(position = position))
