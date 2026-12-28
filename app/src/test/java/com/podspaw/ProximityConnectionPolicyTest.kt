@@ -3,6 +3,7 @@ package com.podspaw
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.ModelEvidence
 import com.podspaw.protocol.ProximityReads
@@ -150,6 +151,29 @@ class ProximityConnectionPolicyTest {
         assertFalse(session.mayRequestAudio(pending, 301))
         session.begin("B")
         assertFalse(session.hasRecentWear(302))
+    }
+
+    @Test fun aLatchedRemovalCannotAuthorizeNewMusicWhenNoKnownBudIsOutside() {
+        for (first in 0..3) for (second in 0..3) {
+            val s = BluetoothSession().apply {
+                begin("A")
+                onPosition(out = true, bothInside = false)
+            }
+            val payload = byteArrayOf(first.toByte(), second.toByte())
+            val reported = requireNotNull(AacpPacketCodec.decodeEarDetection(payload))
+            val outside = first in 0..1 || second in 0..1
+            val inside = first == 2 && second == 2
+            // A partial [inside, missing] report retains the previous presentation.
+            val state = pending.copy(aacpConnected = true, earDetection = reported).withLinkState(
+                pending.links.copy(position = if (inside) BudPosition.INSIDE else BudPosition.OUTSIDE),
+            )
+            assertEquals("queued query [$first,$second]", outside, s.mayRequestAudio(state, 100))
+            s.onPosition(out = outside, bothInside = inside)
+            assertEquals("retry [$first,$second]", outside, s.mayRequestAudio(state, 4_100))
+            s.begin("A", pressedAt = 4_110L)
+            assertEquals(!inside, s.mayRequestAudio(state, 4_112))
+            assertFalse(s.mayRequestAudio(state, 14_110))
+        }
     }
 
     @Test fun freshWearSurvivesReadFailureButSharesTheDirectAudioRetryBudget() {

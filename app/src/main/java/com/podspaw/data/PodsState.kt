@@ -59,6 +59,10 @@ data class ControlsConfig(
 /** Independent from the availability of interactive controls. */
 enum class BudPosition { UNKNOWN, INSIDE, OUTSIDE }
 
+/** Present-tense evidence. A retained display position can outlive the last complete report. */
+internal val EarDetectionState.reportsOutside: Boolean
+    get() = leftKnown && !leftInCase || rightKnown && !rightInCase
+
 /** Immutable owner of a gesture that may outlive the current Compose frame. */
 internal data class ControlTarget(val address: String?, val session: Long, val demoModel: String? = null)
 

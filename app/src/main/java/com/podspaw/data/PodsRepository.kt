@@ -1143,7 +1143,7 @@ object PodsRepository {
     }
 
     private fun EarDetectionState.position(previous: BudPosition = BudPosition.UNKNOWN) = when {
-        leftKnown && !leftInCase || rightKnown && !rightInCase -> BudPosition.OUTSIDE
+        reportsOutside -> BudPosition.OUTSIDE
         leftKnown && rightKnown && leftInCase && rightInCase -> BudPosition.INSIDE
         else -> previous
     }

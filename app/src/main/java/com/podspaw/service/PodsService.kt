@@ -37,6 +37,7 @@ import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.closedWithBudsInside
+import com.podspaw.data.reportsOutside
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.feature.widgets.WidgetSnapshot
 import com.podspaw.notification.PodsNotificationManager
@@ -85,7 +86,9 @@ internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long, rea
         BudPosition.INSIDE -> false
         // The reader can publish OUTSIDE just before its main-thread position callback.
         // Keep a pending wear request valid across that handoff, without granting another one.
-        BudPosition.OUTSIDE -> manualActive(now) || (state.aacpConnected && (outside || hasRecentWear(now)))
+        // A later [in case, missing] report can retain OUTSIDE for display only.
+        BudPosition.OUTSIDE -> manualActive(now) || state.aacpConnected &&
+            ((outside && state.earDetection.reportsOutside) || hasRecentWear(now))
         BudPosition.UNKNOWN -> manualActive(now) || hasRecentWear(now)
     }
 }
