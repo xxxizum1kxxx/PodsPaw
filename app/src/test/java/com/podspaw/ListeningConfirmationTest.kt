@@ -7,6 +7,7 @@ import com.podspaw.data.canRequestMode
 import com.podspaw.data.dashboardMode
 import com.podspaw.data.nextListeningMode
 import com.podspaw.data.visibleMode
+import com.podspaw.protocol.AirPodsDeviceInfo
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.EarDetectionState
@@ -51,6 +52,88 @@ class ListeningConfirmationTest {
             repo.onListeningWrite = null
             repo.listeningScope = scope
         }
+    }
+
+    @Test fun aLateProOneIdentificationRetiresAdaptiveWithoutShowingAnImpossibleMode() = trial {
+        repo.setListeningMode(ADAPTIVE)
+        assertEquals(ADAPTIVE, sync.pendingMode)
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = "A2083"))
+        assertEquals(AirPodsModels.AirPodsPro1, state.model)
+        assertFalse(checks.single()())
+        assertNull(sync.pendingMode)
+        failures.single()()
+        report(ADAPTIVE)
+        advanceTimeBy(2_001)
+        assertEquals(ADAPTIVE, state.listeningMode) // Preserve the raw device report.
+        assertNull(state.visibleMode)
+        assertEquals(TRANSPARENCY, state.dashboardMode)
+        assertNull(sync.modeIssue)
+    }
+
+    @Test fun aDifferentProductCannotKeepASingleBudWriteOrItsLateFailure() = trial {
+        repo.updateControls { it.copy(ancWithOneBud = true) }
+        assertTrue(checks.single()())
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = "A2096"))
+        assertFalse(checks.single()())
+        assertNull(sync.pendingOneBud)
+        failures.single()()
+        advanceTimeBy(2_001)
+        assertNull(sync.oneBudIssue)
+    }
+
+    @Test fun offDisabledBeforeTheWriteCancelsBothPacketsEvenIfEnabledAgain() = trial {
+        repo.hydrateLocalControls(headGestures = true, allowOffListeningMode = true)
+        repo.setListeningMode(OFF)
+        assertEquals(2, checks.size)
+        repo.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(2))
+        assertNull(sync.pendingMode)
+        repo.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(1))
+        assertTrue(checks.none { it() })
+        failures.forEach { it() }
+        advanceTimeBy(2_001)
+        assertNull(sync.modeIssue)
+    }
+
+    @Test fun aRealOffReportRemainsVisibleWhenTheOptionOnlyBlocksNewRequests() = trial {
+        report(OFF)
+        advanceTimeBy(151)
+        repo.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(2))
+        assertEquals(OFF, state.visibleMode)
+        assertFalse(state.canRequestMode(OFF))
+        repo.setListeningMode(OFF)
+        assertTrue(checks.isEmpty())
+        repo.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(1))
+    }
+
+    @Test fun aQuickCaseReturnOrSessionRotationCannotRearmOldRequests() = trial {
+        for (reason in listOf("case", "session")) {
+            repo.setListeningMode(ADAPTIVE)
+            repo.updateControls { it.copy(ancWithOneBud = true) }
+            assertTrue(checks.last()())
+            if (reason == "case") {
+                repo.updateEarDetection(EarDetectionState(leftInCase = true, rightInCase = true))
+                repo.updateEarDetection(both)
+            } else repo.updateLinks { it.copy(sessionId = 21) }
+            assertTrue(checks.none { it() })
+            advanceTimeBy(2_001)
+            assertNull(sync.modeIssue)
+            assertNull(sync.oneBudIssue)
+        }
+    }
+
+    @Test fun musicLossAndReturnCannotReauthorizePendingModeOrOneBudPackets() = trial {
+        repo.setListeningMode(ADAPTIVE)
+        repo.updateControls { it.copy(ancWithOneBud = true) }
+        assertTrue(checks.all { it() })
+        repo.updateLinks { it.copy(music = false) }
+        repo.updateLinks { it.copy(music = true) }
+        assertTrue(checks.none { it() })
+        failures.forEach { it() }
+        advanceTimeBy(2_001)
+        assertNull(sync.pendingMode)
+        assertNull(sync.pendingOneBud)
+        assertNull(sync.modeIssue)
+        assertNull(sync.oneBudIssue)
     }
 
     @Test fun pixelBurstDoesNotSettleOnTheIntermediateAncEcho() = trial {

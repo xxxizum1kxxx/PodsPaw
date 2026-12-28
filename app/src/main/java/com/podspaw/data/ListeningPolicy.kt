@@ -66,11 +66,12 @@ internal val PodsUiState.dashboardMode: ListeningMode?
         return ListeningMode.TRANSPARENCY
     }
 
-private fun PodsUiState.supportsMode(mode: ListeningMode): Boolean = when (mode) {
-    ListeningMode.ADAPTIVE -> Capability.ADAPTIVE_AUDIO in model.capabilities
-    ListeningMode.OFF -> controls.allowOffListeningMode
-    ListeningMode.ANC, ListeningMode.TRANSPARENCY -> true
-}
+internal fun PodsUiState.modelSupportsMode(mode: ListeningMode): Boolean =
+    Capability.LISTENING_MODE in model.capabilities &&
+        (mode != ListeningMode.ADAPTIVE || Capability.ADAPTIVE_AUDIO in model.capabilities)
+
+private fun PodsUiState.supportsMode(mode: ListeningMode): Boolean =
+    modelSupportsMode(mode) && (mode != ListeningMode.OFF || controls.allowOffListeningMode)
 
 /** Persistent stem choices depend on the product and Off setting, independently of current wear. */
 internal fun AirPodsModelSpec.cycleOptions(allowOff: Boolean): Int {
@@ -87,15 +88,15 @@ internal fun PodsUiState.validCycleEdit(proposed: Int): Int? =
 /** The device can echo its two-ear mode for seconds after removal. Keep that report intact. */
 internal val PodsUiState.visibleMode: ListeningMode?
     get() {
-        if (!listeningSync.modeKnown) return null
+        if (!listeningSync.modeKnown || Capability.LISTENING_MODE !in model.capabilities) return null
         val restriction = ancRestriction
         if (restriction == AncRestriction.ONE_BUD_DISABLED) return ListeningMode.TRANSPARENCY
-        return listeningMode.takeUnless { restriction?.blocks(it) == true }
+        // A real Off report remains displayable even when new Off requests are disabled.
+        return listeningMode.takeIf { modelSupportsMode(it) && restriction?.blocks(it) != true }
     }
 
 internal fun PodsUiState.canRequestMode(mode: ListeningMode): Boolean =
-    isConnected && Capability.LISTENING_MODE in model.capabilities &&
-        ancRestriction?.blocks(mode) != true && supportsMode(mode)
+    isConnected && ancRestriction?.blocks(mode) != true && supportsMode(mode)
 
 /** Use the original mask order, even when the current mode has just become unavailable. */
 internal fun PodsUiState.nextListeningMode(): ListeningMode? = when (ancRestriction) {

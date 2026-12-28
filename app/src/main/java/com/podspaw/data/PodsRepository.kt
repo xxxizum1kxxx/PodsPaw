@@ -251,7 +251,7 @@ object PodsRepository {
     private fun rememberStereoMode(current: PodsUiState, mode: ListeningMode) {
         if (!stereoReport || !current.aacpConnected || current.previewDemoMode ||
             !current.wearingBoth && !current.isConfirmedMax ||
-            Capability.LISTENING_MODE !in current.model.capabilities
+            !current.modelSupportsMode(mode)
         ) return
         val address = current.deviceAddress ?: return
         val key = AppSettings.stereoModesByAddress
@@ -260,11 +260,21 @@ object PodsRepository {
         _state.update { it.copy(listeningSync = it.listeningSync.copy(previousStereoMode = mode)) }
     }
 
-    private fun cancelRestrictedMode() {
+    /** Invalidate the request object itself so a later recovery cannot revive a queued write. */
+    private fun cancelInvalidListeningRequests(sessionChanged: Boolean = false) {
+        val current = state.value
+        val setting = settingRequest
+        if (setting != null && (sessionChanged || !current.isConnected || !current.supportsOneBudSetting)) {
+            publishOneBud(setting.lastReport, null)
+        }
+        cancelRestrictedMode(sessionChanged)
+    }
+
+    private fun cancelRestrictedMode(sessionChanged: Boolean = false) {
         val request = modeRequest ?: return
         val target = request.target ?: return // Unsolicited device reports still settle normally.
-        if (state.value.ancRestriction?.blocks(target) == true) {
-            DiagnosticsLog.log("Listening", "Cancelled $target after wear or setting change")
+        if (sessionChanged || !state.value.canRequestMode(target)) {
+            DiagnosticsLog.log("Listening", "Cancelled ineligible mode $target")
             publishMode(request.lastReport, null)
         }
     }
@@ -343,6 +353,7 @@ object PodsRepository {
             if (before.previewDemoMode || !before.aacpConnected) return
             val display = hardwareWrites.reported(field, field.edit(before, value))
             _state.update { field.restore(display, it) }
+            if (field === HardwareSettings.allowOff) cancelRestrictedMode()
             return
         } else if (!before.isConnected || !field.supportedBy(before)) return
         _state.update { field.edit(it, value) }
@@ -398,6 +409,7 @@ object PodsRepository {
         ) return
         if (edit.outcome == PacketWriteOutcome.NOT_SENT) {
             _state.update { field.restore(resolution.state, it) }
+            if (!retiring && field === HardwareSettings.allowOff) cancelRestrictedMode()
         }
         if (DiagnosticsLog.isEnabled) {
             val name = field.id?.name ?: if (field === HardwareSettings.name) "RENAME" else "EQ"
@@ -476,6 +488,7 @@ object PodsRepository {
             it.copy(controls = confirmed)
         }
         if (singleChanged && !state.value.previewDemoMode) requestOneBud(after.ancWithOneBud)
+        if (after.allowOffListeningMode != before.allowOffListeningMode) cancelRestrictedMode()
         if (original.previewDemoMode) return
 
         val edited = original.copy(controls = after)
@@ -708,6 +721,7 @@ object PodsRepository {
         if (before.previewDemoMode) return
         _state.update { old -> old.withLinkState(transform(old.links)) }
         if (before != state.value) {
+            cancelInvalidListeningRequests(before.links.sessionId != state.value.links.sessionId)
             syncMedia(before)
             notifyObserver()
         }
@@ -920,6 +934,7 @@ object PodsRepository {
                 if (updated.links.sessionId != 0L) updated.withLinkState(updated.links) else updated
             }
         }
+        cancelInvalidListeningRequests()
         cacheConfirmedModel(before.deviceAddress, info.modelNumber, evidence == ModelEvidence.CONFLICT)
         syncMedia(before)
         DiagnosticsLog.log("Pods", "Info: model=${matched.id} evidence=$evidence")
@@ -1126,7 +1141,7 @@ object PodsRepository {
             }
             old.copy(earDetection = ear, caseStandbyUntil = until).withLinkState(old.links.copy(position = position))
         }
-        if (before.ancRestriction != state.value.ancRestriction) cancelRestrictedMode()
+        cancelInvalidListeningRequests()
         if (suggestStandby) {
             DiagnosticsLog.log("Pods", "Temporary in-case standby from paired position reports")
             refreshReadings()
