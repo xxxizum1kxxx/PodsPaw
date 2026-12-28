@@ -120,6 +120,20 @@ class BluetoothSessionTest {
         assertEquals(listOf(setOf(1), setOf(1, 2), setOf(1)), snapshots)
     }
 
+    @Test fun trustedOpeningCanArriveBeforeOrAfterReplyAndCanceledReadsNeverPublish() {
+        val read = com.podspaw.protocol.ReadPublication()
+        assertFalse(read.publish(false, true))
+        read.answer()
+        assertTrue(read.publish(false, true))
+        assertFalse(read.publish(true, true))
+        val pending = com.podspaw.protocol.ReadPublication()
+        pending.answer()
+        assertFalse(pending.publish(false, false))
+        assertTrue(pending.publish(false, true))
+        val next = com.podspaw.protocol.ReadPublication()
+        assertFalse(next.publish(true, true))
+    }
+
     @Test fun missingEarDoesNotMeanOutOfCase() {
         val payload = byteArrayOf(3, 2)
         val ear = requireNotNull(AacpPacketCodec.decodeEarDetection(payload))

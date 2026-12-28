@@ -504,16 +504,37 @@ object PodsRepository {
     }
 
     @Synchronized
-    fun onConnected(name: String, address: String?, model: AirPodsModelSpec, confirmedData: Boolean = false) {
+    fun onConnected(
+        name: String,
+        address: String?,
+        model: AirPodsModelSpec,
+        confirmedData: Boolean = false,
+        initialReadings: Collection<Pair<BatteryReading, Long>> = emptyList(),
+        initialEar: EarDetectionState? = null,
+    ) {
         if (confirmedData && (state.value.deviceAddress != address || state.value.previewDemoMode)) return
         val before = state.value
         if (!confirmedData) clearReadings()
+        for ((reading, observed) in initialReadings) {
+            batteries.record(reading, BatteryReadingMerger.Source.DIRECT, observed)
+        }
+        val now = elapsedMs()
+        val left = batteries.reading(BatteryComponent.LEFT, now)
+        val right = batteries.reading(BatteryComponent.RIGHT, now)
+        val box = batteries.reading(BatteryComponent.CASE, now)
         pendingLocalListeningMode = null
         pendingLocalListeningModeUntilMs = 0L
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTED,
-                links = it.links.copy(reading = false),
+                links = it.links.copy(
+                    reading = false,
+                    position = initialEar?.position() ?: BudPosition.UNKNOWN,
+                ),
+                earDetection = initialEar ?: EarDetectionState(leftKnown = false, rightKnown = false),
+                leftBattery = left,
+                rightBattery = right,
+                caseBattery = box,
                 disconnectReason = DisconnectReason.NONE,
                 aacpConnected = true,
                 deviceName = name.ifBlank { model.shortName },
@@ -524,6 +545,7 @@ object PodsRepository {
                 if (confirmedData) connected.withLinkState(connected.links) else connected
             }
         }
+        if (initialReadings.isNotEmpty()) refreshReadings()
         AppSettings.set(AppSettings.lastDeviceName, name)
         if (address != null) AppSettings.set(AppSettings.lastDeviceAddress, address)
         AppSettings.set(AppSettings.lastDeviceModel, model.id)
@@ -687,21 +709,23 @@ object PodsRepository {
         refreshReadings()
     }
 
+    private fun EarDetectionState.position(previous: BudPosition = BudPosition.UNKNOWN) = when {
+        leftKnown && !leftInCase || rightKnown && !rightInCase -> BudPosition.OUTSIDE
+        leftKnown && rightKnown && leftInCase && rightInCase -> BudPosition.INSIDE
+        else -> previous
+    }
+
     @Synchronized
-    fun updateEarDetection(ear: EarDetectionState, replay: Boolean = false) {
+    fun updateEarDetection(ear: EarDetectionState) {
         val before = state.value
         if (before.previewDemoMode || !before.aacpConnected) return
-        val position = when {
-            ear.leftKnown && !ear.leftInCase || ear.rightKnown && !ear.rightInCase -> BudPosition.OUTSIDE
-            ear.leftKnown && ear.rightKnown && ear.leftInCase && ear.rightInCase -> BudPosition.INSIDE
-            else -> before.links.position
-        }
+        val position = ear.position(before.links.position)
         _state.update { old ->
             old.copy(earDetection = ear).withLinkState(old.links.copy(position = position))
         }
         // A final removal can pause the current track before the media controller is reset.
         val wasPlayingTarget = before.mediaAvailable && position == BudPosition.INSIDE
-        if (!replay && (state.value.mediaAvailable || wasPlayingTarget) && ear.leftKnown && ear.rightKnown) {
+        if ((state.value.mediaAvailable || wasPlayingTarget) && ear.leftKnown && ear.rightKnown) {
             onEarDetectionEvent?.invoke(ear)
         }
         syncMedia(before)

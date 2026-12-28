@@ -108,3 +108,19 @@ internal class BluetoothSession {
             candidates.firstOrNull { it.equals(preferred, ignoreCase = true) } ?: candidates.distinct().singleOrNull()
     }
 }
+
+/** A reply ends the transport deadline even when its display must wait for user intent. */
+internal class ReadPublication {
+    var answered = false
+        private set
+    var published = false
+        private set
+
+    fun answer() { answered = true }
+
+    fun publish(foreground: Boolean, trustedIntent: Boolean): Boolean {
+        if (published || !answered || !(foreground || trustedIntent)) return false
+        published = true
+        return true
+    }
+}

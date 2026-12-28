@@ -39,6 +39,7 @@ class BluetoothAacpClient(
     private val onConversationAwareness: ((Byte) -> Unit)? = null,
     private val onPosition: (BluetoothDevice, Boolean, Boolean) -> Unit = { _, _, _ -> },
     private val onProximity: (BleProximityStatus) -> Unit = PodsRepository::onBleProximityUpdate,
+    private val onAnswered: (String) -> Unit = {},
     private val onEnded: () -> Unit = {},
     onLidUnknown: (String) -> Unit = PodsRepository::onLidUnknown,
 ) {
@@ -79,7 +80,13 @@ class BluetoothAacpClient(
     @Volatile private var currentDevice: BluetoothDevice? = null
     @Volatile private var requestedSilentProbe: Boolean = false
     private val stashedReadings = mutableMapOf<BatteryComponent, Pair<BatteryReading, Long>>()
-    private var hasReply = false
+    private var publication = ReadPublication()
+
+    fun refreshVisibility(address: String) {
+        synchronized(connectLock) {
+            if (currentDevice?.address == address) publishIfReady()
+        }
+    }
     private var watchdog: Job? = null
     private var stashedEar: EarDetectionState? = null
     private var stashedDeviceInfo: AirPodsDeviceInfo? = null
@@ -153,7 +160,7 @@ class BluetoothAacpClient(
             activeSessionToken = token
             currentDevice = device
             sessionVisible = false
-            hasReply = false
+            publication = ReadPublication()
             primaryPodIsRight = false
             clearSilentStashLocked()
             requestedSilentProbe = silentProbe
@@ -161,8 +168,8 @@ class BluetoothAacpClient(
             watchdog = scope.launch {
                 delay(8_000)
                 synchronized(connectLock) {
-                    if (token == activeSessionToken && !sessionVisible) {
-                        DiagnosticsLog.log("AACP", "session=$token read deadline, reply=$hasReply")
+                    if (token == activeSessionToken && !publication.answered) {
+                        DiagnosticsLog.log("AACP", "session=$token read deadline without valid reply")
                         cancel(address)
                         PodsRepository.finishReading(address, !requestedSilentProbe)
                         onEnded()
@@ -181,16 +188,28 @@ class BluetoothAacpClient(
     @SuppressLint("MissingPermission")
     private fun publishIfReady() {
         val device = currentDevice ?: return
-        if (requestedSilentProbe || sessionVisible || !hasReply) return
+        val state = PodsRepository.state.value
+        if (state.deviceAddress != device.address || state.previewDemoMode) return
+        val visible = com.podspaw.PodsPawApplication.hasVisibleActivity
+        if (!publication.publish(visible, !requestedSilentProbe || state.bleLidOpen)) return
         val model = PodsRepository.resolveInitialModel(device.address, device.name)
         sessionVisible = true
         watchdog?.cancel()
-        PodsRepository.onConnected(device.name ?: model.shortName, device.address, model, confirmedData = true)
+        PodsRepository.onConnected(
+            device.name ?: model.shortName, device.address, model, confirmedData = true,
+            initialReadings = stashedReadings.values, initialEar = stashedEar,
+        )
+        DiagnosticsLog.log("AACP", "session=$activeSessionToken published foreground=$visible")
         replaySilentStashLocked()
     }
 
     private fun confirmReply() {
-        hasReply = true
+        if (!publication.answered) {
+            publication.answer()
+            watchdog?.cancel()
+            DiagnosticsLog.log("AACP", "session=$activeSessionToken first valid reply")
+            currentDevice?.let { onAnswered(it.address) }
+        }
         publishIfReady()
     }
 
@@ -517,12 +536,12 @@ class BluetoothAacpClient(
                 val readings = AacpPacketCodec.decodeBattery(payload)
                 DiagnosticsLog.log("AACP", "session=$activeSessionToken RX BATTERY_INFO (${frame.size}B) -> $readings")
                 if (readings.isNotEmpty()) {
-                    if (readings.any { it.isAvailable }) confirmReply()
                     if (sessionVisible) {
                         PodsRepository.updateBatteries(readings)
                     } else {
                         val time = PodsRepository.elapsedMs()
                         readings.forEach { stashedReadings[it.component] = it to time }
+                        if (readings.any { it.isAvailable }) confirmReply()
                     }
                 }
             }
@@ -535,8 +554,10 @@ class BluetoothAacpClient(
                     val inside = ear.leftInCase && ear.rightInCase
                     DiagnosticsLog.log("AACP", "position=$ear outside=$outside")
                     if (outside) requestedSilentProbe = false
-                    if (ear.leftKnown || ear.rightKnown) confirmReply()
-                    if (sessionVisible) PodsRepository.updateEarDetection(ear) else stashedEar = ear
+                    if (sessionVisible) PodsRepository.updateEarDetection(ear) else {
+                        stashedEar = ear
+                        if (ear.leftKnown || ear.rightKnown) confirmReply()
+                    }
                     currentDevice?.let { onPosition(it, outside, inside) }
                 }
             }
@@ -659,12 +680,10 @@ class BluetoothAacpClient(
 
     private fun replaySilentStashLocked() {
         stashedDeviceInfo?.let { PodsRepository.onDeviceInfoReceived(it) }
-        stashedReadings.values.forEach { (reading, time) -> PodsRepository.updateBatteries(listOf(reading), time) }
         stashedControlCommands.forEach { (id, value) ->
             PodsRepository.applyRemoteControlCommand(id, value)
         }
         stashedHardwareEq?.let { PodsRepository.updateHardwareEq(it, fromRemote = true) }
-        stashedEar?.let { PodsRepository.updateEarDetection(it, replay = true) }
         clearSilentStashLocked()
     }
 

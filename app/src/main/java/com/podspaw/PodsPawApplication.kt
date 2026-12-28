@@ -88,8 +88,10 @@ class PodsPawApplication : Application() {
     }
 
     companion object {
-        @Volatile
-        var hasVisibleActivity: Boolean = false
-            internal set
+        private val visible = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val activityVisibility: kotlinx.coroutines.flow.StateFlow<Boolean> get() = visible
+        var hasVisibleActivity: Boolean
+            get() = visible.value
+            internal set(value) { visible.value = value }
     }
 }

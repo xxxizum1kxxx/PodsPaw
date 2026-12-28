@@ -9,11 +9,47 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.ReadPublication
 import com.podspaw.protocol.BatteryComponent
 import org.junit.Assert.*
 import org.junit.Test
 
 class PixelReplayTest {
+    @Test fun firstValidReplyPublishesWithoutAudioEvenWhenAudioEventsAreMissing() {
+        for (run in PixelTrace.runs) {
+            val first = run.filterIsInstance<Battery>().first()
+            for (events in listOf(run, run.filterNot { it is Link })) {
+                val foreground = ReadPublication()
+                val background = ReadPublication()
+                val returning = ReadPublication()
+                val publishes = mutableListOf<Long>()
+                var outside = false
+                assertFalse(foreground.publish(true, true))
+                for (e in events) {
+                    if (e is Battery && e.readings.any { it.isAvailable }) {
+                        foreground.answer()
+                        background.answer()
+                        returning.answer()
+                    }
+                    if (e is Position) outside = e.left != 2 || e.right != 2
+                    if (foreground.publish(true, false)) publishes += e.ms
+                    if (e == first) {
+                        assertTrue(returning.answered)
+                        assertFalse(returning.publish(false, false))
+                        assertTrue(returning.publish(true, false))
+                        assertFalse(returning.publish(true, true))
+                    }
+                    if (background.publish(false, outside)) assertTrue(outside)
+                    if (!outside && e.ms < events.filterIsInstance<Position>().first { it.right != 2 }.ms) {
+                        assertFalse(background.published)
+                    }
+                }
+                assertEquals(listOf(first.ms), publishes)
+                assertTrue(background.published)
+            }
+        }
+    }
+
     @Test fun controlsAndEffectsTrackActualUseEvenWithoutARouteChange() {
         val repo = PodsRepository
         val oldClock = repo.elapsedMs
@@ -32,9 +68,10 @@ class PixelReplayTest {
                     when (e) {
                         is Battery -> {
                             if (!repo.state.value.aacpConnected) {
-                                repo.onConnected("Pro 3", "A", AirPodsModels.AirPodsPro3, confirmedData = true)
-                            }
-                            repo.updateBatteries(e.readings)
+                                repo.onConnected("Pro 3", "A", AirPodsModels.AirPodsPro3, confirmedData = true,
+                                    initialReadings = e.readings.map { it to e.ms })
+                                assertEquals(e.box, repo.state.value.caseBattery.level)
+                            } else repo.updateBatteries(e.readings)
                         }
                         is Position -> {
                             outside = e.left != 2 || e.right != 2

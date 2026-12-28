@@ -288,6 +288,7 @@ class PodsService : Service() {
             delay(15_000)
             val state = PodsRepository.state.value
             val address = session.target ?: return@launch
+            if (PodsPawApplication.hasVisibleActivity && state.aacpConnected) return@launch
             if (!session.releaseIdle(ticket, state.links.music || state.links.calls, state.bleLidOpen)) return@launch
             aacpClient.cancel(address)
             PodsRepository.finishReading(address, failed = false)
@@ -349,7 +350,7 @@ class PodsService : Service() {
             audioJob?.cancel()
             audioBlocked = false
             PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
-            releaseIfIdle()
+            if (idleJob?.isActive != true) releaseIfIdle()
         } else if (outside) {
             idleJob?.cancel()
             ensureAudio(device)
@@ -559,6 +560,12 @@ class PodsService : Service() {
                 uncertainProbe = false
                 if (address == session.target) releaseIfIdle()
             },
+            onAnswered = { address ->
+                val ticket = session.generation
+                serviceScope.launch(Dispatchers.Main) {
+                    if (session.current(address, ticket) && idleJob?.isActive != true) releaseIfIdle()
+                }
+            },
             onEnded = { serviceScope.launch(Dispatchers.Main) {
                 if (!PodsRepository.state.value.bleLidOpen && idleJob?.isActive != true) releaseIfIdle()
                 syncSurface()
@@ -572,7 +579,7 @@ class PodsService : Service() {
         bluetoothCoordinator = BluetoothEventCoordinator(
             isAutoConnectEnabled = ::enabled,
             onProfilesChanged = ::profilesChanged,
-            onConnectDevice = { address -> resolveDevice(address)?.let { readDevice(it, silent = false) } },
+            onConnectDevice = { address -> resolveDevice(address)?.let { readDevice(it, silent = true) } },
             onSilentProbeDevice = { address -> resolveDevice(address)?.let { readDevice(it, silent = true) } },
             onDisconnectDevice = { address ->
                 cancelManualReconnectTimeout()
@@ -637,6 +644,18 @@ class PodsService : Service() {
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
         PodsRepository.onStateUpdatedForNotification = { serviceScope.launch(Dispatchers.Main) { syncSurface() } }
         aacpClient.evaluateInitialConnectionState()
+
+        serviceScope.launch {
+            PodsPawApplication.activityVisibility.collect { visible ->
+                val address = session.target ?: return@collect
+                if (visible && !session.suppressed && hasBluetoothPermissions(this@PodsService)) {
+                    PodsRepository.refreshReadings()
+                    aacpClient.refreshVisibility(address)
+                } else if (!visible && !session.suppressed) {
+                    releaseIfIdle()
+                }
+            }
+        }
 
         serviceScope.launch {
             AppSettings.autoConnectEnabled.state.drop(1).collect { auto ->
