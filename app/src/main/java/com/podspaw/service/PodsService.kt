@@ -222,10 +222,11 @@ class PodsService : Service() {
                     val previous = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
                     val device = extractBluetoothDevice(intent) ?: return
                     if (intent.action == BluetoothDevice.ACTION_UUID || bond == BluetoothDevice.BOND_BONDED) {
-                        if (enabled() && session.target == null && hasBluetoothPermissions(this@PodsService) &&
+                        if ((enabled() && session.target == null || session.suppressed && AppSettings.autoConnectEnabled.value) &&
+                            hasBluetoothPermissions(this@PodsService) &&
                             device.stillPaired() && BluetoothAacpClient.isAirPodsDevice(device)
                         ) {
-                            aacpClient.evaluateInitialConnectionState()
+                            aacpClient.evaluateInitialConnectionState(session)
                             queryConnectedProfiles()
                         }
                         return
@@ -253,6 +254,13 @@ class PodsService : Service() {
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> {
                     val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                    if (state == BluetoothAdapter.STATE_ON && session.suppressed && AppSettings.autoConnectEnabled.value) {
+                        // Observe only the suppressed pair for a new close/open. Profile discovery
+                        // remains off unless the former pairing has actually been removed.
+                        aacpClient.evaluateInitialConnectionState(session)
+                        if (!session.suppressed) queryConnectedProfiles()
+                        return
+                    }
                     bluetoothCoordinator.onAdapterStateChanged(state)
                 }
                 "android.media.action.OPEN_AUDIO_EFFECT_CONTROL_SESSION" -> {
@@ -699,7 +707,7 @@ class PodsService : Service() {
         cancelManualReconnectTimeout()
         val device = session.target?.let(::resolveDevice) ?: aacpClient.findPairedAirPods()
         if (device == null || !BluetoothAacpClient.isAirPodsDevice(device) || !prepare(device, manual = true)) {
-            aacpClient.evaluateInitialConnectionState()
+            aacpClient.evaluateInitialConnectionState(session)
             return
         }
         val ticket = session.generation
@@ -885,8 +893,11 @@ class PodsService : Service() {
                 cancelManualReconnectTimeout()
                 audioJob?.cancel()
                 idleJob?.cancel()
-                session.markDisconnected(SystemClock.elapsedRealtime())
-                if (!session.suppressed || address == null) session.invalidate()
+                val now = SystemClock.elapsedRealtime()
+                if (address == null) session.radioStopped(now) else {
+                    session.markDisconnected(now)
+                    if (!session.suppressed) session.invalidate()
+                }
                 readRetryJob?.cancel()
                 DiagnosticsLog.log("Service", "Bluetooth disconnected/off (${address ?: "adapter"})")
                 if (address == null) {
@@ -902,7 +913,7 @@ class PodsService : Service() {
             },
             onQueryActiveProfiles = {
                 DiagnosticsLog.log("Service", "Bluetooth adapter ON; querying active A2DP/Headset profiles")
-                aacpClient.evaluateInitialConnectionState()
+                aacpClient.evaluateInitialConnectionState(session)
                 queryConnectedProfiles()
             },
         )
@@ -1002,7 +1013,7 @@ class PodsService : Service() {
                     }
                     PodsRepository.updateLinks { it.copy(requestingMusic = false) }
                 } else if (auto) {
-                    aacpClient.evaluateInitialConnectionState()
+                    aacpClient.evaluateInitialConnectionState(session)
                     queryConnectedProfiles()
                 }
                 syncSurface()
@@ -1037,7 +1048,7 @@ class PodsService : Service() {
                         aacpClient.cancel(stopBle = true)
                         if (!session.suppressed) session.invalidate()
                     } else if (enabled()) {
-                        aacpClient.evaluateInitialConnectionState()
+                        aacpClient.evaluateInitialConnectionState(session)
                         queryConnectedProfiles()
                     }
                 }
@@ -1100,7 +1111,7 @@ class PodsService : Service() {
         }
         if (first) initializeObservers()
         val startupDevice = if (first || intent?.action == ACTION_CHECK_ACTIVE_PROFILES || intent == null) {
-            aacpClient.evaluateInitialConnectionState()
+            aacpClient.evaluateInitialConnectionState(session)
         } else null
         when (intent?.action) {
             ACTION_SET_MODE -> applyMode(intent)

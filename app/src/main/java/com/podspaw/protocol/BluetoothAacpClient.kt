@@ -252,7 +252,7 @@ class BluetoothAacpClient(
      * starting BLE proximity scanning for pre-L2CAP lid/battery telemetry when permitted.
      */
     @SuppressLint("MissingPermission")
-    fun evaluateInitialConnectionState(): BluetoothDevice? {
+    internal fun evaluateInitialConnectionState(session: BluetoothSession): BluetoothDevice? {
         if (PodsRepository.state.value.previewDemoMode) return null
         if (!PodsService.hasBluetoothPermissions(context)) {
             cancel(stopBle = true)
@@ -268,10 +268,17 @@ class BluetoothAacpClient(
             return null
         }
         val active = currentDevice
-        val candidates = if (active == null) pairedCandidates(adapter) ?: return null else emptyList()
-        val paired = active ?: selectPaired(candidates)
+        val suppressed = session.target?.takeIf { session.suppressed }
+        val candidates = if (active == null) pairedCandidates(adapter, suppressed) ?: return null else emptyList()
+        if (suppressed != null && candidates.isNotEmpty() && candidates.none { it.address == suppressed }) {
+            val removed = runCatching { adapter.getRemoteDevice(suppressed).bondState == BluetoothDevice.BOND_NONE }
+                .getOrDefault(false)
+            session.reconcileSuppression(candidates.map { it.address }, removed)
+        }
+        val paired = active ?: if (session.suppressed) candidates.firstOrNull { it.address == suppressed }
+            else selectPaired(candidates)
         bleScanner.select(paired?.address, automatic = AppSettings.autoConnectEnabled.value, refresh = true)
-        if (paired == null && candidates.isEmpty()) {
+        if (paired == null && candidates.isEmpty() && !session.suppressed) {
             reportDisconnectedIfNotDemo(DisconnectReason.NO_PAIRED_DEVICE)
         }
         return paired
@@ -317,14 +324,14 @@ class BluetoothAacpClient(
     }
 
     @SuppressLint("MissingPermission")
-    private fun pairedCandidates(adapter: BluetoothAdapter): List<BluetoothDevice>? {
+    private fun pairedCandidates(adapter: BluetoothAdapter, suppressed: String? = null): List<BluetoothDevice>? {
         if (!adapter.isEnabled) return null
         return runCatching {
             val preferred = AppSettings.lastDeviceAddress.value
             // A known bonded address may still receive scans while the system loads its name/UUIDs.
             // An active request separately checks AirPods identity before opening any connection.
             adapter.bondedDevices?.filter {
-                it.address.equals(preferred, true) || isAirPodsDevice(it)
+                it.address == suppressed || it.address.equals(preferred, true) || isAirPodsDevice(it)
             }
         }.onFailure { t ->
             DiagnosticsLog.log("AACP", "Bonded device scan failed: ${t.message}")

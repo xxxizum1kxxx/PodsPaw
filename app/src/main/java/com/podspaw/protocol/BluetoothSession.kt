@@ -123,6 +123,21 @@ internal class BluetoothSession {
         invalidate(stopAutomatic = true)
     }
 
+    /** A radio restart cannot stand in for a new button press or a verified close and open. */
+    fun radioStopped(now: Long) {
+        if (suppressed) suppressAutomatic(now) else {
+            markDisconnected(now)
+            invalidate()
+        }
+    }
+
+    /** Never release suppression on an empty startup list or an unsuccessful bond query. */
+    fun reconcileSuppression(bonded: Collection<String>, confirmedRemoval: Boolean) {
+        if (suppressed && confirmedRemoval && bonded.any { it.isNotBlank() } &&
+            bonded.none { it.equals(target, ignoreCase = true) }
+        ) invalidate()
+    }
+
     /** Changing a preference is neither a new opening nor an explicit connect button. */
     fun endAutomatic() {
         if (!manual && !suppressed) invalidate()

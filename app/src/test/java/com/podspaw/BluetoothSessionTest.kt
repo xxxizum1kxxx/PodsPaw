@@ -197,6 +197,45 @@ class BluetoothSessionTest {
         assertFalse(s.observeLid(true))
     }
 
+    @Test fun aRadioRestartCannotUndoManualSuppressionOrCarryOverAnEarlierClose() {
+        val s = BluetoothSession()
+        s.begin("A")
+        s.suppressAutomatic(100)
+        assertFalse(s.observeLid(false))
+        s.radioStopped(120)
+        s.radioStopped(140)
+        assertEquals("A", s.target)
+        assertTrue(s.suppressed)
+        assertFalse(s.isCurrentSample(s.generation, 135))
+        assertFalse(s.observeLid(true))
+        assertFalse(s.requestAudio(180, false))
+        assertFalse(s.observeLid(false))
+        assertTrue(s.observeLid(true))
+        assertFalse(s.suppressed)
+        s.radioStopped(200)
+        assertNull(s.target)
+        assertFalse(s.suppressed)
+    }
+
+    @Test fun suppressionIsReleasedOnlyForADifferentPairAndConfirmedRemovalOrTheButton() {
+        val s = BluetoothSession()
+        s.begin("A")
+        s.suppressAutomatic(0)
+        s.radioStopped(1)
+        s.reconcileSuppression(emptyList(), confirmedRemoval = true)
+        s.reconcileSuppression(listOf("B"), confirmedRemoval = false)
+        s.reconcileSuppression(listOf("a", "B"), confirmedRemoval = true)
+        assertTrue(s.suppressed)
+        s.reconcileSuppression(listOf("B"), confirmedRemoval = true)
+        assertFalse(s.suppressed)
+        assertNull(s.target)
+        s.begin("B")
+        s.suppressAutomatic(2)
+        s.radioStopped(3)
+        s.begin("B", user = true)
+        assertTrue(s.requestAudio(4, false))
+    }
+
     @Test fun preferenceChangesDoNotCountAsAConnectButtonOrARealOpening() {
         val s = BluetoothSession()
         s.begin("A")
