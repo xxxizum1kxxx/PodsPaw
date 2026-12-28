@@ -15,6 +15,8 @@ import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.StemPressBudType
 import com.podspaw.protocol.StemPressType
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -55,8 +57,11 @@ class ListeningPolicyTest {
         assertNull(state.copy(controls = ControlsConfig(listeningCycleMask = 0)).nextListeningMode(ListeningMode.ADAPTIVE))
     }
 
-    @Test fun singleBudRequestsFromEveryRepositoryPathAreBlockedUntilDeviceConfirms() {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun singleBudRequestsFromEveryRepositoryPathAreBlockedUntilDeviceConfirms() = runTest {
         val repo = PodsRepository
+        val scope = repo.listeningScope
+        repo.listeningScope = this
         val sent = mutableListOf<ByteArray>()
         try {
             repo.onConnected("Pro", "A", AirPodsModels.AirPodsPro3, initialEar = right)
@@ -73,11 +78,13 @@ class ListeningPolicyTest {
             repo.setListeningMode(ListeningMode.ANC)
             assertEquals(1, sent.size)
             repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(1))
+            advanceTimeBy(151)
             repo.setListeningMode(ListeningMode.ANC)
             assertEquals(2, sent.size)
             repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(0x7f))
             assertEquals(AncRestriction.CHECKING, repo.state.value.ancRestriction)
         } finally {
+            repo.listeningScope = scope
             repo.onSendAacpPacket = null
             repo.onDisconnected()
         }

@@ -53,7 +53,6 @@ class AacpWriterAndCoalescingTest {
             "AirPods Pro 2", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro2USBC,
             initialEar = com.podspaw.protocol.EarDetectionState(leftInEar = true, rightInEar = true),
         )
-        PodsRepository.setListeningMode(ListeningMode.OFF, fromRemote = true)
         PodsRepository.setConversationalAwareness(false, fromRemote = true)
         PodsRepository.setAdaptiveStrength(50, fromRemote = true)
         PodsRepository.updateHardwareEq(HardwareCustomEq(), fromRemote = true)

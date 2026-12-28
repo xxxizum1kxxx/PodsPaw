@@ -831,6 +831,7 @@ class PodsService : Service() {
         sessionTracker.start()
 
         PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
+        PodsRepository.onListeningWrite = aacpClient::send
         PodsRepository.onSetHeadTracking = { enabled -> aacpClient.setHeadTracking(enabled) }
         PodsRepository.onEarDetectionEvent = mediaController::onEarStateChanged
         PodsRepository.onMediaUnavailable = mediaController::reset
@@ -1105,6 +1106,7 @@ class PodsService : Service() {
         if (::sessionTracker.isInitialized) sessionTracker.stop()
         if (::aacpClient.isInitialized) aacpClient.stop()
         if (::notificationManager.isInitialized) notificationManager.dismissAll()
+        PodsRepository.onListeningWrite = null
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onSetHeadTracking = null
         PodsRepository.onEarDetectionEvent = null

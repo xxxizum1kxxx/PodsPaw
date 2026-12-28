@@ -43,7 +43,7 @@ internal fun BleProximityStatus.closedWithBudsInside(position: BudPosition): Boo
 /**
  * Single source of truth for PodsPaw UI state.
  * Every user-facing control mutation emits its corresponding real AACP packet
- * through [onSendAacpPacket] (verified by `PodsRepositoryWiringTest`).
+ * through [onSendAacpPacket] or the session-bound [onListeningWrite] path.
  */
 object PodsRepository {
     val autoEq = AutoEqController(onPersist = { persistEqState() })
@@ -61,7 +61,11 @@ object PodsRepository {
     var onStateUpdatedForNotification: ((PodsUiState) -> Unit)? = null
     var onPersistEqState: (() -> Unit)? = null
 
-    private const val LISTENING_MODE_SETTLE_MS = 1_800L
+    internal var listeningScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal var onListeningWrite: ((ByteArray, Long, () -> Unit, () -> Boolean) -> Boolean)? = null
+    private var readGeneration = 0L
+    @Volatile private var modeRequest: ListeningRequest<ListeningMode>? = null
+    @Volatile private var settingRequest: ListeningRequest<Boolean>? = null
 
     internal var expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var batteryExpiry: Job? = null
@@ -121,60 +125,172 @@ object PodsRepository {
         }
         if (before != _state.value) notifyObserver()
     }
-    @Volatile private var pendingLocalListeningMode: ListeningMode? = null
-    @Volatile private var pendingLocalListeningModeUntilMs: Long = 0L
-    internal var clockMs: () -> Long = { System.currentTimeMillis() }
+    private fun resetListening() {
+        modeRequest?.cancel()
+        settingRequest?.cancel()
+        modeRequest = null
+        settingRequest = null
+    }
 
-    internal fun clearPendingListeningModeForTest() {
-        pendingLocalListeningMode = null
-        pendingLocalListeningModeUntilMs = 0L
+    private fun writeListening(packet: ByteArray, valid: () -> Boolean, failed: () -> Unit) {
+        val write = onListeningWrite
+        val accepted = when {
+            !valid() -> false
+            write != null -> write(packet, readGeneration, { listeningScope.launch { failed() } }, valid)
+            else -> readGeneration == 0L && onSendAacpPacket?.invoke(packet) != null
+        }
+        if (!accepted) failed()
     }
 
     @Synchronized
     fun setListeningMode(mode: ListeningMode, fromRemote: Boolean = false) {
-        if (!fromRemote && !state.value.canRequestMode(mode)) {
-            DiagnosticsLog.log("Listening", "Blocked $mode restriction=${state.value.ancRestriction}")
+        val current = state.value
+        if (fromRemote) {
+            DiagnosticsLog.log("Listening", "Reported $mode pending=${current.listeningSync.pendingMode}")
+            val request = modeRequest
+            if (request != null) {
+                request.report(mode)
+            } else if (!current.listeningSync.modeKnown || current.previewDemoMode) {
+                publishMode(mode, null)
+            } else if (mode != current.listeningMode || current.listeningSync.modeIssue != null) {
+                modeRequest = ListeningRequest<ListeningMode>(null, listeningScope, ::settleMode).also { it.report(mode) }
+            }
             return
         }
-        val now = clockMs()
-        if (fromRemote) {
-            val pending = pendingLocalListeningMode
-            if (pending != null && now < pendingLocalListeningModeUntilMs) {
-                if (mode == pending) {
-                    pendingLocalListeningMode = null
-                    pendingLocalListeningModeUntilMs = 0L
-                } else {
-                    DiagnosticsLog.log(
-                        "Pods",
-                        "Ignored stale remote mode $mode while settling local $pending",
-                    )
-                    return
-                }
-            } else if (pending != null) {
-                pendingLocalListeningMode = null
-                pendingLocalListeningModeUntilMs = 0L
-            }
-        } else {
-            pendingLocalListeningMode = mode
-            pendingLocalListeningModeUntilMs = now + LISTENING_MODE_SETTLE_MS
+        if (!current.canRequestMode(mode)) {
+            DiagnosticsLog.log("Listening", "Blocked $mode restriction=${current.ancRestriction}")
+            return
         }
-        _state.update { it.copy(listeningMode = mode) }
-        if (!fromRemote) {
-            if (mode == ListeningMode.OFF) {
-                // AirPods Pro 2/3 & AirPods 4 firmware defaults ALLOW_OFF_OPTION (0x34) to
-                // disabled (0x02) and rejects LISTENING_MODE=0x01 unless 0x34=0x01 is enabled.
-                emitAacp(AacpPacketCodec.encodeAllowOffOption(true))
-            }
-            emitAacp(AacpPacketCodec.encodeListeningMode(mode))
+        if (current.previewDemoMode) return publishMode(mode, null)
+        if (current.listeningSync.pendingMode == mode) return
+        modeRequest?.cancel()
+        val request = ListeningRequest(mode, listeningScope, ::settleMode)
+        modeRequest = request
+        _state.update { it.copy(listeningSync = it.listeningSync.copy(pendingMode = mode, modeIssue = null)) }
+        DiagnosticsLog.log("Listening", "Request $mode restriction=${current.ancRestriction}")
+        val valid = { modeRequest === request && state.value.canRequestMode(mode) }
+        val failed = { failMode(request) }
+        if (mode == ListeningMode.OFF) {
+            writeListening(AacpPacketCodec.encodeAllowOffOption(true), valid, failed)
         }
-        DiagnosticsLog.log("Pods", "Listening mode → $mode")
+        if (modeRequest === request) writeListening(AacpPacketCodec.encodeListeningMode(mode), valid, failed)
+        notifyObserver()
+    }
+
+    @Synchronized
+    private fun settleMode(request: ListeningRequest<ListeningMode>, expected: ListeningMode?) {
+        if (modeRequest !== request || expected != null && request.lastReport != expected) return
+        val report = request.lastReport
+        val issue = when {
+            report == null -> ListeningIssue.UNCONFIRMED
+            request.target != null && report != request.target -> ListeningIssue.FAILED
+            else -> null
+        }
+        publishMode(report, issue)
+    }
+
+    @Synchronized
+    private fun failMode(request: ListeningRequest<ListeningMode>) {
+        if (modeRequest === request) publishMode(request.lastReport, ListeningIssue.FAILED)
+    }
+
+    private fun publishMode(report: ListeningMode?, issue: ListeningIssue?) {
+        modeRequest?.cancel()
+        modeRequest = null
+        _state.update {
+            val sync = it.listeningSync
+            it.copy(
+                listeningMode = report ?: it.listeningMode,
+                listeningSync = sync.copy(
+                    pendingMode = null, modeKnown = report != null || sync.modeKnown, modeIssue = issue,
+                ),
+            )
+        }
+        DiagnosticsLog.log("Listening", "Settled mode=$report issue=$issue")
+        notifyObserver()
+    }
+
+    private fun checkWearChange() {
+        val s = state.value
+        val sync = s.listeningSync
+        if (s.ancRestriction == null) return
+        if (sync.pendingMode == ListeningMode.ANC) {
+            modeRequest?.let(::failMode)
+        } else if (sync.modeKnown && s.listeningMode == ListeningMode.ANC && modeRequest == null &&
+            sync.modeIssue == null
+        ) {
+            // The firmware may select a different mode. Never force transparency on removal.
+            modeRequest = ListeningRequest(null, listeningScope, ::settleMode)
+            _state.update { it.copy(listeningSync = it.listeningSync.copy(modeIssue = ListeningIssue.CHECKING)) }
+            notifyObserver()
+        }
+    }
+
+    private fun requestOneBud(enabled: Boolean) {
+        settingRequest?.cancel()
+        val request = ListeningRequest(enabled, listeningScope, ::settleOneBud)
+        settingRequest = request
+        _state.update {
+            it.copy(listeningSync = it.listeningSync.copy(pendingOneBud = enabled, oneBudIssue = null))
+        }
+        checkWearChange()
+        DiagnosticsLog.log("Listening", "Request single-bud setting=$enabled")
+        writeListening(
+            AacpPacketCodec.encodeOneBudAnc(enabled),
+            { settingRequest === request && state.value.isConnected },
+            { failOneBud(request) },
+        )
+        notifyObserver()
+    }
+
+    @Synchronized
+    private fun receiveOneBud(value: Int) {
+        DiagnosticsLog.log("Listening", "Single-bud setting report=$value")
+        val enabled = when (value) {
+            1 -> true
+            2 -> false
+            else -> return publishOneBud(null, ListeningIssue.UNCONFIRMED)
+        }
+        val request = settingRequest
+        if (request == null) publishOneBud(enabled, null) else request.report(enabled)
+    }
+
+    @Synchronized
+    private fun settleOneBud(request: ListeningRequest<Boolean>, expected: Boolean?) {
+        if (settingRequest !== request || expected != null && request.lastReport != expected) return
+        val report = request.lastReport
+        val issue = when {
+            report == null -> ListeningIssue.UNCONFIRMED
+            report != request.target -> ListeningIssue.FAILED
+            else -> null
+        }
+        publishOneBud(report, issue)
+    }
+
+    @Synchronized
+    private fun failOneBud(request: ListeningRequest<Boolean>) {
+        if (settingRequest === request) publishOneBud(request.lastReport, ListeningIssue.FAILED)
+    }
+
+    private fun publishOneBud(enabled: Boolean?, issue: ListeningIssue?) {
+        settingRequest?.cancel()
+        settingRequest = null
+        _state.update {
+            it.copy(
+                controls = it.controls.copy(ancWithOneBud = enabled ?: it.controls.ancWithOneBud),
+                listeningSync = it.listeningSync.copy(
+                    oneBudKnown = enabled != null, pendingOneBud = null, oneBudIssue = issue,
+                ),
+            )
+        }
+        checkWearChange()
         notifyObserver()
     }
 
     @Synchronized
     fun cycleListeningMode() {
         val current = state.value
-        val next = current.nextListeningMode(current.listeningMode) ?: return
+        val next = current.nextListeningMode(current.listeningSync.pendingMode ?: current.listeningMode) ?: return
         setListeningMode(next)
     }
 
@@ -243,12 +359,12 @@ object PodsRepository {
             after = after.copy(muteCallAction = if (after.endCallAction == 1) 0 else 1)
         }
 
+        val singleChanged = after.ancWithOneBud != before.ancWithOneBud
         _state.update {
-            val sync = if (after.ancWithOneBud != before.ancWithOneBud) {
-                it.listeningSync.copy(oneBudKnown = it.previewDemoMode)
-            } else it.listeningSync
-            it.copy(controls = after, listeningSync = sync)
+            val confirmed = if (singleChanged && !it.previewDemoMode) after.copy(ancWithOneBud = before.ancWithOneBud) else after
+            it.copy(controls = confirmed)
         }
+        if (singleChanged && !state.value.previewDemoMode) requestOneBud(after.ancWithOneBud)
 
         if (after.listeningCycleMask != before.listeningCycleMask) {
             emitAacp(AacpPacketCodec.encodeListeningModeConfigMask(after.listeningCycleMask))
@@ -261,9 +377,6 @@ object PodsRepository {
         }
         if (after.chimeVolume != before.chimeVolume) {
             emitAacp(AacpPacketCodec.encodeChimeVolume(after.chimeVolume))
-        }
-        if (after.ancWithOneBud != before.ancWithOneBud) {
-            emitAacp(AacpPacketCodec.encodeOneBudAnc(after.ancWithOneBud))
         }
         if (after.volumeSwipe != before.volumeSwipe) {
             emitAacp(AacpPacketCodec.encodeVolumeSwipe(after.volumeSwipe))
@@ -359,16 +472,7 @@ object PodsRepository {
                 setPpeWorkspaceProtection(enabled, fromRemote = true)
             ControlCommandId.ALLOW_OFF_OPTION ->
                 _state.update { it.copy(controls = it.controls.copy(allowOffListeningMode = enabled)) }
-            ControlCommandId.ONE_BUD_ANC_MODE -> {
-                _state.update {
-                    it.copy(
-                        controls = it.controls.copy(ancWithOneBud = enabled),
-                        listeningSync = it.listeningSync.copy(oneBudKnown = uFirst in 1..2),
-                    )
-                }
-                DiagnosticsLog.log("Listening", "Single-bud setting report=$uFirst")
-                notifyObserver()
-            }
+            ControlCommandId.ONE_BUD_ANC_MODE -> receiveOneBud(uFirst)
             ControlCommandId.VOLUME_SWIPE_MODE ->
                 _state.update { it.copy(controls = it.controls.copy(volumeSwipe = enabled)) }
             ControlCommandId.VOLUME_SWIPE_INTERVAL ->
@@ -467,6 +571,7 @@ object PodsRepository {
     fun selectTarget(address: String, name: String?) {
         val previous = state.value
         if (previous.previewDemoMode || previous.deviceAddress == address) return
+        resetListening()
         clearReadings()
         val model = resolveInitialModel(address, name)
         _state.update {
@@ -513,6 +618,7 @@ object PodsRepository {
     fun finishReading(address: String, failed: Boolean) {
         if (state.value.deviceAddress != address || state.value.previewDemoMode) return
         val before = state.value
+        resetListening()
         batteries.endDirect()
         refreshReadings()
         _state.update { old ->
@@ -552,6 +658,7 @@ object PodsRepository {
         confirmedData: Boolean = false,
         initialReadings: Collection<Pair<BatteryReading, Long>> = emptyList(),
         initialEar: EarDetectionState? = null,
+        generation: Long = 0L,
     ) {
         if (confirmedData && (state.value.deviceAddress != address || state.value.previewDemoMode)) return
         val before = state.value
@@ -568,8 +675,8 @@ object PodsRepository {
             standbyEvidence.battery(initialReadings.map { it.first }, now)
             if (initialEar?.position() == BudPosition.INSIDE) standbyEvidence.position(true, now)
         }
-        pendingLocalListeningMode = null
-        pendingLocalListeningModeUntilMs = 0L
+        resetListening()
+        readGeneration = generation
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTED,
@@ -651,6 +758,9 @@ object PodsRepository {
         val links = current.links
         val now = elapsedMs()
         val known = status.lidReliable && !status.delayed
+        // A fresh opening can precede an ear and mode burst. Only reconcile existing
+        // inconsistent ANC state. There is no reliable per-setting read command.
+        if (current.aacpConnected && known && status.lidOpen && !current.bleLidOpen) checkWearChange()
         val worn = !status.delayed && (status.leftInEar || status.rightInEar)
         val dismiss = when {
             (known && status.lidOpen) || worn || links.position == BudPosition.OUTSIDE -> false
@@ -749,8 +859,7 @@ object PodsRepository {
             clearReadings()
         }
         val caseHistory = batteries.reading(BatteryComponent.CASE, elapsedMs())
-        pendingLocalListeningMode = null
-        pendingLocalListeningModeUntilMs = 0L
+        resetListening()
         val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
         _state.update {
             it.copy(
@@ -818,6 +927,7 @@ object PodsRepository {
             }
             old.copy(earDetection = ear, caseStandbyUntil = until).withLinkState(old.links.copy(position = position))
         }
+        if (before.ancRestriction != state.value.ancRestriction) checkWearChange()
         if (suggestStandby) {
             DiagnosticsLog.log("Pods", "Temporary in-case standby from paired position reports")
             refreshReadings()
@@ -846,6 +956,7 @@ object PodsRepository {
         AirPodsModels.findById(AppSettings.previewDemoModelId.value) ?: AirPodsModels.AirPodsPro3
 
     private fun applyDemoPreviewModel(model: AirPodsModelSpec) {
+        resetListening()
         val isMax = model.formFactor == AirPodsFormFactor.MAX
         _state.update {
             it.copy(
@@ -891,7 +1002,7 @@ object PodsRepository {
                 ),
                 links = it.links.copy(caseDismissed = false),
                 caseStandbyUntil = null,
-                listeningSync = ListeningSync(oneBudKnown = true),
+                listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true),
                 previewDemoMode = true,
             )
         }

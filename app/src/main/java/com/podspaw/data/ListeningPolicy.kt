@@ -8,7 +8,14 @@ import com.podspaw.protocol.ListeningMode
 @Immutable
 data class ListeningSync(
     val oneBudKnown: Boolean = false,
+    val modeKnown: Boolean = false,
+    val pendingMode: ListeningMode? = null,
+    val pendingOneBud: Boolean? = null,
+    val modeIssue: ListeningIssue? = null,
+    val oneBudIssue: ListeningIssue? = null,
 )
+
+enum class ListeningIssue { FAILED, UNCONFIRMED, CHECKING }
 
 enum class AncRestriction { WEAR_REQUIRED, CHECKING, ONE_BUD_DISABLED }
 
@@ -22,7 +29,7 @@ val PodsUiState.ancRestriction: AncRestriction?
         return when {
             left && right -> null
             !left && !right -> if (ear.leftKnown && ear.rightKnown) AncRestriction.WEAR_REQUIRED else AncRestriction.CHECKING
-            !listeningSync.oneBudKnown -> AncRestriction.CHECKING
+            listeningSync.pendingOneBud != null || !listeningSync.oneBudKnown -> AncRestriction.CHECKING
             controls.ancWithOneBud -> null
             else -> AncRestriction.ONE_BUD_DISABLED
         }

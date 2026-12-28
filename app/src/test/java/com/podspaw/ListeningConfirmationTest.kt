@@ -1,0 +1,185 @@
+package com.podspaw
+
+import com.podspaw.data.ListeningIssue
+import com.podspaw.data.PodsRepository
+import com.podspaw.data.ancRestriction
+import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.ControlCommandId
+import com.podspaw.protocol.EarDetectionState
+import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.ListeningMode.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ListeningConfirmationTest {
+    private val repo = PodsRepository
+    private val state get() = repo.state.value
+    private val sync get() = state.listeningSync
+    private val both = EarDetectionState(leftInEar = true, rightInEar = true)
+    private val single = EarDetectionState(leftInCase = true, rightInEar = true)
+    private val failures = mutableListOf<() -> Unit>()
+    private val checks = mutableListOf<() -> Boolean>()
+    private fun report(mode: ListeningMode) = repo.setListeningMode(mode, fromRemote = true)
+
+    private fun trial(block: suspend TestScope.() -> Unit) = runTest {
+        val scope = repo.listeningScope
+        repo.listeningScope = this
+        try {
+            repo.selectTarget("A", "Pro")
+            repo.updateLinks { it.copy(music = true, sessionId = 9) }
+            repo.onConnected("Pro", "A", AirPodsModels.AirPodsPro3, confirmedData = true, initialEar = both, generation = 17)
+            repo.onListeningWrite = { _, generation, failure, valid ->
+                assertEquals(17L, generation)
+                failures += failure
+                checks += valid
+                true
+            }
+            report(TRANSPARENCY)
+            block()
+        } finally {
+            repo.onDisconnected()
+            repo.onListeningWrite = null
+            repo.listeningScope = scope
+        }
+    }
+
+    @Test fun pixelBurstDoesNotSettleOnTheIntermediateAncEcho() = trial {
+        repo.setListeningMode(ANC)
+        advanceTimeBy(1508)
+        report(TRANSPARENCY)
+        advanceTimeBy(5)
+        report(ANC)
+        advanceTimeBy(2)
+        report(TRANSPARENCY)
+        advanceTimeBy(200)
+        assertEquals(TRANSPARENCY, state.listeningMode)
+        advanceTimeBy(300)
+        assertEquals(ListeningIssue.FAILED, sync.modeIssue)
+        assertNull(sync.pendingMode)
+        assertEquals(1, failures.size)
+    }
+
+    @Test fun pixelLidSequenceAcceptsFirmwareCorrectionWithoutWritingTransparency() = trial {
+        repo.setListeningMode(ANC)
+        advanceTimeBy(705)
+        report(ANC)
+        advanceTimeBy(151)
+        assertEquals(ANC, state.listeningMode)
+        advanceTimeBy(9_889)
+        repo.updateEarDetection(single)
+        assertEquals(ListeningIssue.CHECKING, sync.modeIssue)
+        report(ANC)
+        advanceTimeBy(5)
+        report(ANC)
+        advanceTimeBy(104)
+        report(ANC)
+        advanceTimeBy(206)
+        report(TRANSPARENCY)
+        advanceTimeBy(151)
+        assertEquals(TRANSPARENCY, state.listeningMode)
+        assertNull(sync.modeIssue)
+        repo.updateEarDetection(both)
+        assertEquals(1, failures.size)
+    }
+
+    @Test fun oneEarlyConflictIsRetainedAndNoReplyCannotClaimSuccess() = trial {
+        repo.setListeningMode(ANC)
+        report(ADAPTIVE)
+        advanceTimeBy(2001)
+        assertEquals(ADAPTIVE, state.listeningMode)
+        assertEquals(ListeningIssue.FAILED, sync.modeIssue)
+        repo.setListeningMode(ANC)
+        advanceTimeBy(2001)
+        assertEquals(ADAPTIVE, state.listeningMode)
+        assertNull(sync.pendingMode)
+        assertEquals(ListeningIssue.UNCONFIRMED, sync.modeIssue)
+        assertEquals(2, failures.size)
+    }
+
+    @Test fun rapidSelectionAndReconnectFenceOffOldFailuresAndTimers() = trial {
+        repo.setListeningMode(ANC)
+        report(ANC)
+        repo.setListeningMode(ADAPTIVE)
+        assertFalse(checks.first()())
+        failures.first()()
+        runCurrent()
+        assertEquals(ADAPTIVE, sync.pendingMode)
+        report(ADAPTIVE)
+        advanceTimeBy(151)
+        assertEquals(ADAPTIVE, state.listeningMode)
+        repo.setListeningMode(TRANSPARENCY)
+        repo.finishReading("A", false)
+        assertFalse(checks.last()())
+        repo.onConnected("Pro", "A", AirPodsModels.AirPodsPro3, initialEar = both, generation = 18)
+        assertFalse(sync.modeKnown)
+        assertFalse(sync.oneBudKnown)
+        report(ANC)
+        failures.last()()
+        advanceTimeBy(2200)
+        assertNull(sync.modeIssue)
+        assertEquals(ANC, state.listeningMode)
+    }
+
+    @Test fun removalInvalidatesAnUnwrittenRequestAndDoesNotForceAnother() = trial {
+        repo.setListeningMode(ANC)
+        repo.updateEarDetection(single)
+        assertFalse(checks.single()())
+        assertNull(sync.pendingMode)
+        assertEquals(TRANSPARENCY, state.listeningMode)
+    }
+
+    @Test fun queueRejectionAndAsynchronousFailureEndTheRequest() = trial {
+        repo.setListeningMode(ANC)
+        failures.single()()
+        runCurrent()
+        assertEquals(ListeningIssue.FAILED, sync.modeIssue)
+        repo.onListeningWrite = { _, _, _, _ -> false }
+        repo.setListeningMode(ADAPTIVE)
+        assertEquals(ListeningIssue.FAILED, sync.modeIssue)
+        assertNull(sync.pendingMode)
+        assertEquals(TRANSPARENCY, state.listeningMode)
+    }
+
+    @Test fun permissionLossDisablesAncImmediatelyEvenBeforeTheToggleEcho() = trial {
+        repo.updateEarDetection(single)
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(1))
+        repo.setListeningMode(ANC)
+        assertTrue(checks.first()())
+        repo.updateControls { it.copy(ancWithOneBud = false) }
+        assertFalse(checks.first()())
+        assertNull(sync.pendingMode)
+        assertTrue(checks.last()())
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
+        advanceTimeBy(151)
+        assertFalse(state.controls.ancWithOneBud)
+        assertTrue(sync.oneBudKnown)
+        assertNull(sync.pendingOneBud)
+    }
+
+    @Test fun singleBudPermissionCannotBeGuessedOrSurviveAReadBoundary() = trial {
+        repo.updateEarDetection(single)
+        repo.updateControls { it.copy(ancWithOneBud = true) }
+        assertNotNull(state.ancRestriction)
+        assertEquals(true, sync.pendingOneBud)
+        assertFalse(state.controls.ancWithOneBud)
+        advanceTimeBy(2001)
+        assertEquals(ListeningIssue.UNCONFIRMED, sync.oneBudIssue)
+        assertFalse(sync.oneBudKnown)
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(1))
+        assertNull(state.ancRestriction)
+        repo.updateControls { it.copy(ancWithOneBud = false) }
+        assertNotNull(state.ancRestriction)
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(1))
+        advanceTimeBy(2001)
+        assertEquals(ListeningIssue.FAILED, sync.oneBudIssue)
+        assertTrue(state.controls.ancWithOneBud)
+        repo.finishReading("A", false)
+        assertFalse(sync.oneBudKnown)
+    }
+}

@@ -219,7 +219,7 @@ class BluetoothAacpClient(
         }
         PodsRepository.onConnected(
             device.name ?: model.shortName, device.address, model, confirmedData = true,
-            initialReadings = samples, initialEar = stashedEar,
+            initialReadings = samples, initialEar = stashedEar, generation = activeSessionToken,
         )
         DiagnosticsLog.log("AACP", "session=$activeSessionToken published foreground=$visible")
         replaySilentStashLocked()
