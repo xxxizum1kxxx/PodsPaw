@@ -13,6 +13,7 @@ import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.ListeningMode.*
+import com.podspaw.protocol.PacketWriteOutcome
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -39,9 +40,9 @@ class ListeningConfirmationTest {
             repo.selectTarget("A", "Pro")
             repo.updateLinks { it.copy(music = true, sessionId = 9) }
             repo.onConnected("Pro", "A", AirPodsModels.AirPodsPro3, confirmedData = true, initialEar = both, generation = 17)
-            repo.onListeningWrite = { _, generation, failure, valid ->
+            repo.onSettingWrite = { _, generation, done, valid ->
                 assertEquals(17L, generation)
-                failures += failure
+                failures += { done(PacketWriteOutcome.NOT_SENT) }
                 checks += valid
                 true
             }
@@ -49,7 +50,7 @@ class ListeningConfirmationTest {
             block()
         } finally {
             repo.onDisconnected()
-            repo.onListeningWrite = null
+            repo.onSettingWrite = null
             repo.listeningScope = scope
         }
     }
@@ -315,7 +316,7 @@ class ListeningConfirmationTest {
         failures.single()()
         runCurrent()
         assertEquals(ListeningIssue.FAILED, sync.modeIssue)
-        repo.onListeningWrite = { _, _, _, _ -> false }
+        repo.onSettingWrite = { _, _, _, _ -> false }
         repo.setListeningMode(ADAPTIVE)
         assertEquals(ListeningIssue.FAILED, sync.modeIssue)
         assertNull(sync.pendingMode)

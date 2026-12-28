@@ -41,7 +41,7 @@ class ModelEvidenceTest {
 
     @Test fun aLateMatchedAdvertisementCorrectsGenericModesAndEqWithoutGrantingProductAuthority() {
         val autoMatch = repo.autoEq.state.value.autoMatch
-        val writer = repo.onListeningWrite
+        val writer = repo.onSettingWrite
         var writable: (() -> Boolean)? = null
         try {
             repo.autoEq.setAutoMatch(true)
@@ -51,7 +51,7 @@ class ModelEvidenceTest {
                 initialEar = EarDetectionState(leftInEar = true, rightInEar = true))
             assertEquals(ModelEvidence.DISPLAY, state.modelEvidence)
             assertEquals(pro2.eqModelKey, repo.autoEq.state.value.activeProfile.modelKey)
-            repo.onListeningWrite = { _, _, _, valid -> writable = valid; true }
+            repo.onSettingWrite = { _, _, _, valid -> writable = valid; true }
             repo.setListeningMode(ListeningMode.ADAPTIVE)
             assertTrue(requireNotNull(writable)())
             val pro1 = AirPodsModels.AirPodsPro1
@@ -67,7 +67,7 @@ class ModelEvidenceTest {
             assertEquals(pro1, state.reportedModel)
             assertEquals(pro1.eqModelKey, repo.autoEq.state.value.activeProfile.modelKey)
         } finally {
-            repo.onListeningWrite = writer
+            repo.onSettingWrite = writer
             repo.autoEq.setAutoMatch(autoMatch)
         }
     }

@@ -52,7 +52,7 @@ internal fun BleProximityStatus.closedWithBudsInside(position: BudPosition): Boo
 
 /**
  * Single source of truth for PodsPaw UI state.
- * Hardware settings use [onSettingWrite]. Mode and one-bud permission use [onListeningWrite].
+ * Hardware settings and listening requests share one tracked writer for the active reader.
  */
 object PodsRepository {
     val autoEq = AutoEqController(onPersist = { persistEqState() })
@@ -74,7 +74,6 @@ object PodsRepository {
     var onPersistEqState: (() -> Unit)? = null
 
     internal var listeningScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    internal var onListeningWrite: ((ByteArray, Long, () -> Unit, () -> Boolean) -> Boolean)? = null
     private var readGeneration = 0L
     @Volatile private var modeRequest: ListeningRequest<ListeningMode>? = null
     private var stereoReport = false
@@ -174,10 +173,12 @@ object PodsRepository {
     }
 
     private fun writeListening(packet: ByteArray, valid: () -> Boolean, failed: () -> Unit) {
-        val write = onListeningWrite
+        val write = onSettingWrite
         val accepted = when {
             !valid() -> false
-            write != null -> write(packet, readGeneration, { listeningScope.launch { failed() } }, valid)
+            write != null -> write(packet, readGeneration, { outcome ->
+                if (outcome != PacketWriteOutcome.WRITTEN) listeningScope.launch { failed() }
+            }, valid)
             else -> readGeneration == 0L && onSendAacpPacket?.invoke(packet) != null
         }
         if (!accepted) failed()
