@@ -8,6 +8,7 @@ import com.podspaw.data.BatteryReadingMerger
 import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.EarDetectionState
+import com.podspaw.protocol.EarSideResolver
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.ReadPublication
 import com.podspaw.protocol.BatteryComponent
@@ -15,6 +16,59 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PixelReplayTest {
+    @Test fun primaryChangesDoNotMoveTheChargingBudOrDelayRemoval() {
+        val sides = EarSideResolver()
+        var primaryRight = false
+        val conflicts = mutableListOf<Long>()
+        for (event in PixelTrace.runs.first()) {
+            when (event) {
+                is Link -> Unit
+                is Battery -> if (primaryRight != event.primaryRight) {
+                    primaryRight = event.primaryRight
+                    val end = sides.deadline
+                    val corrected = sides.primaryChanged(event.ms)
+                    if (end != null) {
+                        val position = requireNotNull(corrected)
+                        assertEquals(primaryRight, position.leftInCase)
+                        assertEquals(!primaryRight, position.rightInCase)
+                    }
+                }
+                is Position -> {
+                    val input = EarDetectionState(event.left == 0, event.right == 0, event.left == 2, event.right == 2)
+                    val old = sides.deadline
+                    val result = sides.observe(input, event.ms)
+                    if (old == null && sides.deadline != null) conflicts += event.ms
+                    assertEquals(listOf(input.leftInEar, input.rightInEar).count { it },
+                        listOf(result.leftInEar, result.rightInEar).count { it })
+                    when (event.ms) {
+                        70289L, 70318L, 70409L -> assertTrue(result.rightInCase)
+                        86059L, 86136L -> assertTrue(result.leftInCase)
+                        else -> assertEquals(input, result)
+                    }
+                }
+            }
+        }
+        assertEquals(listOf(70289L, 86059L), conflicts)
+    }
+
+    @Test fun unresolvedSwapExpiresOnceAndRealChangesStayImmediate() {
+        val resolver = EarSideResolver()
+        val left = EarDetectionState(rightInCase = true)
+        val right = EarDetectionState(leftInCase = true)
+        val both = EarDetectionState(leftInCase = true, rightInCase = true)
+        assertEquals(left, resolver.observe(left, 0))
+        assertEquals(left, resolver.observe(right, 20))
+        assertEquals(left, resolver.observe(right, 150))
+        assertNull(resolver.expire(199))
+        val unknown = requireNotNull(resolver.expire(200))
+        assertFalse(unknown.leftKnown || unknown.rightKnown)
+        assertNull(resolver.primaryChanged(210))
+        assertEquals(right, resolver.observe(right, 220))
+        assertEquals(both, resolver.observe(both, 240))
+        assertEquals(left, resolver.observe(left, 250))
+        assertNull(resolver.deadline)
+    }
+
     @Test fun firstValidReplyPublishesWithoutAudioEvenWhenAudioEventsAreMissing() {
         for (run in PixelTrace.runs) {
             val first = run.filterIsInstance<Battery>().first()

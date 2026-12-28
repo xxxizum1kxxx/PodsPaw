@@ -66,6 +66,8 @@ class BluetoothAacpClient(
     private var headTrackingFallbackJob: Job? = null
     @Volatile private var hasReceivedProximityKeys: Boolean = false
     @Volatile private var primaryPodIsRight: Boolean = false
+    private var sides = EarSideResolver()
+    private var sideTimeout: Job? = null
     @Volatile private var headTrackingActive: Boolean = false
     @Volatile private var headTrackingSensorPackets: Int = 0
     @Volatile private var headTrackingDebugLogged: Int = 0
@@ -162,6 +164,7 @@ class BluetoothAacpClient(
             sessionVisible = false
             publication = ReadPublication()
             primaryPodIsRight = false
+            sides = EarSideResolver()
             clearSilentStashLocked()
             requestedSilentProbe = silentProbe
             watchdog?.cancel()
@@ -525,13 +528,48 @@ class BluetoothAacpClient(
         }
     }
 
+    private fun applyPosition(value: EarDetectionState) {
+        if (sessionVisible) PodsRepository.updateEarDetection(value) else stashedEar = value
+    }
+
+    private fun resolvePosition(ear: EarDetectionState): EarDetectionState {
+        val now = PodsRepository.elapsedMs()
+        val resolved = sides.observe(ear, now)
+        val end = sides.deadline
+        if (end == null) {
+            sideTimeout?.cancel()
+            sideTimeout = null
+        } else if (sideTimeout == null) {
+            val token = activeSessionToken
+            DiagnosticsLog.log("AACP", "session=$token waiting for primary update")
+            sideTimeout = scope.launch {
+                delay((end - now).coerceAtLeast(1))
+                synchronized(connectLock) {
+                    if (token == activeSessionToken && sides.deadline == end) {
+                        sideTimeout = null
+                        sides.expire(PodsRepository.elapsedMs())?.let(::applyPosition)
+                    }
+                }
+            }
+        }
+        return resolved
+    }
+
     internal fun handleIncomingFrame(frame: ByteArray) {
         if (frame.size < 6 || frame[0] != AacpOpcodes.HEADER_BYTE_0) return
         when (val opcode = frame[4]) {
             AacpOpcodes.BATTERY_INFO -> {
                 val payload = frame.copyOfRange(6, frame.size)
                 AacpPacketCodec.decodeBatteryPrimaryComponent(payload)?.let { primary ->
-                    primaryPodIsRight = (primary == BatteryComponent.RIGHT)
+                    val right = primary == BatteryComponent.RIGHT
+                    if (right != primaryPodIsRight) {
+                        primaryPodIsRight = right
+                        sides.primaryChanged(PodsRepository.elapsedMs())?.let { corrected ->
+                            sideTimeout?.cancel()
+                            sideTimeout = null
+                            applyPosition(corrected)
+                        }
+                    }
                 }
                 val readings = AacpPacketCodec.decodeBattery(payload)
                 DiagnosticsLog.log("AACP", "session=$activeSessionToken RX BATTERY_INFO (${frame.size}B) -> $readings")
@@ -552,12 +590,11 @@ class BluetoothAacpClient(
                 AacpPacketCodec.decodeEarDetection(payload, primaryIsRight = primaryPodIsRight)?.let { ear ->
                     val outside = AacpPacketCodec.hasBudOutOfCaseOrInEar(payload)
                     val inside = ear.leftInCase && ear.rightInCase
-                    DiagnosticsLog.log("AACP", "position=$ear outside=$outside")
+                    val resolved = resolvePosition(ear)
+                    DiagnosticsLog.log("AACP", "position=$resolved outside=$outside")
                     if (outside) requestedSilentProbe = false
-                    if (sessionVisible) PodsRepository.updateEarDetection(ear) else {
-                        stashedEar = ear
-                        if (ear.leftKnown || ear.rightKnown) confirmReply()
-                    }
+                    applyPosition(resolved)
+                    if (!sessionVisible && (ear.leftKnown || ear.rightKnown)) confirmReply()
                     currentDevice?.let { onPosition(it, outside, inside) }
                 }
             }
@@ -688,6 +725,8 @@ class BluetoothAacpClient(
     }
 
     private fun closeAacp(expectedSocket: BluetoothSocket? = null) {
+        sideTimeout?.cancel()
+        sideTimeout = null
         if (expectedSocket != null && aacpSocket !== expectedSocket) {
             runCatching { expectedSocket.close() }
             return
