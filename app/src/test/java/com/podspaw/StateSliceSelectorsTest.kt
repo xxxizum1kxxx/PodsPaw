@@ -161,7 +161,19 @@ class StateSliceSelectorsTest {
         assertEquals(DashboardStatus.DISCONNECTED, live.copy(caseStandbyUntil = 5_000L).toHeroStageSlice().status)
     }
 
-    @Test fun audioRetryRequiresAnActualFailureAndEarbudsOutsideOrHeadphones() {
+    @Test fun releasedMusicLeavesAnExplicitButtonWithoutMislabelingTheReleaseAsFailure() {
+        val state = PodsUiState(aacpConnected = true)
+        val released = BluetoothLinks(position = BudPosition.OUTSIDE, musicReleased = true)
+        val current = state.withLinkState(released)
+        assertTrue(current.toHeroStageSlice().retryAudio)
+        assertEquals(R.string.status_data_ready, current.connectionLabel)
+        assertFalse(current.withLinkState(released.copy(position = BudPosition.INSIDE)).toHeroStageSlice().retryAudio)
+        assertFalse(current.withLinkState(released.copy(requestingMusic = true)).toHeroStageSlice().retryAudio)
+        assertFalse(current.withLinkState(released.copy(music = true)).toHeroStageSlice().retryAudio)
+        assertFalse(current.copy(aacpConnected = false).toHeroStageSlice().retryAudio)
+    }
+
+    @Test fun audioFailureRetryRequiresEarbudsOutsideOrHeadphones() {
         val reading = PodsUiState(
             aacpConnected = true,
             rightBattery = BatteryReading(BatteryComponent.RIGHT, 80, BatteryStatus.NOT_CHARGING),

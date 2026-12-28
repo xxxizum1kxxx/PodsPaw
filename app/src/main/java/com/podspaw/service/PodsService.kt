@@ -327,7 +327,7 @@ class PodsService : Service() {
             session.begin(address, user = manual)
             PodsRepository.selectTarget(address, runCatching { device.name }.getOrNull())
             PodsRepository.updateLinks {
-                it.copy(sessionId = SystemClock.elapsedRealtimeNanos(), caseDismissed = false)
+                it.copy(sessionId = SystemClock.elapsedRealtimeNanos(), caseDismissed = false, musicReleased = false)
             }
             renew.forEach { queryProfile(it) }
         }
@@ -478,9 +478,11 @@ class PodsService : Service() {
             ) {
                 if (!session.manual) {
                     session.onPosition(out = false, bothInside = true)
-                    if (current.links.requestingMusic) {
+                    if (current.links.requestingMusic || current.links.musicReleased || current.links.musicUnavailable) {
                         audioJob?.cancel()
-                        PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
+                        PodsRepository.updateLinks {
+                            it.copy(requestingMusic = false, musicUnavailable = false, musicReleased = false)
+                        }
                     }
                 }
             } else if (session.observeWear(status, now)) {
@@ -538,11 +540,13 @@ class PodsService : Service() {
         if (session.suppressed) return
         val music = BluetoothProfile.A2DP in profiles
         val calls = BluetoothProfile.HEADSET in profiles
-        if (!music && PodsRepository.state.value.links.music) {
-            session.releasedBySystem(SystemClock.elapsedRealtime())
+        val previous = PodsRepository.state.value.links
+        if (!music && previous.music) {
+            session.releasedBySystem(SystemClock.elapsedRealtime(), previous.position == BudPosition.OUTSIDE)
         }
         PodsRepository.updateLinks {
             it.copy(music = music, calls = calls, requestingMusic = !music && it.requestingMusic,
+                musicReleased = !music && session.musicReleased,
                 musicUnavailable = !music && it.musicUnavailable, routed = music && it.routed)
         }
         if (music) {
@@ -566,7 +570,7 @@ class PodsService : Service() {
             cancelManualReconnectTimeout()
             audioJob?.cancel()
             audioBlocked = false
-            PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
+            PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false, musicReleased = false) }
             if (idleJob?.isActive != true) releaseIfIdle()
         } else if (outside) {
             idleJob?.cancel()

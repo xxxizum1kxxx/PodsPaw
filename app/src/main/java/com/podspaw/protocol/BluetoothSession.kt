@@ -21,7 +21,8 @@ internal class BluetoothSession {
     private var attempts = 0
     private var startedAt: Long? = null
     private var systemMusic: Pair<String, Long>? = null
-    private var musicReleased = false
+    var musicReleased = false
+        private set
     private var failedAt: Long? = null
     private var consumedOpen = false
     private var sawClose = false
@@ -168,8 +169,8 @@ internal class BluetoothSession {
     }
 
     /** Don't reclaim an established route on repeated reports of the same removal from the case. */
-    fun releasedBySystem(now: Long) {
-        if (!manual && (outside || hasRecentWear(now))) musicReleased = true
+    fun releasedBySystem(now: Long, reportedOutside: Boolean = false) {
+        if (!manual && (outside || reportedOutside || hasRecentWear(now))) musicReleased = true
         resetAudio()
     }
 

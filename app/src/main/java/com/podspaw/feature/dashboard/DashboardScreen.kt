@@ -228,7 +228,7 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
     return HeroStageSlice(
         status = status,
         retryAudio = status == DashboardStatus.DATA_CONNECTED && outside &&
-            links.musicUnavailable && !links.requestingMusic && !links.music,
+            (links.musicUnavailable || dataOnly && links.musicReleased) && !links.requestingMusic && !links.music,
         reconnectEnabled = status == DashboardStatus.DISCONNECTED && !caseAtRest &&
             connectionState != ConnectionState.CONNECTING && !links.requestingMusic,
         disconnectReason = when {

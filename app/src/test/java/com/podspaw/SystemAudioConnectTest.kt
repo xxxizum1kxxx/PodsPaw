@@ -110,6 +110,18 @@ class SystemAudioConnectTest {
         assertTrue(s.requestAudio(25_003, false))
     }
 
+    @Test fun aReleaseBetweenPublishingPositionAndItsCallbackIsStillHonored() {
+        val s = BluetoothSession()
+        s.begin("A")
+        s.releasedBySystem(100, reportedOutside = true)
+        s.onPosition(true, false)
+        assertTrue(s.musicReleased)
+        assertFalse(s.requestAudio(102, false))
+        s.begin("A", user = true)
+        assertFalse(s.musicReleased)
+        assertTrue(s.requestAudio(103, false))
+    }
+
     @Test fun repeatedOutsideReportsCannotUndoTheSystemReleasingAnEstablishedProfile() {
         for (manual in listOf(true, false)) {
             val s = BluetoothSession()

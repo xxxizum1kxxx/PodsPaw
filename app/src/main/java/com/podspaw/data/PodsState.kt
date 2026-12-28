@@ -71,6 +71,8 @@ data class BluetoothLinks(
     val calls: Boolean = false,
     val requestingMusic: Boolean = false,
     val musicUnavailable: Boolean = false,
+    // Android released an established music profile. Offer an explicit action without reporting failure.
+    val musicReleased: Boolean = false,
     val routed: Boolean = false,
     val lidKnown: Boolean = false,
     val sessionId: Long = 0,

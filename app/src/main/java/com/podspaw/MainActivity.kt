@@ -595,6 +595,15 @@ private fun DashboardAudioUnavailableZhPreview() {
     )
 }
 
+@Preview(name = "Released audio ZH", widthDp = 360, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardAudioReleasedPreview() {
+    PreviewShell(sampleConnectedState().copy(
+        connectionState = ConnectionState.DISCONNECTED,
+        links = BluetoothLinks(position = BudPosition.OUTSIDE, musicReleased = true),
+    ), dark = false)
+}
+
 @Preview(name = "Nearby battery", widthDp = 360, heightDp = 800, showBackground = true)
 @Preview(name = "Nearby battery ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
