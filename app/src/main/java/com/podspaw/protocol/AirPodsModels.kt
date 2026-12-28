@@ -263,20 +263,28 @@ object AirPodsModels {
  * `INFORMATION (0x1D)` arrives.
  */
 object DeviceModelCache {
+    fun lookupModelId(serialized: String, address: String?): String? = DeviceValueCache.lookup(serialized, address)
+
+    fun upsert(serialized: String, address: String?, modelId: String): String =
+        DeviceValueCache.upsert(serialized, address, modelId)
+}
+
+/** Each preference owns a separate, bounded list of address/value pairs. */
+internal object DeviceValueCache {
     private const val MAX_ENTRIES = 16
 
-    fun lookupModelId(serialized: String, address: String?): String? {
+    fun lookup(serialized: String, address: String?): String? {
         val norm = normalizeAddress(address) ?: return null
         return parse(serialized)[norm]
     }
 
-    fun upsert(serialized: String, address: String?, modelId: String): String {
+    fun upsert(serialized: String, address: String?, value: String): String {
         val norm = normalizeAddress(address) ?: return serialized
-        val cleanModelId = modelId.trim().replace("=", "").replace(";", "")
-        if (cleanModelId.isEmpty()) return serialized
+        val cleanValue = value.trim().replace("=", "").replace(";", "")
+        if (cleanValue.isEmpty()) return serialized
         val map = parse(serialized)
         map.remove(norm)
-        map[norm] = cleanModelId
+        map[norm] = cleanValue
         while (map.size > MAX_ENTRIES) {
             val oldest = map.entries.firstOrNull() ?: break
             map.remove(oldest.key)
@@ -294,10 +302,10 @@ object DeviceModelCache {
             val idx = entry.indexOf('=')
             if (idx <= 0 || idx >= entry.lastIndex) return@forEach
             val addr = normalizeAddress(entry.substring(0, idx)) ?: return@forEach
-            val modelId = entry.substring(idx + 1).trim()
-            if (modelId.isEmpty()) return@forEach
+            val value = entry.substring(idx + 1).trim()
+            if (value.isEmpty()) return@forEach
             map.remove(addr)
-            map[addr] = modelId
+            map[addr] = value
         }
         return map
     }
