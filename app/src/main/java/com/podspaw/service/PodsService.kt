@@ -297,14 +297,32 @@ class PodsService : Service() {
         }
     }
 
-    private fun proximity(status: BleProximityStatus) {
-        val device = resolveDevice(status.address) ?: return
-        if (session.target != null && session.target != status.address) return
+    private val deliveryCounts = linkedMapOf<String, Int>()
+    private var deliveryRound = -1L
+
+    private fun traceDelivery(ticket: Long, reason: String) {
+        if (!DiagnosticsLog.isEnabled) return
+        if (deliveryRound != ticket) {
+            deliveryCounts.clear()
+            deliveryRound = ticket
+        }
+        val n = (deliveryCounts[reason] ?: 0) + 1
+        deliveryCounts[reason] = n
+        if (n == 1 || deliveryCounts.values.sum() % 16 == 0) {
+            DiagnosticsLog.log("BLE", "delivery=$ticket $deliveryCounts")
+        }
+    }
+
+    private fun proximity(status: BleProximityStatus, ticket: Long) {
+        fun trace(reason: String) = traceDelivery(session.generation, reason)
+        if (session.generation != ticket) return trace("oldSession")
+        if (session.target != null && session.target != status.address) return trace("otherDevice")
+        val device = resolveDevice(status.address) ?: return trace("unresolved")
         if (session.suppressed) {
-            if (!status.lidReliable || !session.observeLid(status.lidOpen)) return
+            if (!status.lidReliable || !session.observeLid(status.lidOpen)) return trace("suppressed")
             session.invalidate()
         }
-        if (!prepare(device)) return
+        if (!prepare(device)) return trace("notEligible")
         val openEdge = if (status.lidReliable) {
             uncertainProbe = false
             session.observeLid(status.lidOpen)
@@ -315,8 +333,17 @@ class PodsService : Service() {
             uncertainProbe = true
             readDevice(device, silent = true)
         }
-        if (openEdge) PodsRepository.updateLinks { it.copy(discovered = true) }
+        val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading
+        if (openEdge || foregroundSample) PodsRepository.updateLinks { it.copy(discovered = true) }
+        val previous = PodsRepository.state.value
         PodsRepository.onBleProximityUpdate(status)
+        val current = PodsRepository.state.value
+        trace(when {
+            !current.aacpConnected && !current.links.discovered -> "lidOnly"
+            previous.leftBattery != current.leftBattery || previous.rightBattery != current.rightBattery ||
+                previous.caseBattery != current.caseBattery -> "batteryUpdated"
+            else -> "unchangedOrLowerPrecision"
+        })
         if (openEdge) readDevice(device, silent = false)
         if ((!status.lidReliable || !status.lidOpen) && idleJob?.isActive != true) releaseIfIdle()
     }
@@ -554,7 +581,11 @@ class PodsService : Service() {
                     if (session.current(device.address, ticket)) position(device, outside, inside)
                 }
             },
-            onProximity = { status -> serviceScope.launch(Dispatchers.Main) { proximity(status) } },
+            onProximity = { status ->
+                val ticket = session.generation
+                // Leave the scanner lock before opening or promoting a direct read.
+                serviceScope.launch(Dispatchers.Main) { proximity(status, ticket) }
+            },
             onLidUnknown = { address ->
                 PodsRepository.onLidUnknown(address)
                 uncertainProbe = false
@@ -582,6 +613,7 @@ class PodsService : Service() {
             onConnectDevice = { address -> resolveDevice(address)?.let { readDevice(it, silent = true) } },
             onSilentProbeDevice = { address -> resolveDevice(address)?.let { readDevice(it, silent = true) } },
             onDisconnectDevice = { address ->
+                if (deliveryCounts.isNotEmpty()) DiagnosticsLog.log("BLE", "delivery=$deliveryRound $deliveryCounts")
                 cancelManualReconnectTimeout()
                 audioJob?.cancel()
                 idleJob?.cancel()

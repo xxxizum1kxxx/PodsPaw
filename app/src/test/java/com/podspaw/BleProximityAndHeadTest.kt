@@ -16,6 +16,22 @@ import org.junit.Test
 class BleProximityAndHeadTest {
 
     @Test
+    fun trustedReadingMayBeUsefulEvenIfTheLidBitIsAmbiguous() {
+        val bytes = ByteArray(27)
+        bytes[0] = 7
+        bytes[1] = 0x19
+        bytes[3] = 0x27
+        bytes[4] = 0x20
+        bytes[6] = 0xff.toByte()
+        bytes[7] = 0x08
+        val reading = requireNotNull(AppleProximityDecoder.decode("test", bytes))
+        assertFalse(reading.lidReliable)
+        assertTrue(reading.hasLiveReading)
+        assertFalse(reading.copy(caseFromCache = true).hasLiveReading)
+        assertFalse(reading.copy(caseBattery = null).hasLiveReading)
+    }
+
+    @Test
     fun decodesUnencryptedAppleProximityMessage() {
         val mfg = ByteArray(27)
         mfg[0] = 0x07

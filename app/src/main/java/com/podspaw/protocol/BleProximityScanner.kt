@@ -31,7 +31,10 @@ data class BleProximityStatus(
     val caseFromCache: Boolean = false,
     val lidReliable: Boolean = true,
     val sampleMs: Long? = runCatching { android.os.SystemClock.elapsedRealtime() }.getOrNull(),
-)
+) {
+    val hasLiveReading: Boolean
+        get() = leftBattery != null || rightBattery != null || (caseBattery != null && !caseFromCache)
+}
 
 /**
  * Pure-Kotlin decoder for Apple Continuity Proximity Pairing BLE advertisements
