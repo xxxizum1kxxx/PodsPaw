@@ -1,6 +1,7 @@
 package com.podspaw.feature.settings
 
 import android.app.Activity
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +43,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,24 +194,34 @@ private fun ConnectionAndWearGroup() {
     }
     val linkedToast = stringResource(R.string.settings_companion_linked_toast)
     val noDeviceToast = stringResource(R.string.settings_companion_no_device_toast)
+    val failedToast = stringResource(R.string.settings_companion_link_failed)
+    val currentAddress by rememberUpdatedState(targetAddress)
+    var requestedAddress by rememberSaveable { mutableStateOf<String?>(null) }
+
+    fun refreshAssociation() {
+        if (isPreview || PodsRepository.state.value.previewDemoMode || currentAddress != targetAddress) return
+        cdmLinked = CompanionDeviceBridge.isAssociated(context, targetAddress)
+        if (cdmLinked && targetAddress != null && requestedAddress == targetAddress) {
+            requestedAddress = null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                CompanionDeviceBridge.ensureObservingPresence(context, targetAddress)
+            }
+            toast(linkedToast)
+        }
+    }
 
     val cdmLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
-        if (PodsRepository.state.value.previewDemoMode) return@rememberLauncherForActivityResult
-        val nowLinked = CompanionDeviceBridge.isAssociated(context, targetAddress)
-        cdmLinked = nowLinked
-        if (result.resultCode == Activity.RESULT_OK || nowLinked) {
-            CompanionDeviceBridge.ensureObservingPresence(context, targetAddress)
-            toast(linkedToast)
-        }
+        if (result.resultCode != Activity.RESULT_OK) requestedAddress = null
+        refreshAssociation()
     }
 
     DisposableEffect(lifecycleOwner, context, targetAddress, isPreview, demo) {
         if (isPreview || demo) return@DisposableEffect onDispose {}
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                cdmLinked = CompanionDeviceBridge.isAssociated(context, targetAddress)
+                refreshAssociation()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -229,6 +242,7 @@ private fun ConnectionAndWearGroup() {
                     PodsRepository.updateControls { it.copy(autoConnectHardwareEnabled = enabled) }
                     DiagnosticsLog.log("Settings", "Auto-connect → $enabled")
                     if (enabled) PodsService.startIfNeeded(context)
+                    else CompanionDeviceBridge.ensureObservingPresence(context, targetAddress, enabled = false)
                 },
                 shape = groupedRowShape(0, rowCount),
             )
@@ -248,22 +262,29 @@ private fun ConnectionAndWearGroup() {
                             if (targetAddress.isNullOrBlank()) {
                                 toast(noDeviceToast)
                             } else {
+                                requestedAddress = targetAddress
                                 CompanionDeviceBridge.requestAssociation(
                                     context = context,
                                     macAddress = targetAddress,
                                     onIntentSenderReady = { sender ->
+                                        if (currentAddress != targetAddress ||
+                                            PodsRepository.state.value.previewDemoMode
+                                        ) return@requestAssociation
                                         runCatching {
                                             cdmLauncher.launch(IntentSenderRequest.Builder(sender).build())
                                         }.onFailure { t ->
-                                            DiagnosticsLog.log("Companion", "CDM launcher failed: ${t.message}")
+                                            requestedAddress = null
+                                            DiagnosticsLog.log("Companion", "CDM launch failed: ${t.javaClass.simpleName}")
+                                            toast(failedToast)
                                         }
                                     },
-                                    onAlreadyAssociated = {
-                                        cdmLinked = true
-                                        toast(linkedToast)
-                                    },
-                                    onError = { err ->
-                                        toast(err)
+                                    onAlreadyAssociated = ::refreshAssociation,
+                                    onError = {
+                                        if (requestedAddress == targetAddress && currentAddress == targetAddress) {
+                                            requestedAddress = null
+                                            DiagnosticsLog.log("Companion", "Association failed")
+                                            toast(failedToast)
+                                        }
                                     },
                                 )
                             }

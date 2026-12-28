@@ -404,11 +404,12 @@
     <string name="settings_qs_cycle">循环切换模式</string>
     <string name="settings_qs_sheet">打开控制面板</string>
     <string name="settings_widget_phone_battery">小组件显示手机电量</string>
-    <string name="settings_companion_wakeup_title">后台自动唤醒与连接</string>
-    <string name="settings_companion_wakeup_sub_linked">耳机出现时由系统自动拉起 PodsPaw 并同步连接音频</string>
-    <string name="settings_companion_wakeup_sub_unlinked">关联 AirPods 后，即使关闭 PodsPaw 也能由系统自动拉起并连接音频</string>
+    <string name="settings_companion_wakeup_title">后台唤醒</string>
+    <string name="settings_companion_wakeup_sub_linked">开启自动连接后，系统检测到这副耳机时可以唤醒 PodsPaw</string>
+    <string name="settings_companion_wakeup_sub_unlinked">允许系统在耳机靠近时唤醒 PodsPaw</string>
     <string name="settings_companion_linked">已关联</string>
     <string name="settings_companion_link_action">去关联</string>
     <string name="settings_companion_no_device_toast">请先连接一次 AirPods 再进行关联</string>
-    <string name="settings_companion_linked_toast">已开启 AirPods 后台自动唤醒</string>
+    <string name="settings_companion_linked_toast">已将这副 AirPods 关联到 PodsPaw</string>
+    <string name="settings_companion_link_failed">未能关联这副耳机，请重试</string>
 </resources>

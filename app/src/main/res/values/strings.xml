@@ -404,11 +404,12 @@
     <string name="settings_qs_cycle">Cycle modes</string>
     <string name="settings_qs_sheet">Control sheet</string>
     <string name="settings_widget_phone_battery">Show phone battery in widget</string>
-    <string name="settings_companion_wakeup_title">Background auto-wakeup</string>
-    <string name="settings_companion_wakeup_sub_linked">System wakes PodsPaw and connects audio when AirPods appear</string>
-    <string name="settings_companion_wakeup_sub_unlinked">Associate AirPods so Android wakes PodsPaw and connects audio even when closed</string>
+    <string name="settings_companion_wakeup_title">Background wake-up</string>
+    <string name="settings_companion_wakeup_sub_linked">With auto-connect on, Android can wake PodsPaw when it detects your AirPods.</string>
+    <string name="settings_companion_wakeup_sub_unlinked">Let Android wake PodsPaw when your AirPods are nearby.</string>
     <string name="settings_companion_linked">Linked</string>
     <string name="settings_companion_link_action">Link</string>
     <string name="settings_companion_no_device_toast">Connect your AirPods once before linking</string>
-    <string name="settings_companion_linked_toast">AirPods background auto-wakeup enabled</string>
+    <string name="settings_companion_linked_toast">AirPods linked to PodsPaw</string>
+    <string name="settings_companion_link_failed">Couldn’t link your AirPods. Try again.</string>
 </resources>
