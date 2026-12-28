@@ -46,6 +46,7 @@ data class BleProximityStatus(
  */
 object AppleProximityDecoder {
     const val APPLE_MANUFACTURER_ID = 0x004C
+    internal const val RECORD_BYTES = 2 + 0x19 // Type, length, then 25 bytes of proximity data.
 
     private val modelNames = mapOf(
         0x0E20 to "AirPods Pro 1",
@@ -66,7 +67,7 @@ object AppleProximityDecoder {
         data: ByteArray,
         encKey: ByteArray? = null,
     ): BleProximityStatus? {
-        if (data.size < 11) return null
+        if (data.size < RECORD_BYTES) return null
         if (data[0] != 0x07.toByte() || data[1] != 0x19.toByte()) return null
 
         val modelId = ((data[3].toInt() and 0xFF) shl 8) or (data[4].toInt() and 0xFF)
@@ -83,10 +84,10 @@ object AppleProximityDecoder {
         val rightInEar = if (xorFactor) (status and 0x02) != 0 else (status and 0x08) != 0
         val flipped = !primaryLeft
 
-        val decrypted = if (data.size > 20) {
-            encKey?.let { BluetoothCryptography.decryptProximityTail(data, it) }
-        } else {
-            null
+        val decrypted = encKey?.let {
+            // Any following manufacturer record is outside the declared proximity payload.
+            val record = if (data.size == RECORD_BYTES) data else data.copyOf(RECORD_BYTES)
+            BluetoothCryptography.decryptProximityTail(record, it)
         }
         if (decrypted != null && decrypted.size == 16) {
             val lByte = decrypted[if (flipped) 2 else 1].toInt() and 0xFF
@@ -339,8 +340,8 @@ class BleProximityScanner(
         }
         scanner = leScanner
 
-        val mfg = ByteArray(27).also { it[0] = 0x07; it[1] = 0x19 }
-        val mask = ByteArray(27).also { it[0] = -1; it[1] = -1 }
+        val mfg = ByteArray(AppleProximityDecoder.RECORD_BYTES).also { it[0] = 0x07; it[1] = 0x19 }
+        val mask = ByteArray(mfg.size).also { it[0] = -1; it[1] = -1 }
         val filter = ScanFilter.Builder()
             .setManufacturerData(AppleProximityDecoder.APPLE_MANUFACTURER_ID, mfg, mask)
             .build()

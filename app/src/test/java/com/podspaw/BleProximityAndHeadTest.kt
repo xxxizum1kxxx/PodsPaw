@@ -18,6 +18,19 @@ import org.junit.Test
 
 class BleProximityAndHeadTest {
     @Test
+    fun aTruncatedProximityRecordCannotSupplyBatteryWearOrLidEvidence() {
+        val record = ByteArray(27)
+        record[0] = 7
+        record[1] = 0x19
+        record[5] = 0x4a
+        record[6] = 0x72
+        for (length in 0 until record.size) {
+            assertEquals("length=$length", null, AppleProximityDecoder.decode("A", record.copyOf(length)))
+        }
+        assertNotNull(AppleProximityDecoder.decode("A", record))
+    }
+
+    @Test
     fun elapsedScanKeepsItsOriginalAgeEvenIfUptimeIsClose() {
         assertEquals(9_800L, proximitySampleMs(9_800, 10_000, 9_900))
         assertEquals(6_500L, proximitySampleMs(6_500, 10_000, 2_000))
@@ -156,6 +169,8 @@ class BleProximityAndHeadTest {
         assertEquals(null, status.caseBattery)
         assertFalse(status.caseCharging)
         assertNotNull(BluetoothCryptography.decryptProximityTail(mfg, encKey))
+        val extended = AppleProximityDecoder.decode(status.address, mfg + byteArrayOf(1, 1, 0), encKey)
+        assertEquals(status, extended?.copy(sampleMs = status.sampleMs))
     }
 
     @Test
