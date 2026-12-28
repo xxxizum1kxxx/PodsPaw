@@ -9,6 +9,7 @@ import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.DeviceModelCache
 import com.podspaw.protocol.ModelEvidence
 import com.podspaw.protocol.PairingModels
+import com.podspaw.protocol.ReaderModels
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -91,6 +92,35 @@ class ModelEvidenceTest {
         repo.onConnected("Pro", a, pro2, confirmedData = true)
         report("A3064")
         assertEquals(pro3, state.reportedModel)
+    }
+
+    @Test fun unknownNumbersCannotHideAProductSwitchAcrossSilentAndPublishedReports() {
+        for (silentCount in 0..3) for (last in listOf("A3048", "A3065")) {
+            repo.onDisconnected()
+            repo.stopObservingPairings()
+            repo.selectTarget(a, "Pro")
+            val numbers = listOf("A3048", "A9999", last)
+            val history = ReaderModels()
+            numbers.take(silentCount).forEach {
+                history.observe(it)
+                repo.cacheConfirmedModel(a, it, history.conflict)
+            }
+            repo.onConnected("Pro", a, pro2, confirmedData = true)
+            if (silentCount > 0) {
+                repo.publishStashedDeviceInfo(AirPodsDeviceInfo(modelNumber = numbers[silentCount - 1]), history)
+            }
+            numbers.drop(silentCount).forEach(::report)
+            if (last == "A3048") {
+                assertEquals(pro2, state.reportedModel)
+                assertEquals(ModelEvidence.DIRECT, state.modelEvidence)
+            } else {
+                assertEquals(ModelEvidence.CONFLICT, state.modelEvidence)
+                assertNull(state.reportedModel)
+                assertNull(repo.timingModelFor(a))
+                report("A3048")
+                assertEquals(ModelEvidence.CONFLICT, state.modelEvidence)
+            }
+        }
     }
 
     @Test fun unknownNumberAndUnpairingRevokeAuthorityWithoutGuessingAnotherProduct() {

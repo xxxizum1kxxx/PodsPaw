@@ -28,11 +28,20 @@ internal class PairingModels {
     fun clear() = known.clear()
 }
 
-/** A model number can identify either side, or the case, of the same product. */
-internal fun conflictingReports(first: String?, second: String?): Boolean {
-    val a = AirPodsModels.findByModelNumber(first) ?: return false
-    val b = AirPodsModels.findByModelNumber(second) ?: return false
-    return a.id != b.id
+/** The first recognized product anchors one reader. An unknown number cannot erase that history. */
+internal class ReaderModels {
+    private var first: AirPodsModelSpec? = null
+    var conflict = false
+        private set
+
+    fun observe(number: String?): AirPodsModelSpec? {
+        val product = AirPodsModels.findByModelNumber(number) ?: return null
+        val previous = first
+        if (previous == null) first = product
+        // Different model numbers may identify different parts of one product.
+        else if (previous.id != product.id) conflict = true
+        return product.takeUnless { conflict }
+    }
 }
 
 internal fun advertisedModel(name: String): AirPodsModelSpec? = when (name) {

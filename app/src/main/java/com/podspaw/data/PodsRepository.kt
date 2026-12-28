@@ -31,7 +31,7 @@ import com.podspaw.protocol.PairingModels
 import com.podspaw.protocol.PacketWriteOutcome
 import com.podspaw.protocol.acceptsReport
 import com.podspaw.protocol.advertisedModel
-import com.podspaw.protocol.conflictingReports
+import com.podspaw.protocol.ReaderModels
 import com.podspaw.protocol.StemPressBudType
 import com.podspaw.protocol.StemPressType
 import kotlinx.coroutines.CoroutineScope
@@ -90,6 +90,7 @@ object PodsRepository {
     private val standbyEvidence = Pro3CaseStandby()
     // Access under the repository lock, for the lifetime of continuous bond monitoring only.
     private val pairingModels = PairingModels()
+    private var readerModels = ReaderModels()
 
     internal var elapsedMs: () -> Long = {
         runCatching { android.os.SystemClock.elapsedRealtime() }.getOrElse { System.nanoTime() / 1_000_000 }
@@ -157,6 +158,7 @@ object PodsRepository {
         // discarding the old session, even if their non-blocking callbacks have not run yet.
         hardwareWrites.completed().forEach { finishSetting(it, retiring = true) }
         hardwareWrites = HardwareWrites()
+        readerModels = ReaderModels()
         readGeneration = 0L
         stereoReport = false
         modeRequest?.cancel()
@@ -880,15 +882,22 @@ object PodsRepository {
         }
     }
 
+    /** Transfer the history together with the latest silent report, even if that one was unknown. */
+    @Synchronized
+    internal fun publishStashedDeviceInfo(info: AirPodsDeviceInfo, observations: ReaderModels) {
+        if (state.value.previewDemoMode || !state.value.aacpConnected) return
+        readerModels = observations
+        onDeviceInfoReceived(info)
+    }
+
     @Synchronized
     fun onDeviceInfoReceived(info: AirPodsDeviceInfo, conflict: Boolean = false) {
         val before = state.value
         if (before.previewDemoMode || !before.aacpConnected) return
         if (info.name.isNotBlank()) hardwareWrites.reported(HardwareSettings.name)
-        val direct = AirPodsModels.findByModelNumber(info.modelNumber)
+        val direct = readerModels.observe(info.modelNumber)
         val evidence = when {
-            conflict || before.modelEvidence == ModelEvidence.CONFLICT ||
-                conflictingReports(before.modelNumber, info.modelNumber) -> ModelEvidence.CONFLICT
+            conflict || readerModels.conflict || before.modelEvidence == ModelEvidence.CONFLICT -> ModelEvidence.CONFLICT
             info.modelNumber.isBlank() -> before.modelEvidence
             direct != null -> ModelEvidence.DIRECT
             else -> ModelEvidence.UNRECOGNIZED
