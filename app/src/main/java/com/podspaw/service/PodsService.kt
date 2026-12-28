@@ -828,6 +828,7 @@ class PodsService : Service() {
 
         aacpClient = BluetoothAacpClient(
             context = this,
+            gestureWindow = { headGestureCallController.gestureWindow },
             onConversationAwareness = { status ->
                 MediaTarget.from(PodsRepository.state.value)?.let { owner ->
                     serviceScope.launch(Dispatchers.Main) { mediaController.onConversationAwarenessStatus(owner, status) }
@@ -976,7 +977,6 @@ class PodsService : Service() {
                 serviceScope.launch(Dispatchers.Main) { mediaController.reset(owner) }
             }
         }
-        PodsRepository.onHeadGestureDetected = { gesture -> headGestureCallController.onGestureDetected(gesture) }
         PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
         // Repository updates may hold the reader lock. Coalesce a burst and render on the next main turn.
@@ -1308,7 +1308,6 @@ class PodsService : Service() {
         PodsRepository.onCallPermissionsChanged = null
         PodsRepository.onEarDetectionEvent = null
         PodsRepository.onMediaUnavailable = null
-        PodsRepository.onHeadGestureDetected = null
         PodsRepository.onDisconnectRequested = null
         PodsRepository.onRenameAlias = null
         PodsRepository.onStateUpdatedForNotification = null

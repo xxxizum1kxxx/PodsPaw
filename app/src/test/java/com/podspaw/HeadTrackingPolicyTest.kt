@@ -3,8 +3,12 @@ package com.podspaw
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.EarDetectionState
+import com.podspaw.protocol.HeadGesture
+import com.podspaw.protocol.HeadGestureEngine
+import com.podspaw.protocol.HeadGestureWindow
 import com.podspaw.service.HeadTrackingPolicy
 import com.podspaw.service.HeadTrackingPolicy.Change
 import com.podspaw.service.HeadTrackingPolicy.Event
@@ -31,6 +35,68 @@ class HeadTrackingPolicyTest {
         links = call.links.copy(music = true),
         controls = call.controls.copy(headTrackingEnabled = true),
     )
+
+    private val wave = listOf(0, 300, 700, 1100, 1200, 1000, 400, -200, -800, -1200, -1000, -300, 400, 1000, 1200, 800, 0)
+
+    private fun packet(value: Int, horizontal: Boolean = false) = ByteArray(72).apply {
+        this[4] = AacpOpcodes.HEAD_TRACKING
+        val offset = if (horizontal) 51 else 53
+        this[offset] = value.toByte()
+        this[offset + 1] = (value shr 8).toByte()
+    }
+
+    @Test fun aNodOrShakeStartedBeforeRingingCannotFinishOnTheFirstCallSample() {
+        for (horizontal in listOf(false, true)) {
+            val gestures = mutableListOf<HeadGesture>()
+            val detector = HeadGestureEngine { gestures += it }
+            val ringing = HeadGestureWindow { error("Movement crossed into a new call") }
+            repeat(10) { detector.processPacket(packet(0), it * 20L) }
+            wave.forEachIndexed { i, value ->
+                val sample = detector.processPacket(
+                    packet(value, horizontal), 500L + 50 * i,
+                    if (i == wave.lastIndex) ringing else null,
+                )
+                assertTrue(sample!!.calibrated)
+            }
+            assertTrue(gestures.isEmpty())
+        }
+    }
+
+    @Test fun consecutiveCallsAndTestsShareCalibrationButNeverCooldownOrGestureOwnership() {
+        val events = mutableListOf<Pair<HeadTrackingPolicy.GestureWindow, HeadGesture>>()
+        val stream = HeadTrackingPolicy { window, gesture -> events += window to gesture }
+        val detector = HeadGestureEngine()
+        stream.update(manual, Event.REFRESH, true)
+        repeat(10) { detector.processPacket(packet(0), it * 20L) }
+        var now = 500L
+        for ((i, event) in listOf(Event.START_TEST, Event.RINGING, Event.RINGING).withIndex()) {
+            assertEquals(Change.NONE, stream.update(manual, event, true))
+            val current = requireNotNull(stream.window)
+            for (value in wave) {
+                assertTrue(detector.processPacket(packet(value, i == 1), now, current)!!.calibrated)
+                now += 50L
+            }
+            assertEquals(i + 1, events.size)
+            assertSame(current, events.last().first)
+            assertEquals(if (i == 1) HeadGesture.SHAKE_NO else HeadGesture.NOD_YES, events.last().second)
+            stream.update(manual, if (current.forCall) Event.CALL_ENDED else Event.END_TEST, true)
+        }
+    }
+
+    @Test fun aListenerReplacedDuringDeliveryNeverInheritsThePreviousGesture() {
+        val captured = mutableListOf<HeadTrackingPolicy.GestureWindow>()
+        val stream = HeadTrackingPolicy { window, _ -> captured += window }
+        stream.update(manual, Event.RINGING, true)
+        val first = stream.window
+        val detector = HeadGestureEngine {
+            stream.update(manual, Event.CALL_ENDED, true)
+            stream.update(manual, Event.RINGING, true)
+        }
+        repeat(10) { detector.processPacket(packet(0), it * 20L, first) }
+        wave.forEachIndexed { i, value -> detector.processPacket(packet(value), 500L + i * 50L, stream.window) }
+        assertSame(first, captured.single())
+        assertNotSame(stream.window, captured.single())
+    }
 
     @Test fun callCanUseTheCallLinkAloneAndReleasesOnceOnPermissionLoss() {
         assertEquals(Change.NONE, policy.update(call, Event.RINGING, false))

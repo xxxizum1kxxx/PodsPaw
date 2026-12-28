@@ -31,7 +31,8 @@ class HeadGestureCallController(
 ) {
     private val telephonyManager = context.getSystemService(TelephonyManager::class.java)
     private val telecomManager = context.getSystemService(TelecomManager::class.java)
-    private val tracking = HeadTrackingPolicy()
+    private val tracking = HeadTrackingPolicy(::onGestureDetected)
+    internal val gestureWindow get() = tracking.window
     private val ringing = RingingCall()
     private var listener: TelephonyCallback? = null
 
@@ -112,8 +113,8 @@ class HeadGestureCallController(
         }
     }
 
-    fun onGestureDetected(gesture: HeadGesture) {
-        val captured = tracking.window ?: return
+    private fun onGestureDetected(captured: HeadTrackingPolicy.GestureWindow, gesture: HeadGesture) {
+        if (captured !== tracking.window) return
         // Sensor packets arrive on the Bluetooth reader. Serialize decisions with call state callbacks.
         context.mainExecutor.execute {
             if (captured !== tracking.window) return@execute

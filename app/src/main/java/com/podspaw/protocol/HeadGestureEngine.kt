@@ -11,6 +11,11 @@ enum class HeadGesture {
     SHAKE_NO,
 }
 
+/** One immutable listener per test or ringing call, even when orientation keeps streaming. */
+fun interface HeadGestureWindow {
+    fun detected(gesture: HeadGesture)
+}
+
 data class HeadOrientationSample(
     val pitchDeg: Float = 0f,
     val yawDeg: Float = 0f,
@@ -50,10 +55,22 @@ class HeadGestureEngine(
     private var hDir = 0 // 1 rising, -1 falling, 0 init
     private var vDir = 0
     private var lastGestureMs = 0L
+    private var activeWindow: HeadGestureWindow? = null
 
     @Synchronized
-    fun processPacket(packet: ByteArray, nowMs: Long = System.currentTimeMillis()): HeadOrientationSample? {
+    fun processPacket(
+        packet: ByteArray,
+        nowMs: Long = System.nanoTime() / 1_000_000L,
+        window: HeadGestureWindow? = null,
+    ): HeadOrientationSample? {
         if (packet.size < 55 || packet[4] != AacpOpcodes.HEAD_TRACKING) return null
+
+        if (window !== activeWindow) {
+            // Keep orientation calibration, but never carry motion or cooldown into a new call.
+            activeWindow = window
+            resetGestureWindow()
+            lastGestureMs = 0L
+        }
 
         val o1 = leShort(packet[43], packet[44])
         val o2 = leShort(packet[45], packet[46])
@@ -206,20 +223,17 @@ class HeadGestureEngine(
 
         val nodScore = scoreAxis(vExtremes, hExtremes)
         val shakeScore = scoreAxis(hExtremes, vExtremes)
-        when {
-            nodScore >= CONFIDENCE_THRESHOLD && nodScore >= shakeScore -> {
-                lastGestureMs = nowMs
-                hExtremes.clear()
-                vExtremes.clear()
-                onGesture?.invoke(HeadGesture.NOD_YES)
-            }
-            shakeScore >= CONFIDENCE_THRESHOLD && shakeScore > nodScore -> {
-                lastGestureMs = nowMs
-                hExtremes.clear()
-                vExtremes.clear()
-                onGesture?.invoke(HeadGesture.SHAKE_NO)
-            }
+        val gesture = when {
+            nodScore >= CONFIDENCE_THRESHOLD && nodScore >= shakeScore -> HeadGesture.NOD_YES
+            shakeScore >= CONFIDENCE_THRESHOLD && shakeScore > nodScore -> HeadGesture.SHAKE_NO
+            else -> return
         }
+        lastGestureMs = nowMs
+        hExtremes.clear()
+        vExtremes.clear()
+        val captured = activeWindow
+        onGesture?.invoke(gesture)
+        captured?.detected(gesture)
     }
 
     @Synchronized
@@ -228,6 +242,7 @@ class HeadGestureEngine(
         calibrated = false
         calibrationCompleteMs = 0L
         lastGestureMs = 0L
+        activeWindow = null
         resetGestureWindow()
     }
 

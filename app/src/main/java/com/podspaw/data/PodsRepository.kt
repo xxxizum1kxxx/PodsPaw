@@ -70,7 +70,6 @@ object PodsRepository {
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
     var onDisconnectRequested: (() -> Unit)? = null
     var onRenameAlias: ((String) -> Unit)? = null
-    var onHeadGestureDetected: ((HeadGesture) -> Unit)? = null
     var onStateUpdatedForNotification: ((PodsUiState) -> Unit)? = null
     var onPersistEqState: (() -> Unit)? = null
 
@@ -1027,7 +1026,6 @@ object PodsRepository {
         if (!state.aacpConnected || state.previewDemoMode || !state.controls.headGesturesEnabled) return
         _state.update { it.copy(controls = it.controls.copy(lastHeadGesture = gesture)) }
         DiagnosticsLog.log("Head", "Gesture detected: $gesture")
-        onHeadGestureDetected?.invoke(gesture)
     }
 
     fun onStemPress(type: StemPressType, bud: StemPressBudType): Boolean {

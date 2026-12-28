@@ -2,14 +2,21 @@ package com.podspaw.service
 
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.Capability
+import com.podspaw.protocol.HeadGesture
+import com.podspaw.protocol.HeadGestureWindow
 
 /** Single owner of the tracking stream shared by the orientation screen, calls and gesture tests. */
-internal class HeadTrackingPolicy {
+internal class HeadTrackingPolicy(private val onGesture: (GestureWindow, HeadGesture) -> Unit = { _, _ -> }) {
     enum class Event { REFRESH, RINGING, CALL_ENDED, START_TEST, END_TEST, STOP }
     enum class Change { START, STOP, NONE }
 
     // Identity distinguishes a queued gesture from one captured in a later call on the same device.
-    class GestureWindow(val forCall: Boolean)
+    class GestureWindow(
+        val forCall: Boolean,
+        private val handler: (GestureWindow, HeadGesture) -> Unit,
+    ) : HeadGestureWindow {
+        override fun detected(gesture: HeadGesture) = handler(this, gesture)
+    }
 
     @Volatile var window: GestureWindow? = null
         private set
@@ -39,9 +46,9 @@ internal class HeadTrackingPolicy {
         if (!eligible || (window?.forCall == true && !callPermission)) window = null
 
         when (event) {
-            Event.RINGING -> if (eligible && callPermission && window == null) window = GestureWindow(forCall = true)
+            Event.RINGING -> if (eligible && callPermission && window == null) window = GestureWindow(true, onGesture)
             Event.CALL_ENDED -> if (window?.forCall == true) window = null
-            Event.START_TEST -> if (eligible && window?.forCall != false) window = GestureWindow(forCall = false)
+            Event.START_TEST -> if (eligible && window?.forCall != false) window = GestureWindow(false, onGesture)
             Event.END_TEST -> if (window?.forCall == false) window = null
             Event.STOP -> window = null
             Event.REFRESH -> Unit

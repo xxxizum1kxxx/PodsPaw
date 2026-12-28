@@ -54,6 +54,7 @@ class BluetoothAacpClient(
     private val onEnded: (String) -> Unit = {},
     onLidUnknown: (String) -> Unit = PodsRepository::onLidUnknown,
     onScanUnavailable: (String) -> Unit = {},
+    private val gestureWindow: () -> HeadGestureWindow? = { null },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val headEngine = HeadGestureEngine(
@@ -670,7 +671,7 @@ class BluetoothAacpClient(
                     headTrackingDebugLogged++
                     DiagnosticsLog.traceAacp { "RX HEAD_TRACKING sensor (${frame.size}B)" }
                 }
-                headEngine.processPacket(frame)?.let { sample ->
+                headEngine.processPacket(frame, PodsRepository.elapsedMs(), gestureWindow())?.let { sample ->
                     headTrackingSensorPackets++
                     PodsRepository.onHeadOrientation(sample)
                 }
