@@ -85,6 +85,35 @@ class ProximityScanPolicyTest {
         }
     }
 
+    @Test fun waitingForTheFirstPairingDoesNotConsumeTheOnlyFastScan() {
+        val window = ProximityScanWindow()
+        window.visibilityChanged(true, 0, observing = false)
+        assertEquals(0L, window.remainingMs(10_000))
+        window.visibilityChanged(true, 120_000, observing = true)
+        assertEquals(60_000L, window.remainingMs(120_000))
+        window.visibilityChanged(false, 122_000, observing = false)
+        window.visibilityChanged(true, 123_000, observing = true)
+        assertEquals(0L, window.remainingMs(123_000))
+    }
+
+    @Test fun immediateScannerFailuresArePropagatedOnBothModeTransitions() {
+        val window = ProximityScanWindow()
+        val attempts = mutableListOf<Long>()
+        val timers = mutableListOf<Long>()
+        fun change(fast: Boolean, now: Long, succeeds: Boolean = false) =
+            window.reconcile(fast, now, { attempts += it; succeeds }, { timers += it })
+        assertTrue(change(false, 10))
+        window.visibilityChanged(true, 100)
+        assertFalse(change(false, 100))
+        assertTrue(change(false, 200, succeeds = true))
+        assertTrue(change(true, 60_099))
+        assertFalse(change(true, 60_100))
+        assertEquals(listOf(60_000L, 59_900L, 0L), attempts)
+        assertEquals(listOf(1L), timers)
+        assertTrue(change(false, 60_101))
+        assertEquals(3, attempts.size)
+    }
+
     @Test fun elapsedAgeWinsWhenSleepLooksExactlyLikeScanDelay() {
         val history = ProximityScanHistory()
         val stamp = 70_979L

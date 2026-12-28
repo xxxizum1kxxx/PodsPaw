@@ -132,7 +132,9 @@ internal class ProximityScanWindow {
     private var nextAllowedMs = 0L
     private var untilMs = 0L
 
-    fun visibilityChanged(foreground: Boolean, now: Long) {
+    fun visibilityChanged(foreground: Boolean, now: Long, observing: Boolean = true) {
+        // A foreground visit before the first paired target cannot spend the scan burst.
+        if (foreground && !observing) return
         if (visible == foreground) return
         visible = foreground
         if (!visible) {
@@ -144,6 +146,20 @@ internal class ProximityScanWindow {
     }
 
     fun remainingMs(now: Long): Long = (untilMs - now).coerceAtLeast(0L)
+
+    /** A mode change replaces an existing registration. Its caller must handle immediate failure
+     * as well as a later ScanCallback failure. Timer drift only reschedules the existing burst. */
+    inline fun reconcile(
+        fast: Boolean,
+        now: Long,
+        replace: (Long) -> Boolean,
+        rearm: (Long) -> Unit,
+    ): Boolean {
+        val remaining = remainingMs(now)
+        if (fast != (remaining > 0)) return replace(remaining)
+        if (fast) rearm(remaining)
+        return true
+    }
 
     private companion object {
         const val BURST_MS = 60_000L

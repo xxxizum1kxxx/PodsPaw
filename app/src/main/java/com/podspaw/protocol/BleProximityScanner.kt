@@ -262,10 +262,7 @@ class BleProximityScanner(
     }
 
     fun onVisibilityChanged(visible: Boolean) {
-        synchronized(this) {
-            window.visibilityChanged(visible, SystemClock.elapsedRealtime())
-            applyWindow()
-        }
+        applyWindow(visible)
         // Handler delays pause during deep sleep. Check elapsed time on return.
         if (visible) checkLidDeadline()
     }
@@ -283,18 +280,28 @@ class BleProximityScanner(
         onLidUnknown(target)
     }
 
-    @Synchronized
-    private fun applyWindow() {
-        if (callback == null || !checkScanPermission() || compatibilityMode) return
-        val remaining = window.remainingMs(SystemClock.elapsedRealtime())
-        if (fast != (remaining > 0)) {
-            // Preserve the verified target, ordering and lid deadline across a mode change.
-            stopRegistration()
-            register(remaining)
-        } else if (fast) {
-            handler.removeCallbacks(endBurst)
-            handler.postDelayed(endBurst, remaining)
+    private fun applyWindow(visible: Boolean? = null) {
+        val failedTarget = synchronized(this) {
+            val now = SystemClock.elapsedRealtime()
+            if (visible != null) window.visibilityChanged(visible, now, observing = callback != null)
+            if (callback == null || !checkScanPermission() || compatibilityMode) return
+            val registered = window.reconcile(
+                fast, now,
+                replace = { remaining ->
+                    // Keep the target, ordering and lid deadline across a mode change.
+                    stopRegistration()
+                    register(remaining)
+                },
+                rearm = { remaining ->
+                    handler.removeCallbacks(endBurst)
+                    handler.postDelayed(endBurst, remaining)
+                },
+            )
+            if (registered) return
+            owner
         }
+        // A foreground probe may already have deferred to the old registration.
+        failedTarget?.let(onUnavailable)
     }
 
     @Synchronized
@@ -360,8 +367,7 @@ class BleProximityScanner(
                     if (failedRegistration(errorCode == SCAN_FAILED_FEATURE_UNSUPPORTED && (passive || fast))) return
                     owner
                 }
-                // Only terminal asynchronous failures matter. A synchronous failure is visible
-                // to the original caller, and a successful compatibility registration still owns the scan.
+                // A successful compatibility registration still owns the scan.
                 target?.let(onUnavailable)
             }
         }
