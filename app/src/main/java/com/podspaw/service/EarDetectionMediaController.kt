@@ -1,9 +1,7 @@
 package com.podspaw.service
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioManager
-import android.media.AudioPlaybackConfiguration
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -30,13 +28,17 @@ class EarDetectionTransitionEngine(
     private var prevInEarCount: Int = 0
     private var initialized: Boolean = false
     private var pausedByPods: Boolean = false
+    private var observedStop: Boolean = false
     private var lastSelfActionMs: Long = Long.MIN_VALUE
 
     fun onManualPlaybackChanged(isPlaying: Boolean, nowMs: Long) {
-        if (lastSelfActionMs != Long.MIN_VALUE && nowMs - lastSelfActionMs < selfActionIgnoreMs) {
+        if (!pausedByPods) return
+        if (!isPlaying) {
+            observedStop = true
             return
         }
-        if (isPlaying) {
+        // An actual stop followed by play overrides our pause even within the callback grace period.
+        if (observedStop || nowMs - lastSelfActionMs >= selfActionIgnoreMs) {
             pausedByPods = false
         }
     }
@@ -59,6 +61,7 @@ class EarDetectionTransitionEngine(
         if (count < prev) {
             if (!isMusicActive) return EarMediaAction.NONE
             pausedByPods = true
+            observedStop = false
             lastSelfActionMs = nowMs
             return EarMediaAction.PAUSE
         }
@@ -74,6 +77,7 @@ class EarDetectionTransitionEngine(
         prevInEarCount = 0
         initialized = false
         pausedByPods = false
+        observedStop = false
         lastSelfActionMs = Long.MIN_VALUE
     }
 }
@@ -113,40 +117,12 @@ class EarDetectionMediaController(
     private var volumeRamp: ConversationVolumeRamp? = null
     private var pausedByCa: Boolean = false
     private var activeRampRunnable: Runnable? = null
-    private var playbackCallbackRegistered = false
-
-    private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
-        override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-            val mediaActive = configs?.any { cfg ->
-                val usage = cfg.audioAttributes?.usage
-                usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
-            } == true
-            synchronized(this@EarDetectionMediaController) {
-                transitionEngine.onManualPlaybackChanged(mediaActive, SystemClock.elapsedRealtime())
-                if (mediaActive) pausedByCa = false
-            }
-        }
-    }
 
     @Synchronized
-    fun start() {
-        if (playbackCallbackRegistered) return
-        val am = audioManager ?: return
-        runCatching {
-            am.registerAudioPlaybackCallback(playbackCallback, handler)
-            playbackCallbackRegistered = true
-        }
+    internal fun onPlaybackChanged(playing: Boolean) {
+        transitionEngine.onManualPlaybackChanged(playing, SystemClock.elapsedRealtime())
+        if (playing) pausedByCa = false
     }
-
-    @Synchronized
-    fun stop() {
-        if (playbackCallbackRegistered) {
-            runCatching { audioManager?.unregisterAudioPlaybackCallback(playbackCallback) }
-            playbackCallbackRegistered = false
-        }
-        reset()
-    }
-
     @Synchronized
     internal fun resetEarDetection() {
         transitionEngine.reset()
@@ -162,9 +138,10 @@ class EarDetectionMediaController(
             transitionEngine.reset()
             earOwner = owner
         }
+        val playing = runCatching { am.isMusicActive }.getOrNull() ?: return resetEarDetection()
         val action = transitionEngine.onEarStateChanged(
             state = state,
-            isMusicActive = am.isMusicActive,
+            isMusicActive = playing,
             nowMs = SystemClock.elapsedRealtime(),
         )
         if (action == EarMediaAction.NONE) return
@@ -196,15 +173,16 @@ class EarDetectionMediaController(
                 conversationTarget = owner
                 pausedByCa = false
                 if (AppSettings.caPauseMusic.value) {
-                    pausedByCa = am.isMusicActive && dispatchMediaKey(am, KeyEvent.KEYCODE_MEDIA_PAUSE)
+                    pausedByCa = runCatching { am.isMusicActive }.getOrDefault(false) &&
+                        dispatchMediaKey(am, KeyEvent.KEYCODE_MEDIA_PAUSE)
                     return
                 }
-                val volume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val volume = runCatching { am.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: return
                 // If speech resumes during recovery, keep the original pre-conversation level.
                 val ramp = volumeRamp?.takeIf { it.matches(owner, volume) } ?: run {
                     val target = calculateConversationDuckTarget(
                         currentVolume = volume,
-                        maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                        maxVolume = runCatching { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: return,
                         relative = AppSettings.caRelativeVolume.value,
                         targetPercent = AppSettings.caTargetVolumePercent.value,
                     )
@@ -224,7 +202,7 @@ class EarDetectionMediaController(
                 val ear = current.earDetection
                 val worn = (ear.leftKnown && ear.leftInEar && !ear.leftInCase) ||
                     (ear.rightKnown && ear.rightInEar && !ear.rightInCase)
-                if (resume && worn && !am.isMusicActive) {
+                if (resume && worn && runCatching { !am.isMusicActive }.getOrDefault(false)) {
                     dispatchMediaKey(am, KeyEvent.KEYCODE_MEDIA_PLAY)
                 }
                 volumeRamp?.let { rampVolume(am, it, restoring = true) }

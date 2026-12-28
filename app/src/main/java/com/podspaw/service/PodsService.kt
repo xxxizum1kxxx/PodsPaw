@@ -777,9 +777,14 @@ class PodsService : Service() {
     private fun initializeObservers() {
         val audioManager = getSystemService(AudioManager::class.java)
         mediaOutput = MediaOutputMonitor(this, audioManager, ::evaluateAudioRoute)
-        mediaController = EarDetectionMediaController(this, mediaOutput::selected)
-        sessionTracker = ActiveMediaSessionTracker(audioManager) { playing, inCall ->
-            PodsRepository.autoEq.onPlaybackStateChanged(playing, inCall)
+        sessionTracker = ActiveMediaSessionTracker(audioManager, mainExecutor) { activity ->
+            PodsRepository.autoEq.onPlaybackStateChanged(activity.playing, activity.yieldEq)
+            mediaOutput.invalidate()
+            if (activity.automationAllowed) mediaController.onPlaybackChanged(activity.playing)
+            else mediaController.reset()
+        }
+        mediaController = EarDetectionMediaController(this) { address ->
+            sessionTracker.allowsMedia() && mediaOutput.selected(address)
         }
 
         aacpClient = BluetoothAacpClient(
@@ -904,7 +909,6 @@ class PodsService : Service() {
             this, externalEventReceiver, externalFilter, ContextCompat.RECEIVER_EXPORTED,
         )
 
-        mediaController.start()
         headGestureCallController.start()
         sessionTracker.start()
 
@@ -920,7 +924,9 @@ class PodsService : Service() {
         // the last in-case pause before its reset. Android 12's MediaRouter needs the main thread.
         PodsRepository.onEarDetectionEvent = { ear ->
             MediaTarget.from(PodsRepository.state.value, finalPause = true)?.let { owner ->
-                serviceScope.launch(Dispatchers.Main) { mediaController.onEarStateChanged(owner, ear) }
+                serviceScope.launch(Dispatchers.Main) {
+                    if (sessionTracker.allowsMedia()) mediaController.onEarStateChanged(owner, ear)
+                }
             }
         }
         PodsRepository.onMediaUnavailable = { previous ->
@@ -941,7 +947,7 @@ class PodsService : Service() {
             PodsPawApplication.activityVisibility.collect { visible ->
                 if (visible) {
                     headGestureCallController.start()
-                    mediaOutput.invalidate()
+                    sessionTracker.refresh()
                 } else foregroundScan.clear()
                 aacpClient.onScanVisibilityChanged(visible)
                 val address = session.target ?: return@collect
@@ -1199,7 +1205,7 @@ class PodsService : Service() {
             if (it.sessionId == links.sessionId && it.music == links.music) it.copy(routed = active) else it
         }
         val state = PodsRepository.state.value
-        if (active && state.links.sessionId == links.sessionId) {
+        if (active && state.links.sessionId == links.sessionId && sessionTracker.allowsMedia()) {
             // The first observation after reset only establishes the baseline.
             MediaTarget.from(state)?.let { mediaController.onEarStateChanged(it, state.earDetection) }
         }
@@ -1239,7 +1245,7 @@ class PodsService : Service() {
         runCatching { unregisterReceiver(externalEventReceiver) }
         if (::mediaOutput.isInitialized) mediaOutput.watch(false)
         if (::headGestureCallController.isInitialized) headGestureCallController.stop()
-        if (::mediaController.isInitialized) mediaController.stop()
+        if (::mediaController.isInitialized) mediaController.reset()
         if (::sessionTracker.isInitialized) sessionTracker.stop()
         if (::aacpClient.isInitialized) aacpClient.stop()
         PodsRepository.stopObservingPairings()

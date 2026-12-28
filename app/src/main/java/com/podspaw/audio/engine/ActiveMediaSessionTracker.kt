@@ -3,14 +3,20 @@ package com.podspaw.audio.engine
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import com.podspaw.data.DiagnosticsLog
 import java.util.concurrent.Executor
 
+internal data class PlaybackActivity(val playing: Boolean, val voice: Boolean, val mode: Int) {
+    // Only normal mode is suitable for media keys, including on Android versions with new call modes.
+    val automationAllowed: Boolean get() = mode == AudioManager.MODE_NORMAL && !voice
+    // Keep the existing EQ behavior for apps that leave a VoIP track around while music is playing.
+    val yieldEq: Boolean get() = mode != AudioManager.MODE_NORMAL || (voice && !playing)
+}
+
 /**
- * Zero-permission active playback & millisecond-level voice-call detector for Auto-EQ.
+ * Shared playback and call monitor for media automation and Auto-EQ.
  *
  * Uses both:
  * - [AudioManager.AudioPlaybackCallback] (media/game playback + voice-comm usages for VoIP apps
@@ -18,100 +24,73 @@ import java.util.concurrent.Executor
  * - API 31+ [AudioManager.OnModeChangedListener] (instant cellular/VoIP/ringtone mode detection
  *   with zero extra permissions on `minSdk = 31`).
  */
-class ActiveMediaSessionTracker(
+internal class ActiveMediaSessionTracker(
     private val audioManager: AudioManager,
-    private val onStateChanged: (mediaPlaying: Boolean, inCall: Boolean) -> Unit,
+    private val mainExecutor: Executor,
+    private val onActivity: (PlaybackActivity) -> Unit,
 ) {
-    @Volatile
     private var registered = false
-    private var hasEmitted = false
-    private var lastMediaPlaying = false
-    private var lastInCall = false
+    private var observingPlayback = false
+    private var observingMode = false
+    private var activity: PlaybackActivity? = null
 
-    private val mainExecutor: Executor = Executor { command ->
-        val looper = Looper.getMainLooper()
-        if (looper != null && Looper.myLooper() == looper) {
-            command.run()
-        } else if (looper != null) {
-            Handler(looper).post(command)
-        } else {
-            command.run()
-        }
-    }
+    /** A mode change may already have happened while its callback is queued. */
+    fun allowsMedia(): Boolean = registered && activity?.automationAllowed == true &&
+        runCatching { audioManager.mode == AudioManager.MODE_NORMAL }.getOrDefault(false)
 
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-            evaluate(configs ?: emptyList())
+            if (registered) evaluate(configs ?: emptyList())
         }
     }
 
     private val modeChangedListener = AudioManager.OnModeChangedListener { mode ->
-        evaluate(audioManager.activePlaybackConfigurations, modeOverride = mode)
+        if (registered) refresh(mode)
     }
 
     fun start() {
-        synchronized(this) {
-            if (registered) return
-            val handler = Looper.getMainLooper()?.let { Handler(it) }
-            audioManager.registerAudioPlaybackCallback(playbackCallback, handler)
-            runCatching {
-                audioManager.addOnModeChangedListener(mainExecutor, modeChangedListener)
-            }.onFailure { t ->
-                DiagnosticsLog.log("MediaTracker", "OnModeChangedListener registration failed: ${t.message}")
-            }
-            registered = true
-            hasEmitted = false
-            evaluate(audioManager.activePlaybackConfigurations)
-            DiagnosticsLog.log("MediaTracker", "AudioPlaybackCallback + OnModeChangedListener registered")
-        }
+        if (registered) return
+        registered = true
+        observingPlayback = runCatching {
+            audioManager.registerAudioPlaybackCallback(playbackCallback, Handler(Looper.getMainLooper()))
+        }.isSuccess
+        observingMode = runCatching {
+            audioManager.addOnModeChangedListener(mainExecutor, modeChangedListener)
+        }.isSuccess
+        DiagnosticsLog.log("MediaTracker", "Observing playback=$observingPlayback, audio mode=$observingMode")
+        refresh()
     }
 
     fun stop() {
-        synchronized(this) {
-            if (!registered) return
-            runCatching { audioManager.unregisterAudioPlaybackCallback(playbackCallback) }
-            runCatching { audioManager.removeOnModeChangedListener(modeChangedListener) }
-            registered = false
-        }
+        if (!registered) return
+        registered = false
+        activity = null
+        if (observingPlayback) runCatching { audioManager.unregisterAudioPlaybackCallback(playbackCallback) }
+        if (observingMode) runCatching { audioManager.removeOnModeChangedListener(modeChangedListener) }
     }
 
-    fun refresh() {
-        evaluate(audioManager.activePlaybackConfigurations)
+    fun refresh(mode: Int? = null) {
+        if (!registered) return
+        val configs = runCatching { audioManager.activePlaybackConfigurations }.getOrNull()
+        evaluate(configs.orEmpty(), if (configs == null) AudioManager.MODE_INVALID else mode)
     }
 
-    fun evaluate(configs: List<AudioPlaybackConfiguration>, modeOverride: Int? = null) {
-        val mode = modeOverride ?: audioManager.mode
-        val callMode = mode == AudioManager.MODE_IN_CALL ||
-            mode == AudioManager.MODE_IN_COMMUNICATION ||
-            mode == AudioManager.MODE_RINGTONE ||
-            mode == AudioManager.MODE_CALL_SCREENING ||
-            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && mode == AudioManager.MODE_COMMUNICATION_REDIRECT)
-
-        val mediaPlaying = configs.any { cfg ->
-            val usage = cfg.audioAttributes?.usage
-            usage == AudioAttributes.USAGE_MEDIA || usage == AudioAttributes.USAGE_GAME
-        }
-        val voiceStreamActive = configs.any { cfg ->
-            when (cfg.audioAttributes?.usage) {
+    private fun evaluate(configs: List<AudioPlaybackConfiguration>, modeOverride: Int? = null) {
+        val mode = modeOverride ?: runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_INVALID)
+        var media = false
+        var voice = false
+        for (config in configs) {
+            when (config.audioAttributes?.usage) {
+                AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME -> media = true
                 AudioAttributes.USAGE_VOICE_COMMUNICATION,
                 AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING,
                 AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
-                -> true
-                else -> false
+                -> voice = true
             }
         }
-        // Avoid sticky inCallBypass from idle/unreleased VoIP tracks while normal media is playing.
-        val inCall = callMode || (voiceStreamActive && !mediaPlaying)
-
-        val shouldEmit = synchronized(this) {
-            val changed = !hasEmitted || lastMediaPlaying != mediaPlaying || lastInCall != inCall
-            hasEmitted = true
-            lastMediaPlaying = mediaPlaying
-            lastInCall = inCall
-            changed
-        }
-        if (shouldEmit) {
-            onStateChanged(mediaPlaying, inCall)
-        }
+        val next = PlaybackActivity(media, voice, mode)
+        activity = next
+        // A player can move without flipping the playing bit. Refresh its route even on equal states.
+        onActivity(next)
     }
 }

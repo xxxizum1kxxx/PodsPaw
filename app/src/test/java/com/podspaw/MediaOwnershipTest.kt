@@ -1,5 +1,7 @@
 package com.podspaw
 
+import android.media.AudioManager
+import com.podspaw.audio.engine.PlaybackActivity
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.ConnectionState
@@ -26,6 +28,36 @@ class MediaOwnershipTest {
         links = BluetoothLinks(music = true, routed = true, position = BudPosition.OUTSIDE, sessionId = 1),
     )
     private val owner = MediaTarget("A", 1)
+
+    @Test fun callModesAndVoiceStreamsBlockPlaybackActionsRegardlessOfMusic() {
+        for (mode in listOf(AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_IN_CALL,
+            AudioManager.MODE_RINGTONE, AudioManager.MODE_CALL_SCREENING, AudioManager.MODE_CALL_REDIRECT,
+            AudioManager.MODE_COMMUNICATION_REDIRECT, AudioManager.MODE_INVALID, 99)) {
+            val activity = PlaybackActivity(playing = true, voice = false, mode)
+            assertFalse(activity.automationAllowed)
+            assertTrue(activity.yieldEq)
+        }
+        val music = PlaybackActivity(playing = true, voice = false, AudioManager.MODE_NORMAL)
+        assertTrue(music.automationAllowed)
+        assertFalse(music.yieldEq)
+        assertFalse(music.copy(voice = true).automationAllowed)
+        assertFalse(music.copy(voice = true).yieldEq)
+        assertTrue(music.copy(voice = true, playing = false).yieldEq)
+    }
+
+    @Test fun observedStopAndManualPlayCancelResumeEvenInTheGraceWindow() {
+        val engine = EarDetectionTransitionEngine()
+        engine.onEarStateChanged(both, true, 0)
+        assertEquals(EarMediaAction.PAUSE, engine.onEarStateChanged(one, true, 100))
+        engine.onManualPlaybackChanged(false, 200)
+        engine.onManualPlaybackChanged(true, 250)
+        engine.onManualPlaybackChanged(false, 300)
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(both, false, 450))
+        assertEquals(EarMediaAction.PAUSE, engine.onEarStateChanged(one, true, 500))
+        engine.onManualPlaybackChanged(true, 510)
+        engine.onManualPlaybackChanged(false, 550)
+        assertEquals(EarMediaAction.RESUME, engine.onEarStateChanged(both, false, 600))
+    }
 
     @Test fun queuedActionsNeverCrossPlaybackSessionsOrFollowAnObsoleteWearCount() {
         val current = state.copy(earDetection = one)
