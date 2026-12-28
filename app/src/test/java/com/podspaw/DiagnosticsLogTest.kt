@@ -44,6 +44,15 @@ class DiagnosticsLogTest {
     }
 
     @Test
+    fun correlatesDevicesWithoutPrintingAddresses() {
+        DiagnosticsLog.setEnabled(true)
+        DiagnosticsLog.log("BLE", "AA:BB:CC:DD:EE:FF aa:bb:cc:dd:ee:ff 01:23:45:67:89:AB")
+        val line = DiagnosticsLog.dumpText()
+        assertFalse(line.contains("aa:bb", ignoreCase = true))
+        assertTrue(line.contains("device#1 device#1 device#2"))
+    }
+
+    @Test
     fun enabledLoggingAppendsAndClearEmptiesDump() {
         DiagnosticsLog.setEnabled(true)
         assertTrue(DiagnosticsLog.isEnabled)

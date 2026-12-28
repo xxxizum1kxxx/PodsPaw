@@ -128,6 +128,7 @@ class PodsService : Service() {
                     val device = extractBluetoothDevice(intent) ?: return
                     val candidate = toCandidate(device) ?: return
                     rememberDevice(device)
+                    DiagnosticsLog.log("Service", "profile=${intent.action} state=$state device=${candidate.address}")
                     val profile = if (intent.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) {
                         BluetoothProfile.A2DP
                     } else {

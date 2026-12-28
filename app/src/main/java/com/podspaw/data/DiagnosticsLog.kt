@@ -15,7 +15,10 @@ import java.util.Locale
  */
 object DiagnosticsLog {
     private const val MAX_ENTRIES = 200
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+    private val startNs = System.nanoTime()
+    private val address = Regex("(?i)(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
+    private val devices = mutableMapOf<String, Int>()
+    private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val entries = ArrayDeque<String>(MAX_ENTRIES)
     private val _lines = MutableStateFlow<List<String>>(emptyList())
     val lines: StateFlow<List<String>> = _lines.asStateFlow()
@@ -34,7 +37,12 @@ object DiagnosticsLog {
     fun log(tag: String, message: String) {
         if (!enabled) return
         val stamp = timeFormat.format(Date())
-        val line = "[$stamp] $tag: $message"
+        val safe = address.replace(message) { match ->
+            val id = devices.getOrPut(match.value.uppercase(Locale.US)) { devices.size + 1 }
+            "device#$id"
+        }
+        val elapsed = (System.nanoTime() - startNs) / 1_000_000
+        val line = "[$stamp +${elapsed}ms] $tag: $safe"
         if (entries.size >= MAX_ENTRIES) entries.removeFirst()
         entries.addLast(line)
         _lines.value = entries.toList()
@@ -53,6 +61,7 @@ object DiagnosticsLog {
     @Synchronized
     fun clear() {
         entries.clear()
+        devices.clear()
         _lines.value = emptyList()
     }
 }

@@ -10,7 +10,6 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
-import android.util.Log
 import androidx.core.content.ContextCompat
 import com.podspaw.data.DiagnosticsLog
 import java.util.Base64
@@ -298,13 +297,7 @@ class BleProximityScanner(
             "lid=${merged.lidOpen} exact=${merged.exactPrecision}"
         if (lastLoggedSummary[addr] != summary) {
             lastLoggedSummary[addr] = summary
-            val rawTail = if (merged.exactPrecision && data.size > 20) {
-                encKey?.let { BluetoothCryptography.decryptProximityTail(data, it) }
-                    ?.take(4)?.joinToString(" ") { "%02X".format(it) }
-            } else {
-                null
-            }
-            Log.d("PodsPawBLE", "ADV $addr $summary${if (rawTail != null) " dec[0..3]=[$rawTail]" else ""}")
+            DiagnosticsLog.log("BLE", "ADV $addr $summary")
         }
         onStatus(merged)
     }
