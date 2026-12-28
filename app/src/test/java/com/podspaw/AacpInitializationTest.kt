@@ -1,17 +1,80 @@
 package com.podspaw
 
 import com.podspaw.protocol.AacpPacketCodec
+import com.podspaw.protocol.BoundedConnectionRunner
+import com.podspaw.protocol.ReadPublication
 import com.podspaw.protocol.initializeSubscriptions
+import com.podspaw.protocol.watchFirstReply
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AacpInitializationTest {
+    @Test
+    fun aSilentPeerReleasesTheActualReaderBeforeAnotherOpening() = runTest {
+        val reader = BoundedConnectionRunner(this)
+        var released = 0
+        val lock = Any()
+        assertTrue(reader.triggerConnect("A") {
+            try {
+                awaitCancellation()
+            } finally {
+                released++
+            }
+        })
+        var ended = 0
+        val timer = watchFirstReply(ReadPublication(0), lock, { currentTime }, { true }) {
+            assertTrue(Thread.holdsLock(lock))
+            assertTrue(reader.cancel("A"))
+            assertFalse(reader.isActiveConnection)
+            ended++
+        }
+        advanceTimeBy(7_999)
+        assertTrue(reader.isActiveConnection)
+        assertFalse(reader.triggerConnect("A") { true })
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(timer.isCompleted)
+        assertEquals(1, released)
+        assertEquals(1, ended)
+        assertTrue(reader.triggerConnect("A") { true })
+    }
+
+    @Test
+    fun anAnsweredOrReplacedReaderCannotExpireAtThePreviousDeadline() = runTest {
+        for (answer in listOf(true, false)) {
+            val publication = ReadPublication(currentTime)
+            var generation = 7
+            val timer = watchFirstReply(publication, Any(), { currentTime }, { generation == 7 }) {
+                error("A stale deadline must never terminate the replacement")
+            }
+            advanceTimeBy(7_999)
+            if (answer) publication.answer() else generation++
+            advanceTimeBy(2)
+            assertTrue(timer.isCompleted)
+        }
+    }
+
+    @Test
+    fun aDelayedWatchdogIncludesTheElapsedTimeBeforeItsFirstDispatch() = runTest {
+        var elapsed = 600L
+        var expirations = 0
+        watchFirstReply(ReadPublication(elapsed), Any(), { elapsed }, { true }) { expirations++ }
+        elapsed += 8_300
+        runCurrent()
+        assertEquals(1, expirations)
+        assertEquals(0L, currentTime)
+    }
+
     @Test
     fun subscriptionsKeepTheirCadenceAndRetryOnlyStillMissingFields() = runTest {
         val sent = mutableListOf<Pair<Long, List<Byte>>>()

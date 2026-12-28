@@ -202,20 +202,14 @@ class BluetoothAacpClient(
             clearSilentStashLocked()
             requestedSilentProbe = silentProbe
             watchdog?.cancel()
-            watchdog = scope.launch {
-                while (true) {
-                    val wait = synchronized(connectLock) deadline@{
-                        if (token != activeSessionToken) return@launch
-                        val left = publication.remainingMs(PodsRepository.elapsedMs()) ?: return@launch
-                        if (left > 0L) return@deadline left
-                        DiagnosticsLog.log("AACP", "session=$token read deadline without valid reply")
-                        cancel(address)
-                        PodsRepository.finishReading(address, !requestedSilentProbe)
-                        onEnded(address)
-                        return@launch
-                    }
-                    delay(wait)
-                }
+            watchdog = scope.watchFirstReply(
+                publication, connectLock, PodsRepository.elapsedMs,
+                current = { token == activeSessionToken },
+            ) {
+                DiagnosticsLog.log("AACP", "session=$token read deadline without valid reply")
+                this@BluetoothAacpClient.cancel(deviceAddress = address)
+                PodsRepository.finishReading(address, !requestedSilentProbe)
+                onEnded(address)
             }
             return connectionRunner.triggerConnect(address) {
                 DiagnosticsLog.log("AACP", "session=$token read $address silent=$silentProbe")
