@@ -3,6 +3,9 @@ package com.podspaw
 import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.BudPosition
+import com.podspaw.data.ConnectionState
 import com.podspaw.data.ControlsConfig
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsUiState
@@ -27,6 +30,8 @@ import com.podspaw.feature.settings.toHardwareInfoSlice
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
+import com.podspaw.ui.shell.PodsTab
+import com.podspaw.ui.shell.isAvailable
 import com.podspaw.ui.shell.selectDistinct
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,10 +48,52 @@ import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StateSliceSelectorsTest {
+    @Test
+    fun eqRequiresTheConnectedHeadphonesToBeTheMediaOutput() {
+        val active = PodsUiState(
+            aacpConnected = true,
+            connectionState = ConnectionState.CONNECTED,
+            links = BluetoothLinks(position = BudPosition.OUTSIDE, music = true, routed = true),
+        )
+        assertTrue(PodsTab.EQ.isAvailable(active.mediaAvailable))
+        val inactive = listOf(
+            PodsUiState(),
+            active.copy(connectionState = ConnectionState.CONNECTING),
+            active.copy(aacpConnected = false),
+            active.copy(previewDemoMode = true),
+            active.withLinkState(active.links.copy(position = BudPosition.INSIDE)),
+            active.withLinkState(active.links.copy(music = false, calls = true)),
+            active.withLinkState(active.links.copy(routed = false)),
+        )
+        for (state in inactive) {
+            assertFalse(state.mediaAvailable)
+            assertFalse(PodsTab.EQ.isAvailable(state.mediaAvailable))
+            assertTrue(PodsTab.PODS.isAvailable(state.mediaAvailable))
+            assertTrue(PodsTab.SETTINGS.isAvailable(state.mediaAvailable))
+        }
+    }
+
+    @Test
+    fun dataWithoutMusicExplainsWhenControlsBecomeAvailable() {
+        val data = PodsUiState(aacpConnected = true)
+        for (position in BudPosition.entries) {
+            val links = BluetoothLinks(position = position)
+            for (phase in listOf(links, links.copy(requestingMusic = true), links.copy(musicUnavailable = true))) {
+                val hero = data.copy(links = phase).toHeroStageSlice()
+                assertEquals(R.string.controls_after_audio, hero.controlHint)
+                if (phase.requestingMusic && position == BudPosition.OUTSIDE) {
+                    assertEquals(R.string.status_connecting, hero.statusLabel)
+                }
+            }
+        }
+        assertEquals(null, PodsUiState().toHeroStageSlice().controlHint)
+    }
+
     @Test fun incomingMusicCannotHideTheReadOnlyCaseOrUnknownPosition() {
         val ready = PodsUiState(aacpConnected = true,
             links = com.podspaw.data.BluetoothLinks(music = true, routed = true))
         val pending = ready.toHeroStageSlice()
+        assertEquals(R.string.take_out_for_audio, pending.controlHint)
         org.junit.Assert.assertTrue(pending.dataOnly)
         org.junit.Assert.assertEquals(R.string.status_data_ready, pending.statusLabel)
         org.junit.Assert.assertEquals(R.string.buds_position_pending, pending.positionLabel)

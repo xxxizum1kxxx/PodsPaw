@@ -15,11 +15,11 @@
     <string name="status_calls_ready">Calls connected</string>
     <string name="status_nearby">Nearby</string>
     <string name="status_reading">Reading status</string>
-    <string name="status_audio_pending">Connecting audio</string>
     <string name="status_audio_failed">Audio unavailable</string>
     <string name="audio_standby">Audio on standby</string>
     <string name="buds_in_case">Both earbuds in case</string>
     <string name="buds_position_pending">Checking earbud position</string>
+    <string name="controls_after_audio">Controls will be available once audio connects.</string>
     <string name="take_out_for_audio">Controls become available once an earbud is out and audio is connected.</string>
     <string name="check_music_output">Check audio output in Bluetooth settings.</string>
     <string name="last_case_level">Last known case level</string>

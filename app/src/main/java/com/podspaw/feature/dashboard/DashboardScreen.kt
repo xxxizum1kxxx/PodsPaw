@@ -94,6 +94,7 @@ import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.ConnectionState
+import com.podspaw.ui.theme.audioControlHint
 import com.podspaw.ui.theme.connectionLabel
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -142,6 +143,7 @@ import kotlin.math.roundToInt
 @Immutable
 internal data class HeroStageSlice(
     val statusLabel: Int,
+    val controlHint: Int?,
     val dataOnly: Boolean,
     val positionLabel: Int,
     val pending: Boolean,
@@ -198,6 +200,7 @@ internal data class EntryPortalSlice(
 
 internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice = HeroStageSlice(
     statusLabel = connectionLabel,
+    controlHint = audioControlHint,
     dataOnly = dataOnly && (links.position != com.podspaw.data.BudPosition.OUTSIDE ||
         !links.musicUnavailable && !links.requestingMusic),
     positionLabel = when (links.position) {
@@ -266,7 +269,8 @@ fun DashboardScreen(
     val caps = rememberPodsSlice { it.model.capabilities }
     val smartAudioCaps = remember(caps) { supportedSmartAudioCapabilities(caps) }
 
-    val setQuickEqEnabled: (Boolean) -> Unit = { enabled ->
+    val setQuickEqEnabled: (Boolean) -> Unit = toggle@{ enabled ->
+        if (!PodsRepository.state.value.mediaAvailable) return@toggle
         PodsRepository.autoEq.setQuickEnabled(enabled)
         AppSettings.set(AppSettings.autoEqBypassed, !enabled)
         if (enabled && PodsRepository.autoEq.state.value.enabled) {
@@ -708,7 +712,7 @@ private fun CalmModeStageSection(compact: Boolean) {
 
         when (slotPhase) {
             HeroSlotPhase.DATA -> Text(
-                text = stringResource(if (slice.positionLabel == R.string.audio_standby) R.string.check_music_output else R.string.take_out_for_audio),
+                text = stringResource(slice.controlHint ?: R.string.take_out_for_audio),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -717,7 +721,7 @@ private fun CalmModeStageSection(compact: Boolean) {
             HeroSlotPhase.CONNECTED -> AdaptiveStrengthSliderStrip(compact = tightHero)
             HeroSlotPhase.CONNECTING -> {
                 Text(
-                    text = stringResource(if (slice.pending) slice.statusLabel else R.string.connecting_desc),
+                    text = stringResource(slice.controlHint ?: if (slice.pending) slice.statusLabel else R.string.connecting_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -730,7 +734,7 @@ private fun CalmModeStageSection(compact: Boolean) {
             }
             HeroSlotPhase.DISCONNECTED -> {
                 Text(
-                    text = when (slice.statusLabel) {
+                    text = slice.controlHint?.let { stringResource(it) } ?: when (slice.statusLabel) {
                         R.string.status_audio_failed -> stringResource(R.string.check_music_output)
                         R.string.status_audio_ready, R.string.status_nearby, R.string.status_calls_ready ->
                             stringResource(slice.statusLabel)
@@ -1089,7 +1093,7 @@ private fun QuickAutoEqRow(
     val eqSlice = rememberAutoEqSlice(AutoEqUiState::toQuickAutoEqSlice)
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
-    val readOnly = rememberPodsSlice(PodsUiState::dataOnly)
+    val readOnly = !rememberPodsSlice(PodsUiState::mediaAvailable)
     val isOn = !readOnly && eqSlice.enabled && !eqSlice.bypassed && !eqSlice.inCallBypass
     Surface(
         modifier = Modifier

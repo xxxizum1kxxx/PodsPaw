@@ -19,7 +19,7 @@ val PodsUiState.connectionLabel: Int
         isConnected -> R.string.status_connected
         dataOnly && links.position != com.podspaw.data.BudPosition.OUTSIDE -> R.string.status_data_ready
         links.music -> R.string.status_audio_ready
-        links.requestingMusic -> R.string.status_audio_pending
+        links.requestingMusic -> R.string.status_connecting
         links.musicUnavailable -> R.string.status_audio_failed
         aacpConnected -> R.string.status_data_ready
         links.calls -> R.string.status_calls_ready
@@ -27,6 +27,14 @@ val PodsUiState.connectionLabel: Int
         links.discovered -> R.string.status_nearby
         connectionState == com.podspaw.data.ConnectionState.CONNECTING -> R.string.status_connecting
         else -> R.string.status_disconnected
+    }
+
+@get:StringRes
+val PodsUiState.audioControlHint: Int?
+    get() = when {
+        !dataOnly -> null
+        !links.music -> R.string.controls_after_audio
+        else -> R.string.take_out_for_audio
     }
 
 fun formatBatterySummary(

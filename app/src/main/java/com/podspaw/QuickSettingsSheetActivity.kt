@@ -60,6 +60,7 @@ import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.PodsTheme
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.localizedBatterySummary
+import com.podspaw.ui.theme.audioControlHint
 import com.podspaw.ui.theme.connectionLabel
 import com.podspaw.ui.theme.localizedFriendlyName
 import com.podspaw.ui.theme.nestedControlContainerColor
@@ -188,11 +189,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                 val readings = state.localizedBatterySummary()
                                 if (readings.isNotBlank()) Text(readings, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    text = stringResource(when {
-                                        readOnly -> R.string.take_out_for_audio
-                                        state.dataOnly -> R.string.check_music_output
-                                        else -> R.string.qs_disconnected_hint
-                                    }),
+                                    text = stringResource(state.audioControlHint ?: R.string.qs_disconnected_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                 )

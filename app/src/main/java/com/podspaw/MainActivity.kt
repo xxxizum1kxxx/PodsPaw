@@ -25,6 +25,8 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.BuiltInProfileOverride
 import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.BudPosition
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.ControlsConfig
 import com.podspaw.data.DisconnectReason
@@ -81,6 +83,7 @@ class MainActivity : ComponentActivity() {
 private fun sampleConnectedState(): PodsUiState = PodsUiState(
     connectionState = ConnectionState.CONNECTED,
     aacpConnected = true,
+    links = BluetoothLinks(position = BudPosition.OUTSIDE, music = true, routed = true),
     bleLidOpen = false,
     bleExactPrecision = true,
     deviceName = "AirPods Pro 2",
@@ -534,6 +537,30 @@ private fun LicensesSheetPreviewContainer(dark: Boolean) {
             }
         }
     }
+}
+
+@Preview(name = "Connecting audio ZH", widthDp = 360, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardConnectingAudioZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            connectionState = ConnectionState.DISCONNECTED,
+            links = BluetoothLinks(position = BudPosition.OUTSIDE, requestingMusic = true),
+        ),
+        dark = true,
+    )
+}
+
+@Preview(name = "Tablet audio unavailable ZH", widthDp = 1280, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardAudioUnavailableZhPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            connectionState = ConnectionState.DISCONNECTED,
+            links = BluetoothLinks(position = BudPosition.OUTSIDE, musicUnavailable = true),
+        ),
+        dark = false,
+    )
 }
 
 @Preview(name = "Open case", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)

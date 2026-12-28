@@ -46,6 +46,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -58,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -187,6 +189,8 @@ enum class PodsTab(
     SETTINGS(R.string.tab_settings, YoinSymbols.Settings, YoinSymbols.Settings),
 }
 
+internal fun PodsTab.isAvailable(eqAvailable: Boolean): Boolean = this != PodsTab.EQ || eqAvailable
+
 enum class SubDestination {
     NONE,
     CONTROLS,
@@ -237,7 +241,11 @@ fun MainShell(
             emptyList()
         }
     }
+    val eqAvailable = rememberPodsSlice(PodsUiState::mediaAvailable)
     var currentTab by rememberSaveable { mutableStateOf(initialTab) }
+    LaunchedEffect(currentTab, eqAvailable) {
+        if (!currentTab.isAvailable(eqAvailable)) currentTab = PodsTab.PODS
+    }
     var navStack by rememberSaveable(stateSaver = SubDestinationStackSaver) {
         mutableStateOf(seedStack)
     }
@@ -376,7 +384,8 @@ fun MainShell(
                                                 pushSub(SubDestination.CONTROLS)
                                             },
                                         )
-                                        PodsTab.EQ -> AutoEqScreen()
+                                        // Drop editors and sheets immediately, including during the exit animation.
+                                        PodsTab.EQ -> if (eqAvailable) AutoEqScreen()
                                         PodsTab.SETTINGS -> SettingsScreen(
                                             onOpenPlayback = {
                                                 richHaptics.pageEnter()
@@ -418,11 +427,11 @@ fun MainShell(
                     if (showSideRail) {
                         Row(modifier = Modifier.fillMaxSize().then(mainTabParallaxMod)) {
                             if (!railRight) {
-                                PodsSideRail(currentTab = currentTab, onSelect = { currentTab = it })
+                                PodsSideRail(currentTab = currentTab, eqAvailable = eqAvailable, onSelect = { currentTab = it })
                             }
                             contentBlock(Modifier.weight(1f).fillMaxHeight())
                             if (railRight) {
-                                PodsSideRail(currentTab = currentTab, onSelect = { currentTab = it })
+                                PodsSideRail(currentTab = currentTab, eqAvailable = eqAvailable, onSelect = { currentTab = it })
                             }
                         }
                     } else {
@@ -445,6 +454,7 @@ fun MainShell(
                             )
                             PodsFloatingNavBar(
                                 currentTab = currentTab,
+                                eqAvailable = eqAvailable,
                                 compactBar = shortWindow,
                                 onSelect = { currentTab = it },
                                 modifier = Modifier
@@ -668,6 +678,7 @@ private fun SubDestinationContent(
 @Composable
 fun PodsFloatingNavBar(
     currentTab: PodsTab,
+    eqAvailable: Boolean,
     onSelect: (PodsTab) -> Unit,
     modifier: Modifier = Modifier,
     compactBar: Boolean = false,
@@ -699,6 +710,7 @@ fun PodsFloatingNavBar(
                     icon = tab.icon,
                     selectedIcon = tab.selectedIcon,
                     selected = tab == currentTab,
+                    enabled = tab.isAvailable(eqAvailable),
                     vertical = false,
                     height = btnHeight,
                     onClick = {
@@ -715,6 +727,7 @@ fun PodsFloatingNavBar(
 @Composable
 fun PodsSideRail(
     currentTab: PodsTab,
+    eqAvailable: Boolean,
     onSelect: (PodsTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -779,6 +792,7 @@ fun PodsSideRail(
                         icon = tab.icon,
                         selectedIcon = tab.selectedIcon,
                         selected = tab == currentTab,
+                        enabled = tab.isAvailable(eqAvailable),
                         vertical = true,
                         height = 52.dp,
                         onClick = {
@@ -807,6 +821,7 @@ private fun MorphNavButton(
     icon: ImageVector,
     selectedIcon: ImageVector,
     selected: Boolean,
+    enabled: Boolean,
     vertical: Boolean,
     height: Dp,
     onClick: () -> Unit,
@@ -869,7 +884,8 @@ private fun MorphNavButton(
     val baseMod = Modifier
         .clip(RoundedCornerShape(corner))
         .background(container)
-        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+        .alpha(if (enabled) 1f else 0.38f)
+        .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick)
 
     if (vertical) {
         Column(
