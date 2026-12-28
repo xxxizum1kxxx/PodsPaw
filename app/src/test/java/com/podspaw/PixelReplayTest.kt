@@ -134,6 +134,9 @@ class PixelReplayTest {
                 repo.updateLinks { it.copy(sessionId = 42) }
                 var outside = false
                 var routed = false
+                var button = 42L
+                var previouslyUsable = false
+                val expiredButtons = mutableSetOf<Long>()
                 for (e in run) {
                     repo.elapsedMs = { e.ms }
                     when (e) {
@@ -162,7 +165,18 @@ class PixelReplayTest {
                     if (!outside) repo.setListeningMode(ListeningMode.TRANSPARENCY)
                     assertEquals(outside && routed, state.mediaAvailable)
                     assertEquals(state.mediaAvailable, repo.autoEq.state.value.airPodsConnected)
-                    assertEquals(outside && state.links.music, state.acceptsControl(42))
+                    // One physical reader spans both case returns. Each new use must admit
+                    // its own buttons and continue rejecting every previous activation.
+                    val usable = outside && state.links.music
+                    if (state.aacpConnected) assertEquals(42L, state.links.sessionId)
+                    if (previouslyUsable && !usable) expiredButtons += button
+                    if (!previouslyUsable && usable && expiredButtons.isNotEmpty()) {
+                        button = requireNotNull(state.controlTarget).session
+                    }
+                    assertEquals(usable, state.acceptsControl(button))
+                    assertEquals(usable, state.controlTarget != null)
+                    assertTrue(expiredButtons.none(state::acceptsControl))
+                    previouslyUsable = usable
                 }
             }
             assertTrue(writes.isEmpty())

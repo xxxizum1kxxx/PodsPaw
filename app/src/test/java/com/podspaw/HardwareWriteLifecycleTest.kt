@@ -6,6 +6,7 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.AirPodsDeviceInfo
 import com.podspaw.protocol.ControlCommandId
+import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.PacketWriteOutcome
 import com.podspaw.protocol.PacketWriteOutcome.*
@@ -52,6 +53,71 @@ class HardwareWriteLifecycleTest {
             repo.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
             repo.listeningScope = previousScope
         }
+    }
+
+    @Test fun staleSurfaceActionsCannotReturnWithTheSameReaderAfterACaseOrAudioGap() = session {
+        val worn = EarDetectionState(leftInEar = true, rightInEar = true)
+        repo.updateEarDetection(worn)
+        repo.updateLinks { it.copy(music = true, sessionId = 19L) }
+        for (event in listOf("return", "music")) {
+            val button = requireNotNull(repo.state.value.controlTarget)
+            assertTrue(repo.state.value.acceptsControl(button.session))
+            if (event == "return") {
+                repo.updateEarDetection(EarDetectionState(leftInCase = true, rightInCase = true))
+                repo.updateEarDetection(worn)
+            } else {
+                repo.updateLinks { it.copy(music = false) }
+                repo.updateLinks { it.copy(music = true) }
+            }
+            assertTrue(repo.state.value.isConnected)
+            assertFalse(repo.state.value.acceptsControl(button.session))
+            assertFalse(repo.editIfCurrent(button) { repo.setChimeVolume(12) })
+            assertTrue(writes.isEmpty())
+        }
+        assertTrue(repo.editIfCurrent(repo.state.value.controlTarget) { repo.setChimeVolume(60) })
+        assertTrue(writes.single().valid())
+    }
+
+    @Test fun aRouteOnlyChangeKeepsTheControlsAndALateFlushCannotRenameAnUnrelatedSession() = session {
+        val worn = EarDetectionState(leftInEar = true, rightInEar = true)
+        repo.updateEarDetection(worn)
+        repo.updateLinks { it.copy(music = true, sessionId = 8L) }
+        val original = requireNotNull(repo.state.value.controlTarget)
+        repo.updateLinks { it.copy(routed = true) }
+        repo.updateLinks { it.copy(routed = false) }
+        assertEquals(original, repo.state.value.controlTarget)
+        repo.renameDevice("Delayed")
+        val inFlight = writes.single()
+        assertTrue(inFlight.valid())
+        repo.updateLinks { it.copy(music = false) }
+        repo.updateLinks { it.copy(music = true) }
+        inFlight.complete(WRITTEN)
+        runCurrent()
+        assertEquals("Delayed", repo.state.value.deviceName)
+        assertTrue(aliases.isEmpty())
+        repo.updateLinks { it.copy(sessionId = 11L) }
+        assertTrue(repo.state.value.acceptsControl(11L))
+    }
+
+    @Test fun anUnstartedOrdinaryWriteCannotSurviveAReturnAndInstantReopen() = session {
+        val worn = EarDetectionState(leftInEar = true, rightInEar = true)
+        repo.updateEarDetection(worn)
+        repo.updateLinks { it.copy(music = true, sessionId = 7L) }
+        repo.setChimeVolume(64)
+        val sent = writes.single()
+        assertTrue(sent.valid())
+        sent.complete(WRITTEN)
+        runCurrent()
+        repo.setChimeVolume(29)
+        val queued = writes.last()
+        assertEquals(29, controls.chimeVolume)
+        repo.updateEarDetection(EarDetectionState(leftInCase = true, rightInCase = true))
+        repo.updateEarDetection(worn)
+        assertFalse(queued.valid())
+        assertEquals(64, controls.chimeVolume)
+        queued.complete(NOT_SENT)
+        runCurrent()
+        assertEquals(64, controls.chimeVolume)
     }
 
     @Test fun cycleEditsRequireTwoSupportedModesAndLeaveRawReportsAlone() = session {

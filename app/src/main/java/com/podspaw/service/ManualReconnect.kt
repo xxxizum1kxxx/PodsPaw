@@ -6,10 +6,10 @@ import com.podspaw.protocol.BluetoothSession
 
 /** Bind the button to what was actually rendered. Even a failed probe can leave a named pair on screen. */
 internal data class ReconnectTarget(val address: String?, val sessionId: Long) {
-    constructor(displayed: PodsUiState) : this(displayed.deviceAddress, displayed.links.sessionId)
+    constructor(displayed: PodsUiState) : this(displayed.deviceAddress, displayed.controlSession)
 
     fun matches(state: PodsUiState, selected: String? = null): Boolean =
-        address == state.deviceAddress && sessionId == state.links.sessionId &&
+        address == state.deviceAddress && sessionId == state.controlSession &&
             (if (address == null) sessionId == 0L else address.isNotBlank()) &&
             (selected == null || selected == address) && !state.previewDemoMode && !state.isConnected &&
             !state.links.requestingMusic && !state.links.caseDismissed && state.links.position != BudPosition.INSIDE

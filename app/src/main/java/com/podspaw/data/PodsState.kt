@@ -76,6 +76,8 @@ data class BluetoothLinks(
     val routed: Boolean = false,
     val lidKnown: Boolean = false,
     val sessionId: Long = 0,
+    // A data reader may outlive interactive use. Never let a stale button revive after a case return.
+    internal val controlId: Long? = null,
     // Presentation only. A verified close need not coincide with the Android disconnect.
     val caseDismissed: Boolean = false,
     // Presentation only. Unknown interleaved packets cannot refresh this signal.
@@ -182,13 +184,15 @@ data class PodsUiState(
         )
     }
 
+    internal val controlSession: Long get() = links.controlId ?: links.sessionId
+
     fun acceptsControl(session: Long): Boolean =
-        isConnected && aacpConnected && !previewDemoMode && links.sessionId != 0L && links.sessionId == session
+        isConnected && aacpConnected && !previewDemoMode && links.sessionId != 0L && controlSession == session
 
     internal val controlTarget: ControlTarget?
         get() = when {
             previewDemoMode -> ControlTarget(null, 0L, model.id)
-            acceptsControl(links.sessionId) && !deviceAddress.isNullOrBlank() -> ControlTarget(deviceAddress, links.sessionId)
+            acceptsControl(controlSession) && !deviceAddress.isNullOrBlank() -> ControlTarget(deviceAddress, controlSession)
             else -> null
         }
 

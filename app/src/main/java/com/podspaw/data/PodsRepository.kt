@@ -261,8 +261,14 @@ object PodsRepository {
     }
 
     /** Invalidate the request object itself so a later recovery cannot revive a queued write. */
-    private fun cancelInvalidListeningRequests(sessionChanged: Boolean = false) {
+    private fun revalidateCommands(before: PodsUiState) {
         val current = state.value
+        val sessionChanged = before.links.sessionId != current.links.sessionId
+        if (sessionChanged || before.isConnected && !current.isConnected) {
+            // The same reader can keep receiving data. Retire only work that hasn't reached the
+            // stream, and let any in-flight write settle against the original device.
+            hardwareWrites.retire().forEach { finishSetting(it, retiring = true) }
+        }
         val setting = settingRequest
         if (setting != null && (sessionChanged || !current.isConnected || !current.supportsOneBudSetting)) {
             publishOneBud(setting.lastReport, null)
@@ -366,7 +372,7 @@ object PodsRepository {
         val valid = {
             val current = state.value
             owner === hardwareWrites && current.isConnected && current.aacpConnected && !current.previewDemoMode &&
-                current.deviceAddress == before.deviceAddress && current.links.sessionId == before.links.sessionId &&
+                current.deviceAddress == before.deviceAddress && current.controlSession == before.controlSession &&
                 field.supportedBy(current) && (field !== HardwareSettings.cycle ||
                     current.validCycleEdit(edited.controls.listeningCycleMask) == edited.controls.listeningCycleMask)
         }
@@ -421,7 +427,9 @@ object PodsRepository {
         }
         if (field === HardwareSettings.name) {
             AppSettings.set(AppSettings.lastDeviceName, resolution.state.deviceName)
-            if (!retiring && current.isConnected) onRenameAlias?.invoke(resolution.state.deviceName)
+            if (!retiring && current.isConnected && current.controlSession == edit.desired.controlSession) {
+                onRenameAlias?.invoke(resolution.state.deviceName)
+            }
             notifyObserver()
         }
     }
@@ -715,13 +723,24 @@ object PodsRepository {
         autoEq.onAirPodsConnectionChanged(false, null)
     }
 
+    /** Revoke taps and drags without interrupting the data reader, call stream or final ear pause. */
+    private fun PodsUiState.updateControlAccess(next: BluetoothLinks): PodsUiState {
+        val updated = withLinkState(next)
+        val id = when {
+            next.sessionId != links.sessionId -> null
+            links.sessionId != 0L && isConnected && !updated.isConnected -> System.nanoTime()
+            else -> links.controlId
+        }
+        return if (id == updated.links.controlId) updated else updated.copy(links = updated.links.copy(controlId = id))
+    }
+
     @Synchronized
     fun updateLinks(transform: (BluetoothLinks) -> BluetoothLinks) {
         val before = state.value
         if (before.previewDemoMode) return
-        _state.update { old -> old.withLinkState(transform(old.links)) }
+        _state.update { old -> old.updateControlAccess(transform(old.links)) }
         if (before != state.value) {
-            cancelInvalidListeningRequests(before.links.sessionId != state.value.links.sessionId)
+            revalidateCommands(before)
             syncMedia(before)
             notifyObserver()
         }
@@ -767,7 +786,7 @@ object PodsRepository {
                 // The Bluetooth profiles may remain up. An old slider, notification or widget
                 // action must not regain control after the data channel alone reconnects.
                 links = old.links.copy(
-                    reading = false, position = BudPosition.UNKNOWN,
+                    reading = false, position = BudPosition.UNKNOWN, controlId = null,
                     sessionId = if (old.aacpConnected && old.links.sessionId != 0L) System.nanoTime() else old.links.sessionId,
                 ),
                 controls = old.controls.withoutTracking(),
@@ -931,10 +950,10 @@ object PodsRepository {
                 leftSerialNumber = info.leftSerialNumber.ifBlank { it.leftSerialNumber },
                 rightSerialNumber = info.rightSerialNumber.ifBlank { it.rightSerialNumber },
             ).let { updated ->
-                if (updated.links.sessionId != 0L) updated.withLinkState(updated.links) else updated
+                if (updated.links.sessionId != 0L) updated.updateControlAccess(updated.links) else updated
             }
         }
-        cancelInvalidListeningRequests()
+        revalidateCommands(before)
         cacheConfirmedModel(before.deviceAddress, info.modelNumber, evidence == ModelEvidence.CONFLICT)
         syncMedia(before)
         DiagnosticsLog.log("Pods", "Info: model=${matched.id} evidence=$evidence")
@@ -1139,9 +1158,9 @@ object PodsRepository {
                 suggestStandby -> now + Pro3CaseStandby.STANDBY_MS
                 else -> old.caseStandbyUntil
             }
-            old.copy(earDetection = ear, caseStandbyUntil = until).withLinkState(old.links.copy(position = position))
+            old.copy(earDetection = ear, caseStandbyUntil = until).updateControlAccess(old.links.copy(position = position))
         }
-        cancelInvalidListeningRequests()
+        revalidateCommands(before)
         if (suggestStandby) {
             DiagnosticsLog.log("Pods", "Temporary in-case standby from paired position reports")
             refreshReadings()
