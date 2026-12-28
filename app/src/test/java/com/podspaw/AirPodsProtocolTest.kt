@@ -3,6 +3,8 @@ package com.podspaw
 import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.AppleProximityDecoder
+import com.podspaw.protocol.advertisedModel
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.ControlCommandId
@@ -88,12 +90,30 @@ class AirPodsProtocolTest {
     }
 
     @Test
+    fun maxTwoCanBeDistinguishedWithoutUsingTheOwnersNameAsAProductNumber() {
+        val product = requireNotNull(AirPodsModels.findByModelNumber("A3454"))
+        assertEquals("AirPods Max 2", product.name)
+        assertEquals(AirPodsModels.AirPodsMaxUSBC.formFactor, product.formFactor)
+        assertEquals(AirPodsModels.AirPodsMaxUSBC.capabilities, product.capabilities)
+        val record = ByteArray(27)
+        record[0] = 7
+        record[1] = 0x19
+        record[3] = 0x2d
+        record[4] = 0x20
+        val scan = requireNotNull(AppleProximityDecoder.decode("A", record))
+        assertEquals(product, advertisedModel(scan.modelName))
+        assertEquals(product, AirPodsModels.guessByName("AirPods Max 2"))
+        assertEquals(AirPodsModels.AirPodsMaxUSBC, AirPodsModels.guessByName("AirPods Max (USB-C) #2"))
+        assertEquals(AirPodsModels.AirPodsMax, AirPodsModels.guessByName("AirPods Max (2020)"))
+    }
+
+    @Test
     fun airPodsMaxModelsAreDistinctAndAllCatalogEntriesAreUnique() {
         assertEquals(AirPodsModels.AirPodsMax, AirPodsModels.findByModelNumber("A2096"))
         assertEquals(AirPodsModels.AirPodsMaxUSBC, AirPodsModels.findByModelNumber("A3184"))
         assertEquals("airpods_max", AirPodsModels.AirPodsMaxUSBC.eqModelKey)
         assertEquals(AirPodsModels.AirPodsMaxUSBC, AirPodsModels.guessByName("AirPods Max (USB-C)"))
-        assertEquals(AirPodsModels.AirPodsMaxUSBC, AirPodsModels.guessByName("AirPods Max 2"))
+        assertEquals(AirPodsModels.AirPodsMaxUSBC, AirPodsModels.guessByName("AirPods Max 1 USB-C"))
         assertEquals(AirPodsModels.AirPodsMax, AirPodsModels.guessByName("AirPods Max"))
 
         val ids = AirPodsModels.all.map { it.id }

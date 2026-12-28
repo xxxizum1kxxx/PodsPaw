@@ -224,9 +224,17 @@ object AirPodsModels {
         ),
     )
 
+    // Identify the headset without claiming support for any additional firmware controls.
+    val AirPodsMax2 = AirPodsMaxUSBC.copy(
+        id = "airpods_max_2",
+        modelNumbers = listOf("A3454"),
+        name = "AirPods Max 2",
+        shortName = "AirPods Max 2",
+    )
+
     val all: List<AirPodsModelSpec> = listOf(
         AirPods1, AirPods2, AirPods3, AirPods4, AirPods4ANC, AirPods5, AirPods5WCC,
-        AirPodsPro1, AirPodsPro2Lightning, AirPodsPro2USBC, AirPodsPro3, AirPodsMax, AirPodsMaxUSBC,
+        AirPodsPro1, AirPodsPro2Lightning, AirPodsPro2USBC, AirPodsPro3, AirPodsMax, AirPodsMaxUSBC, AirPodsMax2,
     )
 
     fun findByModelNumber(modelNumber: String?): AirPodsModelSpec? {
@@ -241,12 +249,15 @@ object AirPodsModels {
         return all.find { it.id == trimmed }
     }
 
+    private val maxTwo = Regex("""\bmax\s*2\b""")
+
     fun guessByName(name: String?): AirPodsModelSpec {
         val n = name?.lowercase().orEmpty()
         return when {
             "pro 3" in n || "pro3" in n -> AirPodsPro3
             "pro 2" in n || "pro2" in n || "pro" in n -> AirPodsPro2USBC
-            "max" in n && ("usb" in n || "2" in n) -> AirPodsMaxUSBC
+            maxTwo.containsMatchIn(n) -> AirPodsMax2
+            "max" in n && "usb" in n -> AirPodsMaxUSBC
             "max" in n -> AirPodsMax
             "4" in n && "anc" in n -> AirPods4ANC
             "4" in n -> AirPods4

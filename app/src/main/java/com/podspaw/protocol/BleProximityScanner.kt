@@ -60,6 +60,7 @@ object AppleProximityDecoder {
         0x1B20 to "AirPods 4 (ANC)",
         0x0A20 to "AirPods Max",
         0x1F20 to "AirPods Max (USB-C)",
+        0x2D20 to "AirPods Max 2",
     )
 
     fun decode(

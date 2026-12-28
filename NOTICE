@@ -12,6 +12,8 @@ Upstream References & Derived Components
    Used for: AirPods Bluetooth AACP/BLE protocol implementation,
    bluetooth_socket hidden-API exemption helper (C++), model definitions,
    control commands, and head gesture detection.
+   AirPods Max 2 proximity product mapping (A3454, 0x2D20)
+   https://github.com/librepods-org/librepods/pull/894
 
 2. Yoin (https://github.com/p2o51/Yoin)
    Author: p2o51

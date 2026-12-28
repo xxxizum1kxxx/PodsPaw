@@ -198,7 +198,7 @@ class StateSliceSelectorsTest {
                 deviceAddress = "A", model = model, modelEvidence = level,
                 aacpConnected = true, links = BluetoothLinks(sessionId = 1),
             )
-            val confirmed = model in listOf(AirPodsModels.AirPodsMax, AirPodsModels.AirPodsMaxUSBC) &&
+            val confirmed = model in listOf(AirPodsModels.AirPodsMax, AirPodsModels.AirPodsMaxUSBC, AirPodsModels.AirPodsMax2) &&
                 level in listOf(ModelEvidence.PAIRING, ModelEvidence.DIRECT)
             val hero = state.toHeroStageSlice()
             assertEquals("${model.id} $level", confirmed, hero.retryAudio)

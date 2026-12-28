@@ -32,7 +32,7 @@ class SystemSurfacesTest {
             leftBattery = sample, rightBattery = sample.copy(component = BatteryComponent.RIGHT),
             caseBattery = sample.copy(component = BatteryComponent.CASE),
         )
-        for (model in listOf(AirPodsModels.AirPodsMax, AirPodsModels.AirPodsMaxUSBC)) {
+        for (model in listOf(AirPodsModels.AirPodsMax, AirPodsModels.AirPodsMaxUSBC, AirPodsModels.AirPodsMax2)) {
             val named = raw.copy(model = model)
             assertEquals("L ≈80%  R ≈80%  C ≈80%", named.formatBatterySummary("L", "R", "C"))
             for (level in listOf(ModelEvidence.PAIRING, ModelEvidence.DIRECT)) {
