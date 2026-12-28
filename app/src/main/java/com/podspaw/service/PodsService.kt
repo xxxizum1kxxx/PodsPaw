@@ -789,6 +789,7 @@ class PodsService : Service() {
                 DiagnosticsLog.log("Service", "Bluetooth disconnected/off (${address ?: "adapter"})")
                 if (address == null) {
                     aacpClient.onBluetoothOff()
+                    PodsRepository.stopObservingPairings()
                 } else {
                     aacpClient.cancel(address)
                     if (!PodsRepository.state.value.previewDemoMode) {
@@ -1120,6 +1121,7 @@ class PodsService : Service() {
         if (::mediaController.isInitialized) mediaController.stop()
         if (::sessionTracker.isInitialized) sessionTracker.stop()
         if (::aacpClient.isInitialized) aacpClient.stop()
+        PodsRepository.stopObservingPairings()
         if (::notificationManager.isInitialized) notificationManager.dismissAll()
         PodsRepository.onListeningWrite = null
         PodsRepository.onSendAacpPacket = null

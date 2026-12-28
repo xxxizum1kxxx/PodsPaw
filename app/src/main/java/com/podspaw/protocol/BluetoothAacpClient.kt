@@ -97,6 +97,7 @@ class BluetoothAacpClient(
     private var watchdog: Job? = null
     private var stashedEar: EarDetectionState? = null
     private var stashedDeviceInfo: AirPodsDeviceInfo? = null
+    private var stashedModelConflict = false
     private val stashedControlCommands = LinkedHashMap<ControlCommandId, ByteArray>()
     private var stashedHardwareEq: HardwareCustomEq? = null
 
@@ -243,12 +244,14 @@ class BluetoothAacpClient(
     fun evaluateInitialConnectionState() {
         if (!PodsService.hasBluetoothPermissions(context)) {
             bleScanner.stop()
+            PodsRepository.stopObservingPairings()
             reportDisconnectedIfNotDemo(DisconnectReason.MISSING_PERMISSION)
             return
         }
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
         if (adapter == null || !adapter.isEnabled) {
             bleScanner.stop()
+            PodsRepository.stopObservingPairings()
             reportDisconnectedIfNotDemo(DisconnectReason.BLUETOOTH_OFF)
             return
         }
@@ -650,8 +653,12 @@ class BluetoothAacpClient(
                     if (sessionVisible) {
                         PodsRepository.onDeviceInfoReceived(info)
                     } else {
-                        synchronized(connectLock) { stashedDeviceInfo = info }
-                        PodsRepository.cacheConfirmedModel(currentDevice?.address, info.modelNumber)
+                        val previous = stashedDeviceInfo?.modelNumber
+                        stashedModelConflict = stashedModelConflict || conflictingReports(previous, info.modelNumber)
+                        stashedDeviceInfo = if (info.modelNumber.isBlank() && previous != null) {
+                            info.copy(modelNumber = previous)
+                        } else info
+                        PodsRepository.cacheConfirmedModel(currentDevice?.address, info.modelNumber, stashedModelConflict)
                     }
                 }
             }
@@ -736,12 +743,13 @@ class BluetoothAacpClient(
         stashedReadings.clear()
         stashedEar = null
         stashedDeviceInfo = null
+        stashedModelConflict = false
         stashedControlCommands.clear()
         stashedHardwareEq = null
     }
 
     private fun replaySilentStashLocked() {
-        stashedDeviceInfo?.let { PodsRepository.onDeviceInfoReceived(it) }
+        stashedDeviceInfo?.let { PodsRepository.onDeviceInfoReceived(it, stashedModelConflict) }
         stashedControlCommands.forEach { (id, value) ->
             PodsRepository.applyRemoteControlCommand(id, value)
         }

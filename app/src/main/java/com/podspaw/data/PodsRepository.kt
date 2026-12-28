@@ -23,6 +23,10 @@ import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadOrientationSample
 import com.podspaw.protocol.LID_CLOSE_TIMEOUT_MS
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.ModelEvidence
+import com.podspaw.protocol.PairingModels
+import com.podspaw.protocol.advertisedModel
+import com.podspaw.protocol.conflictingReports
 import com.podspaw.protocol.StemPressBudType
 import com.podspaw.protocol.StemPressType
 import kotlinx.coroutines.CoroutineScope
@@ -76,6 +80,8 @@ object PodsRepository {
     private var openHintUntilMs: Long? = null
     private var batteries = BatteryReadingMerger()
     private val standbyEvidence = CaseStandbyEvidence()
+    // Access under the repository lock, for the lifetime of continuous bond monitoring only.
+    private val pairingModels = PairingModels()
 
     internal var elapsedMs: () -> Long = {
         runCatching { android.os.SystemClock.elapsedRealtime() }.getOrElse { System.nanoTime() / 1_000_000 }
@@ -570,7 +576,32 @@ object PodsRepository {
         _state.update { it.copy(phoneBatteryLevel = level, phoneBatteryCharging = charging) }
     }
 
+    @Synchronized
+    internal fun timingModelFor(address: String): AirPodsModelSpec? {
+        val current = state.value
+        if (current.previewDemoMode) return null
+        if (current.deviceAddress.equals(address, ignoreCase = true)) {
+            if (current.modelEvidence == ModelEvidence.CONFLICT || current.modelEvidence == ModelEvidence.UNRECOGNIZED) return null
+            current.reportedModel?.let { return it }
+        }
+        return pairingModels.lookup(address)
+    }
+
+    @Synchronized
+    internal fun stopObservingPairings() {
+        pairingModels.clear()
+        _state.update { old ->
+            if (!old.modelEvidence.allowsTiming) old else old.copy(modelEvidence = ModelEvidence.DISPLAY)
+        }
+    }
+
+    @Synchronized
     fun resolveInitialModel(address: String?, name: String?): AirPodsModelSpec {
+        pairingModels.lookup(address)?.let { return it }
+        val current = state.value
+        if (!current.previewDemoMode && current.modelEvidence == ModelEvidence.ADVERTISEMENT &&
+            address != null && address.equals(current.deviceAddress, ignoreCase = true)
+        ) return current.model
         DeviceModelCache.lookupModelId(AppSettings.deviceModelsByAddress.value, address)
             ?.let { AirPodsModels.findById(it) }
             ?.let { return it }
@@ -595,6 +626,7 @@ object PodsRepository {
     @Synchronized
     internal fun forgetDevice(address: String) {
         if (address.isBlank()) return
+        pairingModels.record(address, null)
         for (key in listOf(AppSettings.deviceModelsByAddress, AppSettings.stereoModesByAddress)) {
             AppSettings.set(key, DeviceValueCache.remove(key.value, address))
         }
@@ -619,6 +651,7 @@ object PodsRepository {
         _state.update {
             it.withoutDevice().copy(
                 deviceAddress = address, deviceName = name ?: model.shortName, model = model,
+                modelEvidence = if (pairingModels.lookup(address) != null) ModelEvidence.PAIRING else ModelEvidence.DISPLAY,
             )
         }
         autoEq.onAirPodsConnectionChanged(false, null)
@@ -668,6 +701,8 @@ object PodsRepository {
         _state.update { old ->
             old.copy(
                 aacpConnected = false,
+                modelEvidence = old.afterReadEvidence(),
+                modelNumber = null,
                 listeningSync = ListeningSync(),
                 connectionState = ConnectionState.DISCONNECTED,
                 links = old.links.copy(reading = false, position = BudPosition.UNKNOWN),
@@ -680,6 +715,10 @@ object PodsRepository {
         notifyObserver()
     }
 
+    private fun PodsUiState.afterReadEvidence(): ModelEvidence =
+        if (pairingModels.lookup(deviceAddress) == model) ModelEvidence.PAIRING else ModelEvidence.DISPLAY
+
+    @Synchronized
     fun onConnecting(name: String, address: String?, model: AirPodsModelSpec) {
         if (_state.value.previewDemoMode) return
         _state.update {
@@ -689,6 +728,8 @@ object PodsRepository {
                 deviceName = name.ifBlank { model.shortName },
                 deviceAddress = address,
                 model = model,
+                modelNumber = null,
+                modelEvidence = if (pairingModels.lookup(address) == model) ModelEvidence.PAIRING else ModelEvidence.DISPLAY,
             )
         }
         DiagnosticsLog.log("Pods", "Connecting: ${name.ifBlank { model.shortName }} (${model.name})")
@@ -724,6 +765,12 @@ object PodsRepository {
         readGeneration = generation
         val previousMode = DeviceValueCache.lookup(AppSettings.stereoModesByAddress.value, address)
             ?.toByteOrNull()?.let(ListeningMode::fromCodeOrNull)
+        val source = when {
+            pairingModels.lookup(address) == model -> ModelEvidence.PAIRING
+            before.deviceAddress == address && before.model == model && before.modelEvidence == ModelEvidence.ADVERTISEMENT ->
+                ModelEvidence.ADVERTISEMENT
+            else -> ModelEvidence.DISPLAY
+        }
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTED,
@@ -743,6 +790,8 @@ object PodsRepository {
                 deviceName = name.ifBlank { model.shortName },
                 deviceAddress = address,
                 model = model,
+                modelEvidence = source,
+                modelNumber = null,
                 previewDemoMode = false,
             ).let { connected ->
                 if (confirmedData) connected.withLinkState(connected.links) else connected
@@ -760,29 +809,40 @@ object PodsRepository {
     }
 
     @Synchronized
-    fun cacheConfirmedModel(address: String?, modelNumber: String?) {
-        val matched = AirPodsModels.findByModelNumber(modelNumber) ?: return
+    internal fun cacheConfirmedModel(address: String?, modelNumber: String?, conflict: Boolean = false) {
+        if (modelNumber.isNullOrBlank() && !conflict) return
+        val matched = AirPodsModels.findByModelNumber(modelNumber)?.takeUnless { conflict }
         if (!address.isNullOrBlank()) {
+            pairingModels.record(address, matched)
             // A silent probe can identify B while A is still the last published device.
             if (address.equals(AppSettings.lastDeviceAddress.value, ignoreCase = true)) {
-                AppSettings.set(AppSettings.lastDeviceModel, matched.id)
+                AppSettings.set(AppSettings.lastDeviceModel, matched?.id.orEmpty())
             }
-            AppSettings.set(
-                AppSettings.deviceModelsByAddress,
-                DeviceModelCache.upsert(AppSettings.deviceModelsByAddress.value, address, matched.id),
-            )
+            val key = AppSettings.deviceModelsByAddress
+            AppSettings.set(key, if (matched == null) DeviceValueCache.remove(key.value, address)
+                else DeviceModelCache.upsert(key.value, address, matched.id))
         }
     }
 
     @Synchronized
-    fun onDeviceInfoReceived(info: AirPodsDeviceInfo) {
+    fun onDeviceInfoReceived(info: AirPodsDeviceInfo, conflict: Boolean = false) {
         val before = state.value
-        val matched = AirPodsModels.findByModelNumber(info.modelNumber) ?: _state.value.model
+        if (before.previewDemoMode || !before.aacpConnected) return
+        val direct = AirPodsModels.findByModelNumber(info.modelNumber)
+        val evidence = when {
+            conflict || before.modelEvidence == ModelEvidence.CONFLICT ||
+                conflictingReports(before.modelNumber, info.modelNumber) -> ModelEvidence.CONFLICT
+            info.modelNumber.isBlank() -> before.modelEvidence
+            direct != null -> ModelEvidence.DIRECT
+            else -> ModelEvidence.UNRECOGNIZED
+        }
+        val matched = direct?.takeIf { evidence == ModelEvidence.DIRECT } ?: before.model
         _state.update {
             it.copy(
                 deviceName = info.name.ifBlank { it.deviceName },
                 model = matched,
-                modelNumber = info.modelNumber.ifBlank { it.modelNumber },
+                modelEvidence = evidence,
+                modelNumber = if (evidence == ModelEvidence.CONFLICT) null else info.modelNumber.ifBlank { it.modelNumber },
                 firmwareVersion = info.version1.ifBlank { it.firmwareVersion },
                 version2 = info.version2.ifBlank { it.version2 },
                 version3 = info.version3.ifBlank { it.version3 },
@@ -794,7 +854,7 @@ object PodsRepository {
                 if (updated.links.sessionId != 0L) updated.withLinkState(updated.links) else updated
             }
         }
-        cacheConfirmedModel(_state.value.deviceAddress, info.modelNumber)
+        cacheConfirmedModel(before.deviceAddress, info.modelNumber, evidence == ModelEvidence.CONFLICT)
         syncMedia(before)
         DiagnosticsLog.log("Pods", "Info: ${info.modelNumber} fw=${info.version1} → ${matched.shortName}")
         notifyObserver()
@@ -803,8 +863,7 @@ object PodsRepository {
     @Synchronized
     fun onBleProximityUpdate(status: BleProximityStatus, discover: Boolean = false) {
         val current = state.value
-        if (current.previewDemoMode || !status.address.equals(current.deviceAddress, true) &&
-            current.deviceAddress != null && (current.aacpConnected || current.links.discovered)
+        if (current.previewDemoMode || current.deviceAddress != null && !status.address.equals(current.deviceAddress, true)
         ) return
         val links = current.links
         val now = elapsedMs()
@@ -841,9 +900,13 @@ object PodsRepository {
             links.caseOpenHint != state.value.links.caseOpenHint
         ) notifyObserver()
         if (!current.aacpConnected && !links.discovered && !discovered) return
-        if (current.modelNumber == null && status.modelName == AirPodsModels.AirPodsPro3.name &&
-            DeviceModelCache.lookupModelId(AppSettings.deviceModelsByAddress.value, current.deviceAddress) == null
-        ) _state.update { it.copy(model = AirPodsModels.AirPodsPro3) }
+        if (!status.delayed && current.modelEvidence == ModelEvidence.DISPLAY &&
+            current.deviceAddress.equals(status.address, ignoreCase = true)
+        ) {
+            advertisedModel(status.modelName)?.let { model ->
+                _state.update { it.copy(model = model, modelEvidence = ModelEvidence.ADVERTISEMENT) }
+            }
+        }
         val source = if (status.exactPrecision) BatteryReadingMerger.Source.PRECISE else BatteryReadingMerger.Source.COARSE
         fun add(component: BatteryComponent, level: Int?, charging: Boolean) {
             if (level == null) return
@@ -916,6 +979,8 @@ object PodsRepository {
             it.copy(
                 connectionState = ConnectionState.DISCONNECTED,
                 disconnectReason = reason,
+                modelEvidence = it.afterReadEvidence(),
+                modelNumber = null,
                 links = BluetoothLinks(),
                 listeningSync = ListeningSync(),
                 caseStandbyUntil = null,

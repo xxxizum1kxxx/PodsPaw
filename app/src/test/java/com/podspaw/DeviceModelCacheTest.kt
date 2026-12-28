@@ -15,6 +15,7 @@ class DeviceModelCacheTest {
 
     @After
     fun tearDown() {
+        PodsRepository.stopObservingPairings()
         PodsRepository.onDisconnected(com.podspaw.data.DisconnectReason.NO_PAIRED_DEVICE)
         AppSettings.set(AppSettings.stereoModesByAddress, "")
         AppSettings.set(AppSettings.lastDeviceName, "")

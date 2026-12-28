@@ -10,6 +10,7 @@ import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.ModelEvidence
 
 enum class ConnectionState {
     DISCONNECTED,
@@ -86,6 +87,7 @@ data class PodsUiState(
     val deviceName: String = "",
     val deviceAddress: String? = null,
     val model: AirPodsModelSpec = AirPodsModels.AirPodsPro2USBC,
+    val modelEvidence: ModelEvidence = ModelEvidence.DISPLAY,
     val modelNumber: String? = null,
     val firmwareVersion: String? = null,
     val version2: String? = null,
@@ -113,6 +115,12 @@ data class PodsUiState(
     // A short, reversible visual hint. Only a fresh lid report may set links.caseDismissed.
     val caseStandbyUntil: Long? = null,
 ) {
+    internal val timingModel: AirPodsModelSpec?
+        get() = model.takeIf { !previewDemoMode && !deviceAddress.isNullOrBlank() && modelEvidence.allowsTiming }
+
+    internal val reportedModel: AirPodsModelSpec?
+        get() = timingModel?.takeIf { aacpConnected && modelEvidence == ModelEvidence.DIRECT }
+
     val caseAtRest: Boolean get() = !isConnected && !previewDemoMode && (links.caseDismissed || caseStandbyUntil != null)
 
     val displayLeftBattery: BatteryReading
