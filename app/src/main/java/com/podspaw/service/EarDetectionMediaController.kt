@@ -360,7 +360,16 @@ class EarDetectionMediaController internal constructor(
                     return@synchronized
                 }
                 if (!allowsMedia()) return@synchronized interruptForCall()
-                val owner = MediaTarget.from(currentState())
+                val state = currentState()
+                val owner = MediaTarget.from(state)
+                if (owner == null && !state.previewDemoMode && state.deviceAddress == ramp.owner.address &&
+                    state.links.sessionId == ramp.owner.session && ramp.matches(ramp.owner, current)
+                ) {
+                    // The reader has already revoked playback, but its final ear pause and reset
+                    // may be queued behind this step. Leave restoration to that ordered cleanup.
+                    activeRampRunnable = null
+                    return@synchronized
+                }
                 if (!ramp.matches(owner, current)) return@synchronized cancelRamp()
                 val next = ramp.next(owner, current, restoring)
                 if (next == null) {

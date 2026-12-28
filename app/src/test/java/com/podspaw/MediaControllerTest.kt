@@ -343,6 +343,44 @@ class MediaControllerTest {
         }
     }
 
+    @Test fun aQueuedVolumeStepJustBeforeTheInCasePauseLeavesRestorationForCleanup() {
+        val original = state
+        for (change in listOf("same", "volume", "session", "route")) {
+            state = original
+            audio.level = 10
+            audio.keys.clear()
+            audio.active = true
+            selected = true
+            controller.establishBaseline(owner, both)
+            speech(true)
+            audio.next()
+            assertEquals(9, audio.level)
+            val inside = EarDetectionState(leftInCase = true, rightInCase = true)
+            state = state.copy(
+                earDetection = inside, connectionState = ConnectionState.DISCONNECTED,
+                links = state.links.copy(position = BudPosition.INSIDE, controlId = 2),
+            )
+            // The next volume step was already due when the reader posted ear and cleanup work.
+            audio.next()
+            assertTrue(audio.queue.isEmpty())
+            controller.onEarStateChanged(owner, inside)
+            assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+            when (change) {
+                "volume" -> audio.level = 7
+                "session" -> state = state.copy(links = state.links.copy(sessionId = 8))
+                "route" -> selected = false
+            }
+            controller.reset(owner)
+            audio.drain()
+            val expected = when (change) {
+                "same" -> 10
+                "volume" -> 7
+                else -> 9
+            }
+            assertEquals(change, expected, audio.level)
+        }
+    }
+
     @Test fun aCanceledStepAlreadyTakenByTheMainQueueCannotContinueDucking() {
         speech(true)
         audio.next()
