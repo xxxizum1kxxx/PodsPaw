@@ -17,6 +17,8 @@ val PodsUiState.connectionLabel: Int
     get() = when {
         previewDemoMode -> R.string.status_demo
         isConnected -> R.string.status_connected
+        links.caseDismissed -> R.string.status_case_closed
+        caseStandbyUntil != null -> R.string.status_case_standby
         dataOnly && links.position != com.podspaw.data.BudPosition.OUTSIDE -> R.string.status_data_ready
         links.music -> R.string.status_audio_ready
         links.requestingMusic -> R.string.status_connecting
@@ -32,6 +34,8 @@ val PodsUiState.connectionLabel: Int
 @get:StringRes
 val PodsUiState.audioControlHint: Int?
     get() = when {
+        links.caseDismissed -> R.string.open_case_for_battery
+        caseStandbyUntil != null -> R.string.take_out_for_audio
         !dataOnly -> null
         !links.music -> R.string.controls_after_audio
         else -> R.string.take_out_for_audio
@@ -49,10 +53,13 @@ fun formatBatterySummary(
 }.joinToString("  ")
 
 fun PodsUiState.localizedBatterySummary(context: Context): String =
-    formatBatterySummary(context, leftBattery, rightBattery, caseBattery)
+    formatBatterySummary(context, displayLeftBattery, displayRightBattery, displayCaseBattery)
 
 @Composable
 fun PodsUiState.localizedBatterySummary(): androidx.compose.ui.text.AnnotatedString {
+    val leftBattery = displayLeftBattery
+    val rightBattery = displayRightBattery
+    val caseBattery = displayCaseBattery
     val left = stringResource(R.string.battery_left_short)
     val right = stringResource(R.string.battery_right_short)
     val box = stringResource(R.string.battery_case_short)

@@ -134,7 +134,11 @@ class BluetoothAacpClient(
      * missing permission/adapter, or deduplicated against an already-active attempt/session.
      */
     @SuppressLint("MissingPermission")
-    fun connect(device: BluetoothDevice, silentProbe: Boolean = false): Boolean {
+    fun connect(
+        device: BluetoothDevice,
+        silentProbe: Boolean = false,
+        showProgress: Boolean = !silentProbe,
+    ): Boolean {
         if (!hasBluetoothConnectPermission(context)) {
             DiagnosticsLog.log("AACP", "Connect skipped: BLUETOOTH_CONNECT not granted")
             if (!silentProbe) reportDisconnectedIfNotDemo(DisconnectReason.MISSING_PERMISSION)
@@ -153,6 +157,7 @@ class BluetoothAacpClient(
         val normalized = BoundedConnectionRunner.normalizeAddress(address)
         synchronized(connectLock) {
             val current = connectionRunner.currentAddress
+            if (showProgress) PodsRepository.markReading(address)
             if (current == normalized && currentDevice != null) {
                 if (!silentProbe) {
                     requestedSilentProbe = false

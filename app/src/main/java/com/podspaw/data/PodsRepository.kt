@@ -34,6 +34,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** Silence, a late packet or just one charging bud cannot dismiss the case. */
+internal fun BleProximityStatus.closedWithBudsInside(position: BudPosition): Boolean =
+    lidReliable && !delayed && !lidOpen && !leftInEar && !rightInEar &&
+        (position == BudPosition.INSIDE || position == BudPosition.UNKNOWN && leftCharging && rightCharging)
+
 /**
  * Single source of truth for PodsPaw UI state.
  * Every user-facing control mutation emits its corresponding real AACP packet
@@ -61,6 +66,7 @@ object PodsRepository {
     private var batteryExpiry: Job? = null
     private var nextExpiry: Long? = null
     private var batteries = BatteryReadingMerger()
+    private val standbyEvidence = CaseStandbyEvidence()
 
     internal var elapsedMs: () -> Long = {
         runCatching { android.os.SystemClock.elapsedRealtime() }.getOrElse { System.nanoTime() / 1_000_000 }
@@ -71,6 +77,7 @@ object PodsRepository {
         batteryExpiry?.cancel()
         nextExpiry = null
         batteries = BatteryReadingMerger()
+        standbyEvidence.reset()
     }
 
     @Synchronized
@@ -80,7 +87,8 @@ object PodsRepository {
         val left = batteries.reading(BatteryComponent.LEFT, now)
         val right = batteries.reading(BatteryComponent.RIGHT, now)
         val case = batteries.reading(BatteryComponent.CASE, now)
-        val deadline = batteries.nextChange(now)
+        val standbyUntil = _state.value.caseStandbyUntil?.takeIf { it > now }
+        val deadline = listOfNotNull(batteries.nextChange(now), standbyUntil).minOrNull()
         if (deadline != nextExpiry || batteryExpiry?.isActive != true) {
             batteryExpiry?.cancel()
             nextExpiry = deadline
@@ -98,7 +106,9 @@ object PodsRepository {
             }
         }
         val before = _state.value
-        _state.update { it.copy(leftBattery = left, rightBattery = right, caseBattery = case) }
+        _state.update {
+            it.copy(leftBattery = left, rightBattery = right, caseBattery = case, caseStandbyUntil = standbyUntil)
+        }
         if (before.caseBattery != case && DiagnosticsLog.isEnabled) {
             DiagnosticsLog.log("Battery", "case=${case.percentage} history=${case.historical} nextMs=${deadline?.minus(now)}")
         }
@@ -479,6 +489,15 @@ object PodsRepository {
     }
 
     @Synchronized
+    internal fun markReading(address: String) {
+        _state.update { state ->
+            if (state.deviceAddress != address || state.previewDemoMode || state.aacpConnected ||
+                state.links.caseDismissed || state.links.reading
+            ) state else state.copy(links = state.links.copy(reading = true))
+        }
+    }
+
+    @Synchronized
     fun finishReading(address: String, failed: Boolean) {
         if (state.value.deviceAddress != address || state.value.previewDemoMode) return
         val before = state.value
@@ -531,6 +550,11 @@ object PodsRepository {
         val left = batteries.reading(BatteryComponent.LEFT, now)
         val right = batteries.reading(BatteryComponent.RIGHT, now)
         val box = batteries.reading(BatteryComponent.CASE, now)
+        standbyEvidence.reset()
+        if (confirmedData) {
+            standbyEvidence.battery(initialReadings.map { it.first }, now)
+            if (initialEar?.position() == BudPosition.INSIDE) standbyEvidence.position(true, now)
+        }
         pendingLocalListeningMode = null
         pendingLocalListeningModeUntilMs = 0L
         _state.update {
@@ -541,6 +565,7 @@ object PodsRepository {
                     position = initialEar?.position() ?: BudPosition.UNKNOWN,
                 ),
                 earDetection = initialEar ?: EarDetectionState(leftKnown = false, rightKnown = false),
+                caseStandbyUntil = null,
                 leftBattery = left,
                 rightBattery = right,
                 caseBattery = box,
@@ -608,11 +633,27 @@ object PodsRepository {
         if (current.previewDemoMode || !status.address.equals(current.deviceAddress, true) &&
             current.deviceAddress != null && (current.aacpConnected || current.links.discovered)
         ) return
+        val links = current.links
+        val known = status.lidReliable && !status.delayed
+        val worn = !status.delayed && (status.leftInEar || status.rightInEar)
+        val dismiss = when {
+            (known && status.lidOpen) || worn || links.position == BudPosition.OUTSIDE -> false
+            status.closedWithBudsInside(links.position) && current.model.formFactor != AirPodsFormFactor.MAX -> true
+            else -> links.caseDismissed
+        }
+        if (worn || dismiss) standbyEvidence.reset() else if (known) standbyEvidence.cancelPair()
         _state.update { it.copy(
-            bleLidOpen = status.lidReliable && status.lidOpen,
+            caseStandbyUntil = if (known || worn) null else it.caseStandbyUntil,
+            bleLidOpen = known && status.lidOpen,
             bleExactPrecision = status.exactPrecision,
-            links = it.links.copy(lidKnown = status.lidReliable),
+            links = it.links.copy(
+                lidKnown = known,
+                caseDismissed = dismiss,
+                reading = !dismiss && it.links.reading,
+                discovered = !dismiss && it.links.discovered,
+            ),
         ) }
+        if (current.caseAtRest != state.value.caseAtRest) notifyObserver()
         if (!current.aacpConnected && !current.links.discovered) return
         if (current.modelNumber == null && status.modelName == AirPodsModels.AirPodsPro3.name &&
             DeviceModelCache.lookupModelId(AppSettings.deviceModelsByAddress.value, current.deviceAddress) == null
@@ -673,6 +714,7 @@ object PodsRepository {
 
     @Synchronized
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE, keepCaseHistory: Boolean = false) {
+        standbyEvidence.reset()
         if (keepCaseHistory && reason == DisconnectReason.NONE) {
             batteries.endDirect(disconnected = true)
         } else {
@@ -687,6 +729,7 @@ object PodsRepository {
                 connectionState = ConnectionState.DISCONNECTED,
                 disconnectReason = reason,
                 links = BluetoothLinks(),
+                caseStandbyUntil = null,
                 bleLidOpen = false,
                 bleExactPrecision = false,
                 aacpConnected = false,
@@ -714,6 +757,11 @@ object PodsRepository {
 
     @Synchronized
     fun updateBatteries(readings: List<BatteryReading>, observedMs: Long = elapsedMs()) {
+        standbyEvidence.battery(readings, observedMs)
+        if (state.value.caseStandbyUntil != null && readings.any {
+                (it.component == BatteryComponent.LEFT || it.component == BatteryComponent.RIGHT) && !it.isCharging
+            }
+        ) _state.update { it.copy(caseStandbyUntil = null) }
         readings.forEach { batteries.record(it, BatteryReadingMerger.Source.DIRECT, observedMs) }
         refreshReadings()
     }
@@ -729,8 +777,21 @@ object PodsRepository {
         val before = state.value
         if (before.previewDemoMode || !before.aacpConnected) return
         val position = ear.position(before.links.position)
+        val now = elapsedMs()
+        val inside = ear.position() == BudPosition.INSIDE && !ear.leftInEar && !ear.rightInEar
+        val suggestStandby = standbyEvidence.position(inside, now) &&
+            before.model.id == AirPodsModels.AirPodsPro3.id && !before.bleLidOpen && !before.caseAtRest
         _state.update { old ->
-            old.copy(earDetection = ear).withLinkState(old.links.copy(position = position))
+            val until = when {
+                !inside -> null
+                suggestStandby -> now + CaseStandbyEvidence.STANDBY_MS
+                else -> old.caseStandbyUntil
+            }
+            old.copy(earDetection = ear, caseStandbyUntil = until).withLinkState(old.links.copy(position = position))
+        }
+        if (suggestStandby) {
+            DiagnosticsLog.log("Pods", "Temporary in-case standby from paired position reports")
+            refreshReadings()
         }
         // A final removal can pause the current track before the media controller is reset.
         val wasPlayingTarget = before.mediaAvailable && position == BudPosition.INSIDE
@@ -738,7 +799,7 @@ object PodsRepository {
             onEarDetectionEvent?.invoke(ear)
         }
         syncMedia(before)
-        if (position != before.links.position) notifyObserver()
+        if (position != before.links.position || before.caseAtRest != state.value.caseAtRest) notifyObserver()
     }
 
     fun updateCompatibilityState(rootless: Boolean, hiddenApi: Boolean) {
@@ -797,6 +858,8 @@ object PodsRepository {
                     ppeWorkspaceProtection = false,
                     crownRotationReversed = false,
                 ),
+                links = it.links.copy(caseDismissed = false),
+                caseStandbyUntil = null,
                 previewDemoMode = true,
             )
         }

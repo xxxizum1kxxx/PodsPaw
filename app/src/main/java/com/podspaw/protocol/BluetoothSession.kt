@@ -87,9 +87,11 @@ internal class BluetoothSession {
         disconnectedAt = now
     }
 
+    fun isCurrentSample(ticket: Long, sample: Long): Boolean = ticket == generation && sample > disconnectedAt
+
     /** The scanner already checked identity. A timed-out foreground probe may have released its target. */
     fun acceptHint(address: String, ticket: Long, sample: Long, visible: Boolean, connected: Boolean): Boolean {
-        if (ticket != generation || suppressed || !visible || connected || sample <= disconnectedAt) return false
+        if (!isCurrentSample(ticket, sample) || suppressed || !visible || connected) return false
         if (target != null && target != address) return false
         val previous = lastHint
         if (previous == null || previous.first != address || sample - previous.second > 12_000L) {

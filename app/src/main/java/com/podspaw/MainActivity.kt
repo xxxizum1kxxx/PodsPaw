@@ -563,6 +563,19 @@ private fun DashboardAudioUnavailableZhPreview() {
     )
 }
 
+@Preview(name = "Reading case", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Reading case ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardReadingCasePreview() {
+    PreviewShell(
+        sampleConnectingState().copy(
+            connectionState = ConnectionState.DISCONNECTED,
+            links = BluetoothLinks(reading = true),
+        ),
+        dark = false,
+    )
+}
+
 @Preview(name = "Open case", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun DashboardOpenCasePreview() {
@@ -578,6 +591,40 @@ private fun DashboardOpenCasePreview() {
             earDetection = EarDetectionState(leftInCase = true, rightInCase = true),
         ),
         dark = false,
+        tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "In-case standby", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "In-case standby ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardInCaseStandbyPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            connectionState = ConnectionState.DISCONNECTED,
+            links = BluetoothLinks(position = BudPosition.INSIDE, music = true),
+            earDetection = EarDetectionState(leftInCase = true, rightInCase = true),
+            caseStandbyUntil = 5_000L,
+        ),
+        dark = true,
+    )
+}
+
+@Preview(name = "Closed case", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Closed case ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardClosedCasePreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            connectionState = ConnectionState.DISCONNECTED,
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            earDetection = EarDetectionState(leftInCase = true, rightInCase = true),
+            links = BluetoothLinks(position = BudPosition.INSIDE, music = true, lidKnown = true, caseDismissed = true),
+        ),
+        dark = true,
         tab = PodsTab.PODS,
     )
 }

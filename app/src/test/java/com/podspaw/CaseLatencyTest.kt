@@ -1,0 +1,324 @@
+package com.podspaw
+
+import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.BudPosition
+import com.podspaw.data.PodsRepository
+import com.podspaw.data.closedWithBudsInside
+import com.podspaw.feature.dashboard.toBatteryBentoSlice
+import com.podspaw.feature.dashboard.toHeroStageSlice
+import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.BatteryStatus
+import com.podspaw.protocol.BleProximityStatus
+import com.podspaw.protocol.BluetoothSession
+import com.podspaw.protocol.EarDetectionState
+import com.podspaw.protocol.atDelivery
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+class CaseLatencyTest {
+    private val repo = PodsRepository
+    private val originalClock = repo.elapsedMs
+    private val address = "A"
+    private val inside = EarDetectionState(leftInCase = true, rightInCase = true)
+    private val data get() = repo.state.value
+    private var now = 10_000L
+
+    @Before fun setUp() {
+        repo.onDisconnected()
+        repo.elapsedMs = { now }
+        repo.selectTarget(address, "AirPods Pro 3")
+    }
+
+    @After fun tearDown() {
+        repo.onDisconnected()
+        repo.elapsedMs = originalClock
+    }
+
+    private fun report(open: Boolean) = BleProximityStatus(
+        address, "AirPods Pro 3", 100, 100, 82,
+        leftCharging = true, rightCharging = true, caseCharging = false,
+        leftInEar = false, rightInEar = false,
+        lidOpen = open, exactPrecision = true, sampleMs = now,
+    )
+
+    private val charging = listOf(
+        BatteryReading(BatteryComponent.LEFT, 100, BatteryStatus.CHARGING),
+        BatteryReading(BatteryComponent.RIGHT, 100, BatteryStatus.CHARGING),
+        BatteryReading(BatteryComponent.CASE, 82, BatteryStatus.NOT_CHARGING),
+    )
+
+    private fun receiveData(model: com.podspaw.protocol.AirPodsModelSpec = AirPodsModels.AirPodsPro3) {
+        repo.onConnected(
+            model.name, address, model, confirmedData = true,
+            initialReadings = charging.map { it to now },
+            initialEar = inside,
+        )
+    }
+
+    @Test fun foregroundPresenceGivesFeedbackBeforeDirectDataWithoutClaimingSuccess() {
+        // Pixel 10 Pro, three openings. Offsets from the system link to read and first battery.
+        for ((start, firstBattery) in listOf(68L to 691L, 43L to 912L, 30L to 681L)) {
+            val origin = now
+            repo.markReading("other")
+            assertFalse(data.links.reading)
+            now = origin + start
+            repo.markReading(address)
+            assertEquals(R.string.status_reading, data.toHeroStageSlice().statusLabel)
+            assertTrue(data.toHeroStageSlice().pending)
+            assertFalse(data.aacpConnected || data.mediaAvailable)
+            now = origin + firstBattery
+            receiveData()
+            repo.markReading(address)
+            assertEquals(R.string.status_data_ready, data.toHeroStageSlice().statusLabel)
+            assertFalse(data.links.reading || data.mediaAvailable)
+            assertEquals("82%", data.caseBattery.percentage)
+            repo.onDisconnected()
+            now += 10_000L
+        }
+    }
+
+    @Test fun verifiedCloseCollapsesCaseBeforeAndroidReleasesAudioAndSurvivesLateReplies() {
+        receiveData()
+        repo.updateLinks { it.copy(music = true, routed = true, discovered = true) }
+        repo.onBleProximityUpdate(report(true))
+        now += 3000
+        repo.onBleProximityUpdate(report(false))
+        assertEquals(R.string.status_case_closed, data.toHeroStageSlice().statusLabel)
+        assertFalse(data.toHeroStageSlice().dataOnly || data.toHeroStageSlice().pending)
+        assertEquals(R.string.open_case_for_battery, data.toHeroStageSlice().controlHint)
+        val battery = data.toBatteryBentoSlice()
+        assertFalse(battery.leftBattery.isAvailable || battery.rightBattery.isAvailable)
+        assertTrue(battery.caseBattery.historical)
+        assertEquals("82%", battery.caseBattery.percentage)
+        assertTrue(data.aacpConnected && data.links.music && data.links.routed)
+        assertFalse(data.mediaAvailable || data.acceptsControl(data.links.sessionId))
+        // Neither an in-case refresh nor the end of the lid freshness window reopens the card.
+        repo.updateEarDetection(inside)
+        repo.onLidUnknown(address)
+        repo.finishReading(address, failed = false)
+        repo.markReading(address)
+        assertEquals(R.string.status_case_closed, data.toHeroStageSlice().statusLabel)
+        repo.onDisconnected(keepCaseHistory = true)
+        assertEquals(R.string.status_disconnected, data.toHeroStageSlice().statusLabel)
+        assertTrue(data.caseBattery.historical)
+    }
+
+    @Test fun fastReopenReusesTheExistingReadAndNeverRequestsMusic() {
+        val session = BluetoothSession().apply { begin(address) }
+        repo.updateLinks { BluetoothLinks(reading = true, discovered = true) }
+        assertTrue(session.observeLid(true))
+        repo.onBleProximityUpdate(report(true))
+        assertEquals("82%", data.caseBattery.percentage)
+        assertFalse(data.aacpConnected)
+        now += 200
+        assertFalse(session.observeLid(false))
+        repo.onBleProximityUpdate(report(false))
+        receiveData()
+        assertTrue(data.links.caseDismissed)
+        now += 200
+        assertTrue(session.observeLid(true))
+        repo.onBleProximityUpdate(report(true))
+        assertFalse(session.observeLid(true))
+        assertFalse(data.links.caseDismissed)
+        assertTrue(data.toHeroStageSlice().dataOnly)
+        assertFalse(data.toBatteryBentoSlice().caseBattery.historical)
+        assertFalse(session.requestAudio(now, false))
+    }
+
+    @Test fun uncertainLidSilenceAndDelayedPacketsCannotDismissAnOpenCase() {
+        receiveData()
+        repo.onBleProximityUpdate(report(true))
+        repo.onLidUnknown(address)
+        assertFalse(data.links.caseDismissed)
+        for (sample in listOf(
+            report(false).copy(lidReliable = false),
+            report(false).copy(leftInEar = true),
+            report(false).copy(address = "other"),
+            requireNotNull(report(false).atDelivery(now + 5100)),
+        )) {
+            repo.onBleProximityUpdate(sample)
+            assertFalse(data.links.caseDismissed)
+            assertEquals(R.string.status_data_ready, data.toHeroStageSlice().statusLabel)
+        }
+    }
+
+    @Test fun firstCloseRequiresBothBudsAndTrustworthyCurrentEvidence() {
+        val close = report(false)
+        assertTrue(close.closedWithBudsInside(BudPosition.UNKNOWN))
+        assertFalse(close.closedWithBudsInside(BudPosition.OUTSIDE))
+        assertFalse(close.copy(rightCharging = false).closedWithBudsInside(BudPosition.UNKNOWN))
+        assertFalse(close.copy(leftCharging = false).closedWithBudsInside(BudPosition.UNKNOWN))
+        assertFalse(close.copy(rightInEar = true).closedWithBudsInside(BudPosition.INSIDE))
+        assertFalse(close.copy(delayed = true).closedWithBudsInside(BudPosition.INSIDE))
+        assertTrue(close.copy(leftCharging = false, rightCharging = false).closedWithBudsInside(BudPosition.INSIDE))
+    }
+
+    @Test fun outsideBudTakesPriorityAndPreviousSessionScansCannotReopen() {
+        receiveData()
+        repo.updateLinks { it.copy(music = true, routed = true) }
+        repo.onBleProximityUpdate(report(false))
+        assertTrue(data.links.caseDismissed)
+        repo.updateEarDetection(inside.copy(rightInCase = false, rightInEar = true))
+        assertEquals(BudPosition.OUTSIDE, data.links.position)
+        assertTrue(data.mediaAvailable)
+        repo.onBleProximityUpdate(report(false))
+        assertFalse(data.links.caseDismissed)
+        assertTrue(data.mediaAvailable)
+        val session = BluetoothSession().apply { begin(address) }
+        val previous = session.generation
+        session.markDisconnected(now)
+        session.invalidate()
+        assertFalse(session.isCurrentSample(previous, now + 10))
+        assertFalse(session.isCurrentSample(session.generation, now - 1))
+        assertTrue(session.isCurrentSample(session.generation, now + 1))
+    }
+
+    private fun pairAfterRest() {
+        now += 1_300
+        repo.updateEarDetection(inside)
+        now += 165
+        repo.updateEarDetection(inside)
+    }
+
+    @Test fun replayInCaseReportsFromThreePixelCyclesKeepsStandbyIndependentOfRealLinks() {
+        // Milliseconds from first direct battery reply. Negative entries are battery refreshes.
+        val cycles = listOf(
+            listOf(39, -3056, 3065, 18760, 19236),
+            listOf(14, 1464, 1622, -3171, 3179),
+            listOf(19, -3071, 3095, 23925, 24042),
+        )
+        for ((index, events) in cycles.withIndex()) {
+            val origin = now
+            receiveData()
+            val music = index != 1
+            repo.updateLinks { it.copy(music = music, routed = music) }
+            val hit = if (index == 1) 1622 else events.last()
+            for (event in events) {
+                now = origin + kotlin.math.abs(event)
+                if (event < 0) repo.updateBatteries(charging) else repo.updateEarDetection(inside)
+                val expected = now - origin >= hit
+                assertEquals("cycle $index at $event", expected, data.caseAtRest)
+                assertFalse(data.links.caseDismissed || data.links.lidKnown || data.mediaAvailable)
+                assertTrue(data.aacpConnected)
+                assertEquals(music, data.links.music)
+                assertEquals(music, data.links.routed)
+                assertTrue(data.leftBattery.isAvailable && data.rightBattery.isAvailable)
+                assertEquals(expected, data.toBatteryBentoSlice().caseBattery.historical)
+            }
+            assertEquals(R.string.status_case_standby, data.toHeroStageSlice().statusLabel)
+            repo.onDisconnected(keepCaseHistory = true)
+            assertFalse(data.caseAtRest)
+            now += 12_000
+        }
+    }
+
+    @Test fun explicitLidAndOutsideEvidenceSupersedeTemporaryStandby() {
+        receiveData()
+        pairAfterRest()
+        assertTrue(data.caseAtRest)
+        repo.onBleProximityUpdate(report(true))
+        assertFalse(data.caseAtRest)
+        assertTrue(data.bleLidOpen)
+        pairAfterRest()
+        assertFalse(data.caseAtRest)
+        receiveData()
+        repo.onLidUnknown(address)
+        pairAfterRest()
+        assertTrue(data.caseAtRest)
+        repo.updateEarDetection(inside.copy(leftInCase = false))
+        assertFalse(data.caseAtRest)
+        assertTrue(data.displayLeftBattery.isAvailable)
+        receiveData()
+        pairAfterRest()
+        repo.onBleProximityUpdate(report(false))
+        assertTrue(data.links.caseDismissed)
+        assertNull(data.caseStandbyUntil)
+        assertEquals(R.string.status_case_closed, data.toHeroStageSlice().statusLabel)
+    }
+
+    @Test fun aRecentOpenCancelsTheCurrentPairButNotANewOneAfterRadioSilence() {
+        receiveData()
+        now += 1_200
+        repo.updateEarDetection(inside)
+        repo.onBleProximityUpdate(report(true))
+        now += 120
+        repo.updateEarDetection(inside)
+        assertFalse(data.caseAtRest)
+        now += 3_600
+        repo.onLidUnknown(address)
+        assertFalse(data.caseAtRest)
+        pairAfterRest()
+        assertTrue(data.caseAtRest)
+        assertFalse(data.links.caseDismissed)
+        repo.onBleProximityUpdate(report(true))
+        assertFalse(data.caseAtRest)
+    }
+
+    @Test fun newWearOrChargingEvidenceRetractsTheHintWithoutRoutingAudio() {
+        receiveData()
+        pairAfterRest()
+        assertTrue(data.caseAtRest)
+        repo.updateBatteries(listOf(charging.first().copy(status = BatteryStatus.NOT_CHARGING)))
+        assertFalse(data.caseAtRest)
+        assertFalse(data.mediaAvailable)
+        repo.onBleProximityUpdate(report(false))
+        assertTrue(data.links.caseDismissed)
+        repo.onBleProximityUpdate(report(false).copy(lidReliable = false, leftInEar = true))
+        assertFalse(data.caseAtRest)
+        assertFalse(data.mediaAvailable)
+    }
+
+    @Test fun ordinaryPlacementRefreshAndOtherModelsDoNotLookLikeStandby() {
+        receiveData()
+        repo.updateEarDetection(inside.copy(leftInCase = false))
+        pairAfterRest()
+        assertFalse(data.caseAtRest)
+        now += 2_000
+        repo.updateEarDetection(inside)
+        now += 100
+        repo.updateBatteries(charging)
+        now += 100
+        repo.updateEarDetection(inside)
+        assertFalse(data.caseAtRest)
+        repo.updateBatteries(charging.drop(1))
+        pairAfterRest()
+        assertFalse(data.caseAtRest)
+        receiveData(AirPodsModels.AirPodsPro2USBC)
+        pairAfterRest()
+        assertFalse(data.caseAtRest)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun standbyRetractsAutomaticallyAfterFiveSecondsWithoutAnyNewEvidence() = runTest {
+        val previousScope = repo.expiryScope
+        try {
+            repo.expiryScope = this
+            repo.elapsedMs = { testScheduler.currentTime }
+            receiveData()
+            advanceTimeBy(1_300)
+            repo.updateEarDetection(inside)
+            advanceTimeBy(180)
+            repo.updateEarDetection(inside)
+            advanceTimeBy(4_999)
+            runCurrent()
+            assertTrue(data.caseAtRest)
+            advanceTimeBy(1)
+            runCurrent()
+            assertFalse(data.caseAtRest)
+            assertEquals(R.string.status_data_ready, data.toHeroStageSlice().statusLabel)
+            assertFalse(data.displayCaseBattery.historical)
+        } finally {
+            repo.onDisconnected()
+            repo.expiryScope = previousScope
+            repo.elapsedMs = originalClock
+        }
+    }
+}

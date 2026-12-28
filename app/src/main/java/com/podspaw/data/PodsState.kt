@@ -69,6 +69,8 @@ data class BluetoothLinks(
     val routed: Boolean = false,
     val lidKnown: Boolean = false,
     val sessionId: Long = 0,
+    // Presentation only. A verified close need not coincide with the Android disconnect.
+    val caseDismissed: Boolean = false,
 )
 
 @Immutable
@@ -105,7 +107,18 @@ data class PodsUiState(
     val rootlessSupported: Boolean = false,
     val hiddenApiExempted: Boolean = false,
     val previewDemoMode: Boolean = false,
+    // A short, reversible visual hint. Only a fresh lid report may set links.caseDismissed.
+    val caseStandbyUntil: Long? = null,
 ) {
+    val caseAtRest: Boolean get() = !isConnected && !previewDemoMode && (links.caseDismissed || caseStandbyUntil != null)
+
+    val displayLeftBattery: BatteryReading
+        get() = if (caseAtRest) leftBattery.copy(status = BatteryStatus.DISCONNECTED) else leftBattery
+    val displayRightBattery: BatteryReading
+        get() = if (caseAtRest) rightBattery.copy(status = BatteryStatus.DISCONNECTED) else rightBattery
+    val displayCaseBattery: BatteryReading
+        get() = if (caseAtRest && caseBattery.isAvailable) caseBattery.copy(historical = true) else caseBattery
+
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
 
     val dataOnly: Boolean get() = aacpConnected && !isConnected
@@ -121,7 +134,11 @@ data class PodsUiState(
             usable && next.music -> ConnectionState.CONNECTED
             else -> ConnectionState.DISCONNECTED
         }
-        return copy(links = next, connectionState = connection)
+        val links = if (usable && next.caseDismissed) next.copy(caseDismissed = false) else next
+        return copy(
+            links = links, connectionState = connection,
+            caseStandbyUntil = caseStandbyUntil.takeUnless { usable || next.sessionId != this.links.sessionId },
+        )
     }
 
     fun acceptsControl(session: Long): Boolean =

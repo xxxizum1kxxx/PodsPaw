@@ -11,6 +11,10 @@
     <string name="status_connected">Connected</string>
     <string name="status_connecting">Connecting</string>
     <string name="status_data_ready">Data connected</string>
+    <string name="open_case_for_battery">Open the case to check battery levels.</string>
+    <string name="status_case_standby">Standby</string>
+    <string name="reading_battery_hint">Battery levels will update automatically.</string>
+    <string name="status_case_closed">Case closed</string>
     <string name="status_audio_ready">Audio ready</string>
     <string name="status_calls_ready">Calls connected</string>
     <string name="status_nearby">Nearby</string>

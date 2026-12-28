@@ -144,6 +144,7 @@ import kotlin.math.roundToInt
 internal data class HeroStageSlice(
     val statusLabel: Int,
     val controlHint: Int?,
+    val caseAtRest: Boolean,
     val dataOnly: Boolean,
     val positionLabel: Int,
     val pending: Boolean,
@@ -201,14 +202,15 @@ internal data class EntryPortalSlice(
 internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice = HeroStageSlice(
     statusLabel = connectionLabel,
     controlHint = audioControlHint,
-    dataOnly = dataOnly && (links.position != com.podspaw.data.BudPosition.OUTSIDE ||
+    caseAtRest = caseAtRest,
+    dataOnly = dataOnly && !caseAtRest && (links.position != com.podspaw.data.BudPosition.OUTSIDE ||
         !links.musicUnavailable && !links.requestingMusic),
     positionLabel = when (links.position) {
         com.podspaw.data.BudPosition.INSIDE -> R.string.buds_in_case
         com.podspaw.data.BudPosition.UNKNOWN -> R.string.buds_position_pending
         com.podspaw.data.BudPosition.OUTSIDE -> R.string.audio_standby
     },
-    pending = links.requestingMusic || (links.reading && !links.music && !links.calls),
+    pending = !caseAtRest && (links.requestingMusic || (links.reading && !links.music && !links.calls)),
     connectionState = connectionState,
     isConnected = isConnected,
     disconnectReason = disconnectReason,
@@ -229,9 +231,9 @@ internal fun PodsUiState.toListeningModeSlice(): ListeningModeSlice = ListeningM
 
 internal fun PodsUiState.toBatteryBentoSlice(): BatteryBentoSlice = BatteryBentoSlice(
     formFactor = model.formFactor,
-    leftBattery = leftBattery,
-    rightBattery = rightBattery,
-    caseBattery = caseBattery,
+    leftBattery = displayLeftBattery,
+    rightBattery = displayRightBattery,
+    caseBattery = displayCaseBattery,
 )
 
 internal fun AutoEqUiState.toQuickAutoEqSlice(): QuickAutoEqSlice = QuickAutoEqSlice(
@@ -575,6 +577,7 @@ private fun CalmModeStageSection(compact: Boolean) {
     }
 
     val slotPhase = when {
+        slice.caseAtRest -> HeroSlotPhase.RESTING
         slice.isConnected && supportedModes.isNotEmpty() -> HeroSlotPhase.CONNECTED
         slice.dataOnly -> HeroSlotPhase.DATA
         isConnecting -> HeroSlotPhase.CONNECTING
@@ -656,8 +659,8 @@ private fun CalmModeStageSection(compact: Boolean) {
                     label = "heroSlotPhase",
                 ) { phase ->
                     when (phase) {
-                        HeroSlotPhase.DATA -> Text(
-                            text = stringResource(slice.positionLabel),
+                        HeroSlotPhase.RESTING, HeroSlotPhase.DATA -> Text(
+                            text = stringResource(if (phase == HeroSlotPhase.RESTING) R.string.buds_in_case else slice.positionLabel),
                             style = MaterialTheme.typography.labelLarge,
                             color = scheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -711,7 +714,7 @@ private fun CalmModeStageSection(compact: Boolean) {
         }
 
         when (slotPhase) {
-            HeroSlotPhase.DATA -> Text(
+            HeroSlotPhase.RESTING, HeroSlotPhase.DATA -> Text(
                 text = stringResource(slice.controlHint ?: R.string.take_out_for_audio),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
@@ -721,7 +724,11 @@ private fun CalmModeStageSection(compact: Boolean) {
             HeroSlotPhase.CONNECTED -> AdaptiveStrengthSliderStrip(compact = tightHero)
             HeroSlotPhase.CONNECTING -> {
                 Text(
-                    text = stringResource(slice.controlHint ?: if (slice.pending) slice.statusLabel else R.string.connecting_desc),
+                    text = stringResource(slice.controlHint ?: when {
+                        slice.statusLabel == R.string.status_reading -> R.string.reading_battery_hint
+                        slice.pending -> slice.statusLabel
+                        else -> R.string.connecting_desc
+                    }),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -755,6 +762,7 @@ private fun CalmModeStageSection(compact: Boolean) {
 }
 
 private enum class HeroSlotPhase {
+    RESTING,
     DATA,
     DISCONNECTED,
     CONNECTING,

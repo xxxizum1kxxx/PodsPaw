@@ -40,6 +40,7 @@ import com.podspaw.data.DisconnectReason
 import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.closedWithBudsInside
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
 import com.podspaw.protocol.BluetoothAacpClient
@@ -267,18 +268,20 @@ class PodsService : Service() {
             }
             session.begin(address, user = manual)
             PodsRepository.selectTarget(address, device.name)
-            PodsRepository.updateLinks { it.copy(sessionId = SystemClock.elapsedRealtimeNanos()) }
+            PodsRepository.updateLinks {
+                it.copy(sessionId = SystemClock.elapsedRealtimeNanos(), caseDismissed = false)
+            }
         }
         rememberDevice(device)
         return true
     }
 
-    private fun readDevice(device: BluetoothDevice, silent: Boolean) {
+    private fun readDevice(device: BluetoothDevice, silent: Boolean, presence: Boolean = false) {
         if (!prepare(device)) return
-        if (!silent && !PodsRepository.state.value.aacpConnected) {
-            PodsRepository.updateLinks { it.copy(reading = true) }
-        }
-        aacpClient.connect(device, silentProbe = silent)
+        // A selected device actually appeared. Give foreground feedback even if its first
+        // direct reply is still in flight. Startup probes and background wakes stay silent.
+        val showProgress = !silent || (presence && PodsPawApplication.hasVisibleActivity)
+        aacpClient.connect(device, silentProbe = silent, showProgress = showProgress)
     }
 
     private fun releaseIfIdle() {
@@ -292,8 +295,12 @@ class PodsService : Service() {
             if (PodsPawApplication.hasVisibleActivity && state.aacpConnected) return@launch
             if (!session.releaseIdle(ticket, state.links.music || state.links.calls, state.bleLidOpen)) return@launch
             aacpClient.cancel(address)
-            PodsRepository.finishReading(address, failed = false)
-            PodsRepository.updateLinks { it.copy(discovered = false) }
+            if (state.links.caseDismissed) {
+                PodsRepository.onDisconnected(keepCaseHistory = true)
+            } else {
+                PodsRepository.finishReading(address, failed = false)
+                PodsRepository.updateLinks { it.copy(discovered = false) }
+            }
             syncSurface()
         }
     }
@@ -316,10 +323,12 @@ class PodsService : Service() {
 
     private fun proximity(scan: BleProximityStatus, ticket: Long) {
         fun trace(reason: String) = traceDelivery(session.generation, reason)
-        if (session.generation != ticket) return trace("oldSession")
+        val sample = scan.sampleMs ?: return trace("undated")
+        if (!session.isCurrentSample(ticket, sample)) return trace("oldSession")
         val status = scan.atDelivery(SystemClock.elapsedRealtime()) ?: return trace("expiredAtDelivery")
+        if (status.delayed && PodsRepository.state.value.links.caseDismissed) return trace("afterClose")
         if (status.delayed && !session.acceptHint(
-                status.address, ticket, status.sampleMs ?: return trace("undatedHint"),
+                status.address, ticket, sample,
                 PodsPawApplication.hasVisibleActivity, PodsRepository.state.value.aacpConnected,
             )
         ) return trace("ignoredLateHint")
@@ -329,6 +338,8 @@ class PodsService : Service() {
             if (!status.lidReliable || !session.observeLid(status.lidOpen)) return trace("suppressed")
             session.invalidate()
         }
+        val closedInCase = status.closedWithBudsInside(PodsRepository.state.value.links.position)
+        if (session.target == null && closedInCase) return trace("idleClosed")
         if (!prepare(device)) return trace("notEligible")
         val openEdge = if (status.lidReliable) {
             uncertainProbe = false
@@ -340,7 +351,7 @@ class PodsService : Service() {
             uncertainProbe = true
             readDevice(device, silent = true)
         }
-        val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading
+        val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading && !closedInCase
         if (openEdge || foregroundSample) PodsRepository.updateLinks { it.copy(discovered = true) }
         val previous = PodsRepository.state.value
         PodsRepository.onBleProximityUpdate(status)
@@ -356,7 +367,7 @@ class PodsService : Service() {
             )
         ) {
             trace("silentHintRetry")
-            readDevice(device, silent = true)
+            readDevice(device, silent = true, presence = true)
         }
         if (openEdge) readDevice(device, silent = false)
         if ((!status.lidReliable || !status.lidOpen) && idleJob?.isActive != true) releaseIfIdle()
@@ -640,7 +651,9 @@ class PodsService : Service() {
             isAutoConnectEnabled = ::enabled,
             onProfilesChanged = ::profilesChanged,
             onConnectDevice = { address -> resolveDevice(address)?.let { readDevice(it, silent = true) } },
-            onSilentProbeDevice = { address -> resolveDevice(address)?.let { readDevice(it, silent = true) } },
+            onSilentProbeDevice = { address ->
+                resolveDevice(address)?.let { readDevice(it, silent = true, presence = true) }
+            },
             onDisconnectDevice = { address ->
                 if (deliveryCounts.isNotEmpty()) DiagnosticsLog.log("BLE", "delivery=$deliveryRound $deliveryCounts")
                 cancelManualReconnectTimeout()
