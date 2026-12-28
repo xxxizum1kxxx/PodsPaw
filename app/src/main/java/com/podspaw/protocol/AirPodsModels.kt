@@ -278,6 +278,13 @@ internal object DeviceValueCache {
         return parse(serialized)[norm]
     }
 
+    fun remove(serialized: String, address: String?): String {
+        val norm = normalizeAddress(address) ?: return serialized
+        val map = parse(serialized)
+        if (map.remove(norm) == null) return serialized
+        return map.entries.joinToString(";") { "${it.key}=${it.value}" }
+    }
+
     fun upsert(serialized: String, address: String?, value: String): String {
         val norm = normalizeAddress(address) ?: return serialized
         val cleanValue = value.trim().replace("=", "").replace(";", "")

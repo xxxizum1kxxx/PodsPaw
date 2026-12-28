@@ -582,6 +582,33 @@ object PodsRepository {
         return AirPodsModels.guessByName(name)
     }
 
+    private fun PodsUiState.withoutDevice() = PodsUiState(
+        phoneBatteryLevel = phoneBatteryLevel, phoneBatteryCharging = phoneBatteryCharging,
+        rootlessSupported = rootlessSupported, hiddenApiExempted = hiddenApiExempted,
+        controls = ControlsConfig(
+            headGesturesEnabled = controls.headGesturesEnabled,
+            allowOffListeningMode = AppSettings.allowOffListeningMode.value,
+        ),
+    )
+
+    /** Forget only this pairing. A disconnect or a missing scan is insufficient evidence. */
+    @Synchronized
+    internal fun forgetDevice(address: String) {
+        if (address.isBlank()) return
+        for (key in listOf(AppSettings.deviceModelsByAddress, AppSettings.stereoModesByAddress)) {
+            AppSettings.set(key, DeviceValueCache.remove(key.value, address))
+        }
+        if (AppSettings.lastDeviceAddress.value.equals(address, ignoreCase = true)) {
+            AppSettings.set(AppSettings.lastDeviceAddress, "")
+            AppSettings.set(AppSettings.lastDeviceModel, "")
+            AppSettings.set(AppSettings.lastDeviceName, "")
+        }
+        val active = state.value
+        if (!active.previewDemoMode && active.deviceAddress.equals(address, ignoreCase = true)) {
+            onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
+        }
+    }
+
     @Synchronized
     fun selectTarget(address: String, name: String?) {
         val previous = state.value
@@ -590,11 +617,8 @@ object PodsRepository {
         clearReadings()
         val model = resolveInitialModel(address, name)
         _state.update {
-            PodsUiState(
+            it.withoutDevice().copy(
                 deviceAddress = address, deviceName = name ?: model.shortName, model = model,
-                phoneBatteryLevel = it.phoneBatteryLevel, phoneBatteryCharging = it.phoneBatteryCharging,
-                rootlessSupported = it.rootlessSupported, hiddenApiExempted = it.hiddenApiExempted,
-                controls = ControlsConfig(headGesturesEnabled = it.controls.headGesturesEnabled, allowOffListeningMode = it.controls.allowOffListeningMode),
             )
         }
         autoEq.onAirPodsConnectionChanged(false, null)
@@ -735,10 +759,14 @@ object PodsRepository {
         notifyObserver()
     }
 
+    @Synchronized
     fun cacheConfirmedModel(address: String?, modelNumber: String?) {
         val matched = AirPodsModels.findByModelNumber(modelNumber) ?: return
-        AppSettings.set(AppSettings.lastDeviceModel, matched.id)
         if (!address.isNullOrBlank()) {
+            // A silent probe can identify B while A is still the last published device.
+            if (address.equals(AppSettings.lastDeviceAddress.value, ignoreCase = true)) {
+                AppSettings.set(AppSettings.lastDeviceModel, matched.id)
+            }
             AppSettings.set(
                 AppSettings.deviceModelsByAddress,
                 DeviceModelCache.upsert(AppSettings.deviceModelsByAddress.value, address, matched.id),
@@ -881,8 +909,10 @@ object PodsRepository {
         }
         val caseHistory = batteries.reading(BatteryComponent.CASE, elapsedMs())
         resetListening()
-        val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
         _state.update {
+            if (reason == DisconnectReason.NO_PAIRED_DEVICE) {
+                return@update it.withoutDevice().copy(disconnectReason = reason)
+            }
             it.copy(
                 connectionState = ConnectionState.DISCONNECTED,
                 disconnectReason = reason,
@@ -892,8 +922,6 @@ object PodsRepository {
                 bleLidOpen = false,
                 bleExactPrecision = false,
                 aacpConnected = false,
-                deviceName = if (clearUnpairedIdentity) "" else it.deviceName,
-                deviceAddress = if (clearUnpairedIdentity) null else it.deviceAddress,
                 earDetection = EarDetectionState(),
                 leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
                 rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),

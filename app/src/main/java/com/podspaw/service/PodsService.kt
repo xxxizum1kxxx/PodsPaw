@@ -202,18 +202,21 @@ class PodsService : Service() {
                     }
                 }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
-                    if (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1) != BluetoothDevice.BOND_NONE) return
+                    val bond = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+                    val previous = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
+                    if (bond != BluetoothDevice.BOND_NONE &&
+                        !(bond == BluetoothDevice.BOND_BONDING && previous == BluetoothDevice.BOND_NONE)
+                    ) return
                     val address = extractBluetoothDevice(intent)?.address ?: return
                     if (session.target == address || PodsRepository.state.value.deviceAddress == address) {
                         disconnectActiveDevice()
                         session.invalidate()
-                        PodsRepository.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
+                    }
+                    synchronized(pendingDevicesByAddress) {
+                        pendingDevicesByAddress.remove(address.uppercase(Locale.US))
                     }
                     aacpClient.forget(address)
-                    if (AppSettings.lastDeviceAddress.value == address) {
-                        AppSettings.set(AppSettings.lastDeviceAddress, "")
-                        AppSettings.set(AppSettings.lastDeviceModel, "")
-                    }
+                    PodsRepository.forgetDevice(address)
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     val device = extractBluetoothDevice(intent)

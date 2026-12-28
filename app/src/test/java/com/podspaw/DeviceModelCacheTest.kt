@@ -4,6 +4,8 @@ import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.DeviceModelCache
+import com.podspaw.protocol.DeviceValueCache
+import com.podspaw.protocol.AirPodsDeviceInfo
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -13,9 +15,50 @@ class DeviceModelCacheTest {
 
     @After
     fun tearDown() {
+        PodsRepository.onDisconnected(com.podspaw.data.DisconnectReason.NO_PAIRED_DEVICE)
+        AppSettings.set(AppSettings.stereoModesByAddress, "")
+        AppSettings.set(AppSettings.lastDeviceName, "")
         AppSettings.set(AppSettings.deviceModelsByAddress, "")
         AppSettings.set(AppSettings.lastDeviceAddress, "")
         AppSettings.set(AppSettings.lastDeviceModel, "")
+    }
+
+    @Test
+    fun unpairingRetiresOnlyThatDevicesModelListeningAndIdentity() {
+        val a = "AA:BB:CC:11:22:33"
+        val b = "AA:BB:CC:11:22:44"
+        PodsRepository.onConnected("A", a, AirPodsModels.AirPodsPro3)
+        PodsRepository.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = "A3065", serialNumber = "test"))
+        PodsRepository.cacheConfirmedModel(b, "A3048")
+        assertEquals(AirPodsModels.AirPodsPro3.id, AppSettings.lastDeviceModel.value)
+        val modes = AppSettings.stereoModesByAddress
+        AppSettings.set(modes, DeviceValueCache.upsert(DeviceValueCache.upsert("", a, "2"), b, "3"))
+        PodsRepository.onDisconnected()
+        assertEquals("2", DeviceValueCache.lookup(modes.value, a))
+        PodsRepository.forgetDevice(a.lowercase())
+        assertEquals("", AppSettings.lastDeviceAddress.value)
+        assertEquals("", AppSettings.lastDeviceModel.value)
+        assertEquals("", AppSettings.lastDeviceName.value)
+        assertNull(PodsRepository.state.value.deviceAddress)
+        assertNull(PodsRepository.state.value.serialNumber)
+        assertNull(PodsRepository.state.value.modelNumber)
+        assertNull(DeviceModelCache.lookupModelId(AppSettings.deviceModelsByAddress.value, a))
+        assertNull(DeviceValueCache.lookup(modes.value, a))
+        assertEquals(AirPodsModels.AirPodsPro2USBC.id, DeviceModelCache.lookupModelId(AppSettings.deviceModelsByAddress.value, b))
+        assertEquals("3", DeviceValueCache.lookup(modes.value, b))
+        PodsRepository.selectTarget(a, "AirPods Pro")
+        assertEquals(AirPodsModels.AirPodsPro2USBC, PodsRepository.state.value.model)
+    }
+
+    @Test
+    fun unpairingANeighborDoesNotChangeTheCurrentSession() {
+        val a = "AA:BB:CC:11:22:33"
+        PodsRepository.onConnected("A", a, AirPodsModels.AirPodsPro3)
+        val before = PodsRepository.state.value
+        PodsRepository.forgetDevice("AA:BB:CC:11:22:44")
+        assertEquals(before, PodsRepository.state.value)
+        assertEquals(a, AppSettings.lastDeviceAddress.value)
+        assertEquals("A", AppSettings.lastDeviceName.value)
     }
 
     @Test
