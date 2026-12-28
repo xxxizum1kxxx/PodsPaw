@@ -216,6 +216,21 @@ internal fun pushSubDestination(
 internal fun popSubDestination(stack: List<SubDestination>): List<SubDestination> =
     if (stack.isEmpty()) stack else stack.dropLast(1)
 
+/** Drop device-only pages, including restored children, when the buds return to the case. */
+internal fun availableSubDestinations(
+    stack: List<SubDestination>,
+    controlsAvailable: Boolean,
+): List<SubDestination> {
+    if (controlsAvailable) return stack
+    return stack.takeWhile {
+        when (it) {
+            SubDestination.CONTROLS, SubDestination.HEAD_TRACKING,
+            SubDestination.STEM_TIMING, SubDestination.CALLS_AND_MIC -> false
+            else -> true
+        }
+    }
+}
+
 private val SubDestinationStackSaver = listSaver<List<SubDestination>, String>(
     save = { list -> list.map { it.name } },
     restore = { names ->
@@ -248,6 +263,10 @@ fun MainShell(
     }
     var navStack by rememberSaveable(stateSaver = SubDestinationStackSaver) {
         mutableStateOf(seedStack)
+    }
+    val controlsAvailable = rememberPodsSlice(PodsUiState::isConnected)
+    LaunchedEffect(controlsAvailable, navStack) {
+        if (!controlsAvailable) navStack = availableSubDestinations(navStack, false)
     }
     val subTransition = rememberSubNavTransitionState()
     val richHaptics = rememberRichHaptics()
@@ -338,12 +357,14 @@ fun MainShell(
     }
 
     val exitingDest = subTransition.exitingDestination
-    val renderStack = remember(navStack, exitingDest) {
-        if (exitingDest != null && navStack.lastOrNull() != exitingDest) {
+    val renderStack = remember(navStack, exitingDest, controlsAvailable) {
+        val visible = if (exitingDest != null && navStack.lastOrNull() != exitingDest) {
             navStack + exitingDest
         } else {
             navStack
         }
+        // Gate rendering immediately, including the outgoing page of an in-flight back gesture.
+        availableSubDestinations(visible, controlsAvailable)
     }
     val mainTabIsBeneath = renderStack.size == 1
 

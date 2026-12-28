@@ -1,6 +1,7 @@
 package com.podspaw
 
 import com.podspaw.ui.shell.SubDestination
+import com.podspaw.ui.shell.availableSubDestinations
 import com.podspaw.ui.shell.popSubDestination
 import com.podspaw.ui.shell.pushSubDestination
 import org.junit.Assert.assertEquals
@@ -8,6 +9,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationHierarchyTest {
+    @Test fun returningBudsClosesDevicePagesEvenWhenAndroidKeepsAudioConnected() {
+        val controls = SubDestination.CONTROLS
+        for (page in listOf(controls, SubDestination.HEAD_TRACKING, SubDestination.CALLS_AND_MIC, SubDestination.STEM_TIMING)) {
+            val stack = pushSubDestination(listOf(controls), page)
+            assertEquals(stack, availableSubDestinations(stack, controlsAvailable = true))
+            assertTrue(availableSubDestinations(stack, controlsAvailable = false).isEmpty())
+            assertTrue(availableSubDestinations(listOf(page), controlsAvailable = false).isEmpty())
+        }
+    }
+
+    @Test fun appSettingsAndOnboardingStayAccessibleWithoutEarbuds() {
+        for (page in listOf(
+            SubDestination.SETTINGS_APPEARANCE, SubDestination.SETTINGS_PLAYBACK,
+            SubDestination.SETTINGS_SYSTEM, SubDestination.ADVANCED_DIAGNOSTICS, SubDestination.ONBOARDING,
+        )) {
+            val stack = listOf(page)
+            assertEquals(stack, availableSubDestinations(stack, controlsAvailable = false))
+            assertEquals(stack, availableSubDestinations(stack + SubDestination.CONTROLS, controlsAvailable = false))
+        }
+    }
+
 
     @Test
     fun pushIgnoresNoneAndConsecutiveDuplicates() {

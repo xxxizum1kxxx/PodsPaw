@@ -332,6 +332,20 @@ private fun SettingsTabletZhPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.SETTINGS)
 }
 
+@Preview(name = "Controls after return ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun ControlsAfterReturnPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            connectionState = ConnectionState.DISCONNECTED,
+            links = BluetoothLinks(position = BudPosition.INSIDE, music = true, routed = true),
+            earDetection = EarDetectionState(leftInCase = true, rightInCase = true),
+        ),
+        dark = false,
+        stack = listOf(SubDestination.CONTROLS, SubDestination.HEAD_TRACKING),
+    )
+}
+
 @Preview(name = "Controls Phone Dark", widthDp = 412, heightDp = 915, showBackground = true)
 @Composable
 private fun ControlsPhoneDarkPreview() {
