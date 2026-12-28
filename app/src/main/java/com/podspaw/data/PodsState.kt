@@ -101,6 +101,7 @@ data class PodsUiState(
     val phoneBatteryCharging: Boolean = false,
     val earDetection: EarDetectionState = EarDetectionState(),
     val listeningMode: ListeningMode = ListeningMode.ANC,
+    val listeningSync: ListeningSync = ListeningSync(),
     val adaptiveStrength: Int = 50,
     val conversationalAwareness: Boolean = false,
     val personalizedVolume: Boolean = false,

@@ -130,8 +130,12 @@ object PodsRepository {
         pendingLocalListeningModeUntilMs = 0L
     }
 
+    @Synchronized
     fun setListeningMode(mode: ListeningMode, fromRemote: Boolean = false) {
-        if (!fromRemote && !_state.value.isConnected) return
+        if (!fromRemote && !state.value.canRequestMode(mode)) {
+            DiagnosticsLog.log("Listening", "Blocked $mode restriction=${state.value.ancRestriction}")
+            return
+        }
         val now = clockMs()
         if (fromRemote) {
             val pending = pendingLocalListeningMode
@@ -167,23 +171,10 @@ object PodsRepository {
         notifyObserver()
     }
 
+    @Synchronized
     fun cycleListeningMode() {
-        val current = _state.value
-        if (!current.isConnected) return
-        val mask = current.controls.listeningCycleMask
-        val allowOff = current.controls.allowOffListeningMode
-        val ordered = buildList {
-            if (allowOff && (mask and 0x01) != 0) add(ListeningMode.OFF)
-            if ((mask and 0x02) != 0) add(ListeningMode.ANC)
-            if ((mask and 0x04) != 0) add(ListeningMode.TRANSPARENCY)
-            if ((mask and 0x08) != 0) add(ListeningMode.ADAPTIVE)
-        }
-        val next = if (ordered.size >= 2) {
-            val idx = ordered.indexOf(current.listeningMode)
-            ordered[(idx + 1) % ordered.size]
-        } else {
-            current.listeningMode.next(allowOff = allowOff)
-        }
+        val current = state.value
+        val next = current.nextListeningMode(current.listeningMode) ?: return
         setListeningMode(next)
     }
 
@@ -232,6 +223,7 @@ object PodsRepository {
         DiagnosticsLog.log("Pods", "Chime volume → $clamped%")
     }
 
+    @Synchronized
     fun updateControls(transform: (ControlsConfig) -> ControlsConfig) {
         if (!_state.value.isConnected) return
         val before = _state.value.controls
@@ -251,7 +243,12 @@ object PodsRepository {
             after = after.copy(muteCallAction = if (after.endCallAction == 1) 0 else 1)
         }
 
-        _state.update { it.copy(controls = after) }
+        _state.update {
+            val sync = if (after.ancWithOneBud != before.ancWithOneBud) {
+                it.listeningSync.copy(oneBudKnown = it.previewDemoMode)
+            } else it.listeningSync
+            it.copy(controls = after, listeningSync = sync)
+        }
 
         if (after.listeningCycleMask != before.listeningCycleMask) {
             emitAacp(AacpPacketCodec.encodeListeningModeConfigMask(after.listeningCycleMask))
@@ -362,8 +359,16 @@ object PodsRepository {
                 setPpeWorkspaceProtection(enabled, fromRemote = true)
             ControlCommandId.ALLOW_OFF_OPTION ->
                 _state.update { it.copy(controls = it.controls.copy(allowOffListeningMode = enabled)) }
-            ControlCommandId.ONE_BUD_ANC_MODE ->
-                _state.update { it.copy(controls = it.controls.copy(ancWithOneBud = enabled)) }
+            ControlCommandId.ONE_BUD_ANC_MODE -> {
+                _state.update {
+                    it.copy(
+                        controls = it.controls.copy(ancWithOneBud = enabled),
+                        listeningSync = it.listeningSync.copy(oneBudKnown = uFirst in 1..2),
+                    )
+                }
+                DiagnosticsLog.log("Listening", "Single-bud setting report=$uFirst")
+                notifyObserver()
+            }
             ControlCommandId.VOLUME_SWIPE_MODE ->
                 _state.update { it.copy(controls = it.controls.copy(volumeSwipe = enabled)) }
             ControlCommandId.VOLUME_SWIPE_INTERVAL ->
@@ -513,6 +518,7 @@ object PodsRepository {
         _state.update { old ->
             old.copy(
                 aacpConnected = false,
+                listeningSync = ListeningSync(),
                 connectionState = ConnectionState.DISCONNECTED,
                 links = old.links.copy(reading = false, position = BudPosition.UNKNOWN),
                 earDetection = EarDetectionState(leftKnown = false, rightKnown = false),
@@ -571,6 +577,8 @@ object PodsRepository {
                     reading = false,
                     position = initialEar?.position() ?: BudPosition.UNKNOWN,
                 ),
+                listeningSync = ListeningSync(),
+                controls = it.controls.copy(ancWithOneBud = false),
                 earDetection = initialEar ?: EarDetectionState(leftKnown = false, rightKnown = false),
                 caseStandbyUntil = null,
                 leftBattery = left,
@@ -749,6 +757,7 @@ object PodsRepository {
                 connectionState = ConnectionState.DISCONNECTED,
                 disconnectReason = reason,
                 links = BluetoothLinks(),
+                listeningSync = ListeningSync(),
                 caseStandbyUntil = null,
                 bleLidOpen = false,
                 bleExactPrecision = false,
@@ -819,7 +828,9 @@ object PodsRepository {
             onEarDetectionEvent?.invoke(ear)
         }
         syncMedia(before)
-        if (position != before.links.position || before.caseAtRest != state.value.caseAtRest) notifyObserver()
+        if (position != before.links.position || before.caseAtRest != state.value.caseAtRest ||
+            before.ancRestriction != state.value.ancRestriction
+        ) notifyObserver()
     }
 
     fun updateCompatibilityState(rootless: Boolean, hiddenApi: Boolean) {
@@ -880,6 +891,7 @@ object PodsRepository {
                 ),
                 links = it.links.copy(caseDismissed = false),
                 caseStandbyUntil = null,
+                listeningSync = ListeningSync(oneBudKnown = true),
                 previewDemoMode = true,
             )
         }

@@ -46,7 +46,10 @@ class PodsRepositoryWiringTest {
         PodsRepository.onPersistEqState = { persistCalls++ }
         PodsRepository.onStateUpdatedForNotification = { notifCalls++ }
         // Reset controls deterministically without emitting wire packets.
-        PodsRepository.onConnected("AirPods Pro 2", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro2USBC)
+        PodsRepository.onConnected(
+            "AirPods Pro 2", "AA:BB:CC:11:22:33", AirPodsModels.AirPodsPro2USBC,
+            initialEar = com.podspaw.protocol.EarDetectionState(leftInEar = true, rightInEar = true),
+        )
         PodsRepository.hydrateLocalControls(headGestures = true)
         sentAacp.clear()
         persistCalls = 0
