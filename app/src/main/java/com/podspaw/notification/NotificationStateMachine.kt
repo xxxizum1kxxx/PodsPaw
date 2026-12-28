@@ -61,10 +61,10 @@ class NotificationStateMachine {
         val isConnected = state.connectionState == ConnectionState.CONNECTED
 
         // Track clean disconnect to reset the per-discharge-cycle low-battery latch.
-        if (wasConnected && !isConnected && state.connectionState == ConnectionState.DISCONNECTED) {
+        if (wasConnected && !state.dataOnly && state.connectionState == ConnectionState.DISCONNECTED) {
             alertedComponents.clear()
         }
-        wasConnected = isConnected
+        wasConnected = isConnected || state.dataOnly
 
         // 1. Live Status channel (strictly silent; zero error/connecting spam; deduplicated)
         val desiredLiveEffect: NotificationActionEffect = if (!liveStatusEnabled) {

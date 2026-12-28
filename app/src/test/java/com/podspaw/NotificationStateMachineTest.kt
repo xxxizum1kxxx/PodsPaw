@@ -237,6 +237,20 @@ class NotificationStateMachineTest {
     }
 
     @Test
+    fun readOnlyCaseDoesNotStartAnotherAlertCycleOrShowLiveControls() {
+        val sm = NotificationStateMachine()
+        val active = PodsUiState(
+            connectionState = ConnectionState.CONNECTED, aacpConnected = true,
+            leftBattery = bud(BatteryComponent.LEFT, 10),
+        )
+        fun events(s: PodsUiState) = sm.evaluate(s, true, true, false, true, 15, null)
+        assertTrue(events(active).any { it is NotificationActionEffect.ShowLowBatteryAlert })
+        val inside = active.copy(connectionState = ConnectionState.DISCONNECTED)
+        assertEquals(listOf(NotificationActionEffect.DismissLiveStatus), events(inside))
+        assertFalse(events(active).any { it is NotificationActionEffect.ShowLowBatteryAlert })
+    }
+
+    @Test
     fun bothBudsCrossingThresholdEmitOneAlertEachOnce() {
         val sm = NotificationStateMachine()
         val lowBoth = PodsUiState(
