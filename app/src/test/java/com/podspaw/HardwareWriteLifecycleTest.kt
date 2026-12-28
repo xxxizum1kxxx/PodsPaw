@@ -1,0 +1,153 @@
+package com.podspaw
+
+import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.DisconnectReason
+import com.podspaw.data.PodsRepository
+import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.ControlCommandId
+import com.podspaw.protocol.HardwareCustomEq
+import com.podspaw.protocol.PacketWriteOutcome
+import com.podspaw.protocol.PacketWriteOutcome.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HardwareWriteLifecycleTest {
+    private class Attempt(
+        val generation: Long,
+        val complete: (PacketWriteOutcome) -> Unit,
+        val valid: () -> Boolean,
+    )
+
+    private val repo = PodsRepository
+    private val writes = mutableListOf<Attempt>()
+    private val controls get() = repo.state.value.controls
+    private val aliases = mutableListOf<String>()
+    private val address = "00:11:22:33:44:55"
+
+    private fun session(test: suspend TestScope.() -> Unit) = runTest {
+        val previousScope = repo.listeningScope
+        repo.listeningScope = this
+        repo.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
+        repo.onConnected("A", address, AirPodsModels.AirPodsPro3, generation = 11L)
+        repo.onRenameAlias = { aliases.add(it) }
+        repo.onSettingWrite = { _, generation, done, valid ->
+            writes += Attempt(generation, done, valid)
+            true
+        }
+        try {
+            test()
+        } finally {
+            repo.onSettingWrite = null
+            repo.onRenameAlias = null
+            repo.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
+            repo.listeningScope = previousScope
+        }
+    }
+
+    @Test fun silenceAfterFlushKeepsChoiceUntilAValidReportAndNeverRetries() = session {
+        repo.updateControls { it.copy(optimizedBatteryCharging = false) }
+        assertFalse(controls.optimizedBatteryCharging)
+        val request = writes.single()
+        assertTrue(request.valid())
+        assertEquals(11L, request.generation)
+        request.complete(WRITTEN)
+        advanceTimeBy(300_000)
+        assertFalse(controls.optimizedBatteryCharging)
+        repo.applyRemoteControlCommand(ControlCommandId.DYNAMIC_END_OF_CHARGE, byteArrayOf(3))
+        assertFalse(controls.optimizedBatteryCharging)
+        repo.applyRemoteControlCommand(ControlCommandId.DYNAMIC_END_OF_CHARGE, byteArrayOf(1))
+        assertTrue(controls.optimizedBatteryCharging)
+        assertEquals(1, writes.size)
+    }
+
+    @Test fun rejectionRestoresOnlyRejectedFieldsWithoutSendingTheAlias() = session {
+        repo.onSettingWrite = { _, _, _, _ -> false }
+        repo.setChimeVolume(21)
+        repo.renameDevice("Rejected")
+        repo.updateHardwareEq(HardwareCustomEq(true, low = 1))
+        assertEquals(80, controls.chimeVolume)
+        assertEquals(HardwareCustomEq(), repo.state.value.hardwareEq)
+        assertEquals("A", repo.state.value.deviceName)
+        assertEquals("A", AppSettings.lastDeviceName.value)
+        assertTrue(aliases.isEmpty())
+    }
+
+    @Test fun partialFailureDoesNotRevertAnIndependentFieldOrUndoRealFeedback() = session {
+        repo.updateControls { it.copy(chimeVolume = 47, volumeSwipe = false, muteCallAction = 1) }
+        repo.applyRemoteControlCommand(ControlCommandId.CHIME_VOLUME, byteArrayOf(52))
+        writes[0].complete(NOT_SENT)
+        writes[1].complete(WRITTEN)
+        writes[2].complete(NOT_SENT)
+        runCurrent()
+        assertEquals(52, controls.chimeVolume)
+        assertFalse(controls.volumeSwipe)
+        assertEquals(0, controls.muteCallAction)
+        assertEquals(1, controls.endCallAction)
+    }
+
+    @Test fun overlappingSlidersRestoreTheMostRecentSurvivingValueInEitherOrder() = session {
+        repo.setChimeVolume(60)
+        repo.setChimeVolume(40)
+        writes[0].complete(NOT_SENT)
+        runCurrent()
+        assertEquals(40, controls.chimeVolume)
+        writes[1].complete(NOT_SENT)
+        runCurrent()
+        assertEquals(80, controls.chimeVolume)
+        repo.setChimeVolume(50)
+        repo.setChimeVolume(25)
+        writes[3].complete(NOT_SENT)
+        writes[2].complete(WRITTEN)
+        runCurrent()
+        assertEquals(50, controls.chimeVolume)
+        repo.setChimeVolume(70)
+        repo.setChimeVolume(17)
+        writes[5].complete(WRITTEN)
+        writes[4].complete(NOT_SENT)
+        runCurrent()
+        assertEquals(17, controls.chimeVolume)
+    }
+
+    @Test fun ambiguousDisconnectDoesNotClaimThatRenameReachedTheDevice() = session {
+        repo.renameDevice("Uncertain")
+        writes.single().complete(UNCERTAIN)
+        runCurrent()
+        assertEquals("Uncertain", repo.state.value.deviceName)
+        assertEquals("A", AppSettings.lastDeviceName.value)
+        assertTrue(aliases.isEmpty())
+        repo.renameDevice("Flushed")
+        writes.last().complete(WRITTEN)
+        runCurrent()
+        assertEquals(listOf("Flushed"), aliases)
+        assertEquals("Flushed", AppSettings.lastDeviceName.value)
+    }
+
+    @Test fun detachDrainsKnownLossAndOldCallbacksCannotAffectTheNextReader() = session {
+        repo.setChimeVolume(9)
+        repo.renameDevice("Late")
+        writes[0].complete(NOT_SENT)
+        repo.finishReading(address, failed = false)
+        assertEquals(80, controls.chimeVolume)
+        assertFalse(writes[1].valid())
+        repo.onConnected("A", address, AirPodsModels.AirPodsPro3, generation = 12L)
+        repo.setChimeVolume(9)
+        writes[1].complete(WRITTEN)
+        runCurrent()
+        assertTrue(aliases.isEmpty())
+        assertEquals(9, controls.chimeVolume)
+        assertEquals(12L, writes.last().generation)
+        assertFalse(writes[0].valid())
+        repo.selectTarget("B", "A")
+        assertFalse(writes.last().valid())
+        writes.last().complete(NOT_SENT)
+        runCurrent()
+        assertEquals("B", repo.state.value.deviceAddress)
+        assertEquals(80, controls.chimeVolume)
+    }
+}

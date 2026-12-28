@@ -834,7 +834,7 @@ class PodsService : Service() {
         headGestureCallController.start()
         sessionTracker.start()
 
-        PodsRepository.onSendAacpPacket = { aacpClient.send(it) }
+        PodsRepository.onSettingWrite = aacpClient::sendSetting
         PodsRepository.onListeningWrite = aacpClient::send
         PodsRepository.onSetHeadTracking = headGestureCallController::onTrackingPreferenceChanged
         PodsRepository.onCallPermissionsChanged = headGestureCallController::start
@@ -1124,7 +1124,7 @@ class PodsService : Service() {
         PodsRepository.stopObservingPairings()
         if (::notificationManager.isInitialized) notificationManager.dismissAll()
         PodsRepository.onListeningWrite = null
-        PodsRepository.onSendAacpPacket = null
+        PodsRepository.onSettingWrite = null
         PodsRepository.onSetHeadTracking = null
         PodsRepository.onCallPermissionsChanged = null
         PodsRepository.onEarDetectionEvent = null

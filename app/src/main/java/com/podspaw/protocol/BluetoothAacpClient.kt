@@ -332,6 +332,13 @@ class BluetoothAacpClient(
         cancel(deviceAddress = null, stopBle = true)
     }
 
+    internal fun sendSetting(
+        packet: ByteArray,
+        generation: Long,
+        completed: (PacketWriteOutcome) -> Unit,
+        stillValid: () -> Boolean,
+    ): Boolean = packetWriter.enqueueTracked(packet, generation, completed, stillValid)
+
     fun send(
         packet: ByteArray,
         generation: Long? = null,

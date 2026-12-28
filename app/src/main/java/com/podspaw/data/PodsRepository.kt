@@ -25,6 +25,7 @@ import com.podspaw.protocol.LID_CLOSE_TIMEOUT_MS
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.ModelEvidence
 import com.podspaw.protocol.PairingModels
+import com.podspaw.protocol.PacketWriteOutcome
 import com.podspaw.protocol.acceptsReport
 import com.podspaw.protocol.advertisedModel
 import com.podspaw.protocol.conflictingReports
@@ -48,8 +49,7 @@ internal fun BleProximityStatus.closedWithBudsInside(position: BudPosition): Boo
 
 /**
  * Single source of truth for PodsPaw UI state.
- * Every user-facing control mutation emits its corresponding real AACP packet
- * through [onSendAacpPacket] or the session-bound [onListeningWrite] path.
+ * Hardware settings use [onSettingWrite]. Mode and one-bud permission use [onListeningWrite].
  */
 object PodsRepository {
     val autoEq = AutoEqController(onPersist = { persistEqState() })
@@ -57,7 +57,10 @@ object PodsRepository {
     private val _state = MutableStateFlow(PodsUiState())
     val state: StateFlow<PodsUiState> = _state.asStateFlow()
 
-    var onSendAacpPacket: ((ByteArray) -> Unit)? = null
+    // Synchronous transport for standalone callers without a live reader generation.
+    internal var onSendAacpPacket: ((ByteArray) -> Unit)? = null
+    internal var onSettingWrite: ((ByteArray, Long, (PacketWriteOutcome) -> Unit, () -> Boolean) -> Boolean)? = null
+    @Volatile private var hardwareWrites = HardwareWrites()
     var onSetHeadTracking: ((Boolean) -> Unit)? = null
     var onCallPermissionsChanged: (() -> Unit)? = null
     var onMediaUnavailable: (() -> Unit)? = null
@@ -135,7 +138,12 @@ object PodsRepository {
         }
         if (before != _state.value) notifyObserver()
     }
-    private fun resetListening() {
+    private fun resetCommands() {
+        // detach() synchronously marks queued packets as unsent. Consume those outcomes before
+        // discarding the old session, even if their non-blocking callbacks have not run yet.
+        hardwareWrites.completed().forEach { finishSetting(it, retiring = true) }
+        hardwareWrites = HardwareWrites()
+        readGeneration = 0L
         stereoReport = false
         modeRequest?.cancel()
         settingRequest?.cancel()
@@ -316,10 +324,69 @@ object PodsRepository {
         setListeningMode(next)
     }
 
+    @Synchronized
     private fun <T> editSetting(field: HardwareSetting<T>, value: T, fromRemote: Boolean) {
-        if (!fromRemote && !state.value.isConnected) return
+        val before = state.value
+        if (fromRemote) {
+            if (before.previewDemoMode || !before.aacpConnected) return
+            hardwareWrites.reported(field)
+        } else if (!before.isConnected) return
         _state.update { field.edit(it, value) }
-        if (!fromRemote) emitAacp(field.packet(state.value))
+        if (!fromRemote && !before.previewDemoMode) writeSetting(field, before, state.value)
+    }
+
+    private fun writeSetting(field: HardwareSetting<*>, before: PodsUiState, edited: PodsUiState) {
+        val owner = hardwareWrites
+        val request = owner.begin(field, before, edited)
+        val valid = {
+            val current = state.value
+            owner === hardwareWrites && current.isConnected && current.aacpConnected && !current.previewDemoMode &&
+                current.deviceAddress == before.deviceAddress && current.links.sessionId == before.links.sessionId
+        }
+        val send = onSettingWrite
+        val accepted = when {
+            !valid() -> false
+            send != null -> send(field.packet(edited), readGeneration, { result ->
+                request.outcome = result
+                listeningScope.launch { finishSetting(request) }
+            }, valid)
+            readGeneration == 0L && onSendAacpPacket?.invoke(field.packet(edited)) != null -> {
+                request.outcome = PacketWriteOutcome.WRITTEN
+                finishSetting(request)
+                true
+            }
+            else -> false
+        }
+        if (!accepted) {
+            request.outcome = PacketWriteOutcome.NOT_SENT
+            finishSetting(request)
+        }
+    }
+
+    @Synchronized
+    private fun finishSetting(edit: HardwareWrites.Edit, retiring: Boolean = false) {
+        val resolution = hardwareWrites.resolve(edit) ?: return
+        val field = edit.field
+        val current = state.value
+        if (current.previewDemoMode || current.deviceAddress != edit.desired.deviceAddress ||
+            field.changed(current, edit.desired)
+        ) return
+        if (edit.outcome == PacketWriteOutcome.NOT_SENT) {
+            _state.update { field.restore(resolution.state, it) }
+        }
+        if (DiagnosticsLog.isEnabled) {
+            val name = field.id?.name ?: if (field === HardwareSettings.name) "RENAME" else "EQ"
+            DiagnosticsLog.log("AACP", "session=$readGeneration local $name ${edit.outcome}")
+        }
+        if (!resolution.flushed) return
+        if (field === HardwareSettings.allowOff) {
+            AppSettings.set(AppSettings.allowOffListeningMode, resolution.state.controls.allowOffListeningMode)
+        }
+        if (field === HardwareSettings.name) {
+            AppSettings.set(AppSettings.lastDeviceName, resolution.state.deviceName)
+            if (!retiring && current.isConnected) onRenameAlias?.invoke(resolution.state.deviceName)
+            notifyObserver()
+        }
     }
 
     fun setAdaptiveStrength(strength: Int, fromRemote: Boolean = false) =
@@ -370,10 +437,7 @@ object PodsRepository {
         val edited = original.copy(controls = after)
         for (field in HardwareSettings.controls) {
             if (!field.changed(original, edited)) continue
-            if (field === HardwareSettings.allowOff) {
-                AppSettings.set(AppSettings.allowOffListeningMode, after.allowOffListeningMode)
-            }
-            emitAacp(field.packet(edited))
+            if (!original.previewDemoMode) writeSetting(field, original, edited)
         }
         if (after.headGesturesEnabled != before.headGesturesEnabled) {
             AppSettings.set(AppSettings.headGesturesEnabled, after.headGesturesEnabled)
@@ -415,6 +479,7 @@ object PodsRepository {
             if (id == ControlCommandId.ONE_BUD_ANC_MODE) receiveOneBud(-1)
             return
         }
+        HardwareSettings.commands[id]?.let(hardwareWrites::reported)
         val first = value.firstOrNull() ?: return
         val uFirst = first.toInt() and 0xFF
         val enabled = first == 0x01.toByte()
@@ -505,9 +570,6 @@ object PodsRepository {
         val trimmed = newName.trim().take(32)
         if (trimmed.isEmpty()) return
         editSetting(HardwareSettings.name, trimmed, false)
-        AppSettings.set(AppSettings.lastDeviceName, trimmed)
-        onRenameAlias?.invoke(trimmed)
-        DiagnosticsLog.log("Pods", "Rename requested → $trimmed")
     }
 
     fun requestDisconnect() {
@@ -588,7 +650,7 @@ object PodsRepository {
     fun selectTarget(address: String, name: String?) {
         val previous = state.value
         if (previous.previewDemoMode || previous.deviceAddress == address) return
-        resetListening()
+        resetCommands()
         clearReadings()
         val model = resolveInitialModel(address, name)
         _state.update {
@@ -638,7 +700,7 @@ object PodsRepository {
     fun finishReading(address: String, failed: Boolean) {
         if (state.value.deviceAddress != address || state.value.previewDemoMode) return
         val before = state.value
-        resetListening()
+        resetCommands()
         batteries.endDirect()
         refreshReadings()
         _state.update { old ->
@@ -704,7 +766,7 @@ object PodsRepository {
             standbyEvidence.battery(initialReadings.map { it.first }, now)
             if (initialEar?.position() == BudPosition.INSIDE) standbyEvidence.position(true, now)
         }
-        resetListening()
+        resetCommands()
         readGeneration = generation
         val previousMode = DeviceValueCache.lookup(AppSettings.stereoModesByAddress.value, address)
             ?.toByteOrNull()?.let(ListeningMode::fromCodeOrNull)
@@ -771,6 +833,7 @@ object PodsRepository {
     fun onDeviceInfoReceived(info: AirPodsDeviceInfo, conflict: Boolean = false) {
         val before = state.value
         if (before.previewDemoMode || !before.aacpConnected) return
+        if (info.name.isNotBlank()) hardwareWrites.reported(HardwareSettings.name)
         val direct = AirPodsModels.findByModelNumber(info.modelNumber)
         val evidence = when {
             conflict || before.modelEvidence == ModelEvidence.CONFLICT ||
@@ -914,7 +977,7 @@ object PodsRepository {
             clearReadings()
         }
         val caseHistory = batteries.reading(BatteryComponent.CASE, elapsedMs())
-        resetListening()
+        resetCommands()
         _state.update {
             if (reason == DisconnectReason.NO_PAIRED_DEVICE) {
                 return@update it.withoutDevice().copy(disconnectReason = reason)
@@ -1006,7 +1069,7 @@ object PodsRepository {
         AirPodsModels.findById(AppSettings.previewDemoModelId.value) ?: AirPodsModels.AirPodsPro3
 
     private fun applyDemoPreviewModel(model: AirPodsModelSpec) {
-        resetListening()
+        resetCommands()
         val isMax = model.formFactor == AirPodsFormFactor.MAX
         _state.update {
             it.copy(
