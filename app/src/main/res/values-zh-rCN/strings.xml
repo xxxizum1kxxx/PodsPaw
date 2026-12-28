@@ -238,9 +238,9 @@
     <string name="controls_head_calibrating">校准中，请保持头部自然静止…</string>
     <string name="gesture_nod_yes">点头确认</string>
     <string name="gesture_shake_no">摇头拒绝</string>
-    <string name="controls_saved">已保存</string>
+    <string name="controls_rename_submitted">已提交</string>
     <string name="controls_rename">重命名</string>
-    <string name="controls_rename_note">修改后请在系统蓝牙中重新配对生效。</string>
+    <string name="controls_rename_note">最多 32 字节，约 10 个汉字。系统蓝牙中的名称可能在重新连接后更新。</string>
     <string name="controls_cycle_modes">按住切换循环</string>
     <string name="controls_save">保存</string>
     <string name="controls_disconnected_toast">已断开应用连接，如需断开音频请在系统蓝牙设置中操作。</string>

@@ -474,12 +474,9 @@ object AacpPacketCodec {
         return encodeControlByte(ControlCommandId.STEM_CONFIG, value)
     }
 
-    /**
-     * Wire format matches LibrePods `AACPManager.createRenamePacket` & `linux/airpods_packets.h`:
-     * `04 00 04 00 1A 00 01 <byteLen> 00 <utf8NameBytes>`.
-     */
-    fun encodeRenamePacket(name: String): ByteArray {
-        val rawUtf8 = name.trim().toByteArray(Charsets.UTF_8)
+    /** One byte budget for the draft, local alias, displayed name and AirPods command. */
+    internal fun deviceName(name: String): String {
+        val rawUtf8 = name.filterNot { it.isISOControl() }.trim().toByteArray(Charsets.UTF_8)
         val bytes = if (rawUtf8.size <= 32) {
             rawUtf8
         } else {
@@ -488,6 +485,12 @@ object AacpPacketCodec {
             while (end > 0 && (rawUtf8[end].toInt() and 0xC0) == 0x80) end--
             rawUtf8.copyOf(end)
         }
+        return bytes.decodeToString().trimEnd()
+    }
+
+    /** LibrePods rename payload carries a byte length and one reserved byte before the UTF-8 name. */
+    fun encodeRenamePacket(name: String): ByteArray {
+        val bytes = deviceName(name).encodeToByteArray()
         return AacpOpcodes.HEADER + byteArrayOf(
             AacpOpcodes.RENAME, 0x00, 0x01, bytes.size.toByte(), 0x00,
         ) + bytes

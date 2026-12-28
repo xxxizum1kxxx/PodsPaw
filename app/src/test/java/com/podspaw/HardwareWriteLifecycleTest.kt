@@ -130,6 +130,16 @@ class HardwareWriteLifecycleTest {
         assertEquals("Flushed", AppSettings.lastDeviceName.value)
     }
 
+    @Test fun nameShownAndPublishedToAndroidMatchesWhatTheEarbudsCanReceive() = session {
+        val name = "耳".repeat(11)
+        assertTrue(repo.renameDevice(name))
+        writes.single().complete(WRITTEN)
+        runCurrent()
+        assertEquals("耳".repeat(10), aliases.single())
+        assertEquals(aliases.single(), repo.state.value.deviceName)
+        assertEquals(aliases.single(), AppSettings.lastDeviceName.value)
+    }
+
     @Test fun onlyThisReadersPro3ReportCanSendAPpeCommand() = session {
         repo.setPpeWorkspaceProtection(true)
         repo.updateControls { it.copy(ppeWorkspaceProtection = true) }

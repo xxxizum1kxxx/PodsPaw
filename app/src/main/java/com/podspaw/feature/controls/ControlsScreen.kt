@@ -52,6 +52,7 @@ import com.podspaw.data.ListeningIssue
 import com.podspaw.ui.components.HardwareSliderScope
 import com.podspaw.ui.components.rememberControlTarget
 import com.podspaw.protocol.AirPodsFormFactor
+import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.HeadGesture
@@ -554,7 +555,7 @@ private fun DeviceAndBatteryGroup() {
     var showRenameSheet by remember(target) { mutableStateOf(false) }
     var showDisconnectSheet by remember(target) { mutableStateOf(false) }
     val toast = rememberToast()
-    val savedLabel = stringResource(R.string.controls_saved)
+    val submittedLabel = stringResource(R.string.controls_rename_submitted)
     val disconnectedToast = stringResource(R.string.controls_disconnected_toast)
 
     val rows = buildList<@Composable (Int, Int) -> Unit> {
@@ -609,6 +610,7 @@ private fun DeviceAndBatteryGroup() {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val finisher = rememberSheetFinisher(sheetState) { showRenameSheet = false }
         var draft by remember(deviceName) { mutableStateOf(deviceName) }
+        val validName = draft.isNotBlank() && draft.trim() == AacpPacketCodec.deviceName(draft)
         PodsModalBottomSheet(
             onDismissRequest = { showRenameSheet = false },
             sheetState = sheetState,
@@ -629,7 +631,8 @@ private fun DeviceAndBatteryGroup() {
                 )
                 OutlinedTextField(
                     value = draft,
-                    onValueChange = { draft = it.take(32) },
+                    onValueChange = { draft = it },
+                    isError = draft.isNotBlank() && !validName,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -648,14 +651,14 @@ private fun DeviceAndBatteryGroup() {
                         onClick = { finisher.close() },
                     ) { Text(stringResource(R.string.eq_cancel)) }
                     FilledTonalButton(
-                        enabled = !finisher.finishing && draft.isNotBlank(),
+                        enabled = !finisher.finishing && validName && draft.trim() != deviceName,
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.primaryContainer,
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         ),
                         onClick = {
-                            if (PodsRepository.editIfCurrent(target) { PodsRepository.renameDevice(draft) }) {
-                                finisher.finish("rename", savedLabel)
+                            PodsRepository.editIfCurrent(target) {
+                                if (PodsRepository.renameDevice(draft)) finisher.finish("rename", submittedLabel)
                             }
                         },
                     ) {

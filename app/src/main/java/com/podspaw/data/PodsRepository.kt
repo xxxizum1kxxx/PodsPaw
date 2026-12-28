@@ -585,11 +585,14 @@ object PodsRepository {
         notifyObserver()
     }
 
-    fun renameDevice(newName: String) {
-        if (!_state.value.isConnected) return
-        val trimmed = newName.trim().take(32)
-        if (trimmed.isEmpty()) return
+    @Synchronized
+    fun renameDevice(newName: String): Boolean {
+        if (!state.value.isConnected) return false
+        val trimmed = AacpPacketCodec.deviceName(newName)
+        if (trimmed.isEmpty()) return false
+        if (state.value.deviceName == trimmed) return true
         editSetting(HardwareSettings.name, trimmed, false)
+        return state.value.deviceName == trimmed
     }
 
     fun requestDisconnect() {

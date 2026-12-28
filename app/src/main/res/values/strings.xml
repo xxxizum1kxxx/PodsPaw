@@ -238,9 +238,9 @@
     <string name="controls_head_calibrating">Calibrating, hold head steady…</string>
     <string name="gesture_nod_yes">Nod (Yes)</string>
     <string name="gesture_shake_no">Shake (No)</string>
-    <string name="controls_saved">Saved</string>
+    <string name="controls_rename_submitted">Submitted</string>
     <string name="controls_rename">Rename</string>
-    <string name="controls_rename_note">Re-pair AirPods in Bluetooth settings to apply.</string>
+    <string name="controls_rename_note">Up to 32 UTF-8 bytes. The Bluetooth name may refresh after reconnecting.</string>
     <string name="controls_cycle_modes">Stem cycle modes</string>
     <string name="controls_save">Save</string>
     <string name="controls_disconnected_toast">App disconnected. Use Bluetooth settings to disconnect audio.</string>

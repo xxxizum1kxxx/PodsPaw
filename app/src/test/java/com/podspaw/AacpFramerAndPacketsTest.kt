@@ -234,6 +234,20 @@ class AacpFramerAndPacketsTest {
     }
 
     @Test
+    fun multibyteNamesMatchTheExactBytesWithoutCuttingACharacter() {
+        for (name in listOf("耳".repeat(11), "1234567" + "🎧".repeat(7), "a".repeat(32), "A\u0000B", "  Earbuds  ")) {
+            val limited = AacpPacketCodec.deviceName(name)
+            val packet = AacpPacketCodec.encodeRenamePacket(name)
+            val wire = packet.copyOfRange(9, packet.size)
+            assertEquals(wire.size, packet[7].toInt())
+            assertTrue(wire.size <= 32)
+            assertEquals(limited, wire.decodeToString(throwOnInvalidSequence = true))
+        }
+        assertEquals("耳".repeat(10), AacpPacketCodec.deviceName("耳".repeat(11)))
+        assertEquals("AB", AacpPacketCodec.deviceName("A\u0000B"))
+    }
+
+    @Test
     fun controlCommandDecodeHandlesRepeatedHeaders() {
         val cmd = AacpOpcodes.HEADER + AacpPacketCodec.encodeListeningMode(ListeningMode.ADAPTIVE)
         val decoded = AacpPacketCodec.decodeControlCommand(cmd)
