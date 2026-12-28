@@ -1116,7 +1116,8 @@ class PodsService : Service() {
 
     @Synchronized
     private fun syncSurface() {
-        val state = PodsRepository.state.value.forSystemSurface()
+        val observed = PodsRepository.state.value
+        val state = observed.forSystemSurface()
         val eqCurve = PodsRepository.activeEqCurve()
         val eqCustomName = PodsRepository.activeEqCustomName()
         var fallbackLiveNotification: Notification? = null
@@ -1137,7 +1138,8 @@ class PodsService : Service() {
             notificationManager.onForegroundRemoved()
         }
         notificationManager.update(
-            state,
+            // Preserve actual in-case charging evidence even when standby hides it from the widget.
+            if (observed.previewDemoMode) state else observed,
             eqCurve,
             fallbackLiveNotification = fallbackLiveNotification,
             activeEqCustomName = eqCustomName,

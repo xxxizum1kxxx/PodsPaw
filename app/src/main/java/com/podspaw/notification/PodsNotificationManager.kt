@@ -45,6 +45,7 @@ class PodsNotificationManager(private val context: Context) {
 
     private var lastLiveKey: LiveRenderKey? = null
     private var liveNotificationDismissed: Boolean = false
+    private var checkedOldAlerts = false
 
     private val openLiveStatusPendingIntent: PendingIntent by lazy {
         openAppPendingIntent(requestCode = 0)
@@ -268,19 +269,26 @@ class PodsNotificationManager(private val context: Context) {
         fallbackLiveNotification: Notification? = null,
         activeEqCustomName: String? = null,
     ) {
+        val manager = nm ?: return
+        val allowedToPost = canPostNotifications()
+        val alertsEnabled = AppSettings.lowBatteryAlertEnabled.value && allowedToPost &&
+            state.isConnected && manager.getNotificationChannel(CHANNEL_BATTERY_ALERT)?.importance != NotificationManager.IMPORTANCE_NONE
+        if (!checkedOldAlerts) {
+            // Clear orphan notifications from a process that did not get an onDestroy callback.
+            checkedOldAlerts = true
+            cancelLowBatteryAlerts(manager)
+        }
         val effects = stateMachine.evaluate(
             state = state,
             liveStatusEnabled = AppSettings.liveNotificationEnabled.value,
             liveActionsEnabled = AppSettings.liveNotificationActions.value,
             silentStandbyEnabled = AppSettings.silentStandbyMonitor.value,
-            lowBatteryAlertEnabled = AppSettings.lowBatteryAlertEnabled.value,
+            lowBatteryAlertEnabled = alertsEnabled,
             lowBatteryThreshold = AppSettings.lowBatteryThreshold.value,
             activeEqCurve = activeEqCurve,
             activeEqCustomName = activeEqCustomName,
         )
 
-        val manager = nm ?: return
-        val allowedToPost = canPostNotifications()
         val lowBatteryAlerts = mutableListOf<NotificationActionEffect.ShowLowBatteryAlert>()
 
         for (effect in effects) {
@@ -315,12 +323,12 @@ class PodsNotificationManager(private val context: Context) {
                 is NotificationActionEffect.ShowLowBatteryAlert -> {
                     lowBatteryAlerts += effect
                 }
+                is NotificationActionEffect.DismissLowBatteryAlert ->
+                    manager.cancel(notificationIdFor(effect.component))
             }
         }
 
-        if (!state.isConnected || !AppSettings.lowBatteryAlertEnabled.value) {
-            cancelLowBatteryAlerts(manager)
-        } else if (allowedToPost && lowBatteryAlerts.isNotEmpty()) {
+        if (alertsEnabled) {
             for (alert in lowBatteryAlerts) {
                 val componentLabel = when (alert.component) {
                     BatteryComponent.LEFT, BatteryComponent.HEADSET -> context.getString(R.string.battery_left)
@@ -341,8 +349,9 @@ class PodsNotificationManager(private val context: Context) {
                     .build()
                 try {
                     manager.notify(notificationIdFor(alert.component), notification)
+                    stateMachine.alertDelivery(alert.component, succeeded = true)
                 } catch (_: SecurityException) {
-                    // Permission revoked concurrently on API 33+.
+                    stateMachine.alertDelivery(alert.component, succeeded = false)
                 }
             }
         }

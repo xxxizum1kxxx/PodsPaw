@@ -30,6 +30,8 @@ sealed interface NotificationActionEffect {
 
     data object DismissLiveStatus : NotificationActionEffect
 
+    data class DismissLowBatteryAlert(val component: BatteryComponent) : NotificationActionEffect
+
     data class ShowLowBatteryAlert(
         val component: BatteryComponent,
         val level: Int,
@@ -71,7 +73,8 @@ internal fun PodsUiState.liveStatus(
  */
 class NotificationStateMachine {
     private val alertedComponents = mutableSetOf<BatteryComponent>()
-    private var wasConnected = false
+    private val posted = mutableSetOf<BatteryComponent>()
+    private var alertDevice: String? = null
     private var lastLiveEffect: NotificationActionEffect? = null
 
     fun evaluate(
@@ -88,11 +91,12 @@ class NotificationStateMachine {
         val threshold = lowBatteryThreshold.coerceIn(5, 50)
         val isConnected = state.connectionState == ConnectionState.CONNECTED
 
-        // Track clean disconnect to reset the per-discharge-cycle low-battery latch.
-        if (wasConnected && !state.dataOnly && state.connectionState == ConnectionState.DISCONNECTED) {
+        // A fast handoff can skip the intermediate disconnected snapshot entirely.
+        val changedDevice = !alertDevice.equals(state.deviceAddress, ignoreCase = true)
+        if (changedDevice || !state.dataOnly && state.connectionState == ConnectionState.DISCONNECTED) {
             alertedComponents.clear()
         }
-        wasConnected = isConnected || state.dataOnly
+        alertDevice = state.deviceAddress
 
         // 1. Live Status channel (strictly silent; zero error/connecting spam; deduplicated)
         val desiredLiveEffect: NotificationActionEffect = if (!liveStatusEnabled) {
@@ -110,24 +114,19 @@ class NotificationStateMachine {
             lastLiveEffect = desiredLiveEffect
         }
 
-        // 2. Low-battery alert channel (connected only; once-per-discharge-cycle hysteresis)
-        if (!isConnected) {
-            return effects
-        }
-
+        // Charging while in the case can end a discharge cycle without authorizing alerts.
         val resetLevel = (threshold + HYSTERESIS_PERCENT).coerceAtMost(95)
         val buds = listOf(state.leftBattery, state.rightBattery)
+        val retained = mutableSetOf<BatteryComponent>()
         for (reading in buds) {
             if (!reading.isAvailable || reading.historical) continue
             if (reading.isCharging || reading.level >= resetLevel) {
                 alertedComponents.remove(reading.component)
                 continue
             }
-            if (lowBatteryAlertEnabled &&
-                reading.level <= threshold &&
-                reading.component !in alertedComponents
-            ) {
-                alertedComponents.add(reading.component)
+            if (!isConnected || !lowBatteryAlertEnabled) continue
+            if (!changedDevice) retained.add(reading.component)
+            if (reading.level <= threshold && alertedComponents.add(reading.component)) {
                 effects += NotificationActionEffect.ShowLowBatteryAlert(
                     component = reading.component,
                     level = reading.level,
@@ -135,8 +134,17 @@ class NotificationStateMachine {
                 )
             }
         }
+        for (component in posted - retained) {
+            effects += NotificationActionEffect.DismissLowBatteryAlert(component)
+            posted.remove(component)
+        }
 
         return effects
+    }
+
+    /** A denied notification must not consume this bud's one alert for the entire cycle. */
+    internal fun alertDelivery(component: BatteryComponent, succeeded: Boolean) {
+        if (succeeded) posted.add(component) else alertedComponents.remove(component)
     }
 
     /** Clears only the live-status deduplication latch while preserving low-battery alert hysteresis. */
@@ -146,7 +154,8 @@ class NotificationStateMachine {
 
     fun resetCycle() {
         alertedComponents.clear()
-        wasConnected = false
+        posted.clear()
+        alertDevice = null
         lastLiveEffect = null
     }
 

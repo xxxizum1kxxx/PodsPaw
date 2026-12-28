@@ -314,6 +314,57 @@ class NotificationStateMachineTest {
         assertEquals(0, second.filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().size)
     }
 
+    @Test fun alertOwnershipSurvivesReaderRotationButNeverASwitchToAnotherPair() {
+        val sm = NotificationStateMachine()
+        val a = controlled.copy(leftBattery = bud(BatteryComponent.LEFT, 10))
+        fun events(s: PodsUiState) = sm.evaluate(s, true, true, false, true, 15, null)
+        assertTrue(events(a).any { it is NotificationActionEffect.ShowLowBatteryAlert })
+        sm.alertDelivery(BatteryComponent.LEFT, true)
+        assertFalse(events(a.copy(links = a.links.copy(sessionId = 102))).any {
+            it is NotificationActionEffect.ShowLowBatteryAlert
+        })
+        val handoff = events(a.copy(deviceAddress = "B"))
+        assertTrue(handoff.any { it is NotificationActionEffect.DismissLowBatteryAlert })
+        assertTrue(handoff.any { it is NotificationActionEffect.ShowLowBatteryAlert })
+        sm.alertDelivery(BatteryComponent.LEFT, true)
+        assertTrue(events(a.copy(deviceAddress = "B")).isEmpty())
+    }
+
+    @Test fun chargingCanRearmInsideTheCaseButMissingOrHistoricalValuesCannot() {
+        val sm = NotificationStateMachine()
+        val low = controlled.copy(leftBattery = bud(BatteryComponent.LEFT, 10))
+        val inside = low.copy(connectionState = ConnectionState.DISCONNECTED)
+        fun alert(s: PodsUiState) = sm.evaluate(s, true, true, false, true, 15, null)
+            .any { it is NotificationActionEffect.ShowLowBatteryAlert }
+        assertTrue(alert(low))
+        assertFalse(alert(inside.copy(leftBattery = low.leftBattery.copy(historical = true, level = 90))))
+        assertFalse(alert(low))
+        assertFalse(alert(inside.copy(leftBattery = low.leftBattery.copy(status = BatteryStatus.DISCONNECTED))))
+        assertFalse(alert(low))
+        assertFalse(alert(inside.copy(leftBattery = bud(BatteryComponent.LEFT, 12, BatteryStatus.CHARGING))))
+        assertTrue(alert(low))
+        assertFalse(alert(inside.copy(leftBattery = bud(BatteryComponent.LEFT, 22))))
+        assertTrue(alert(low))
+    }
+
+    @Test fun permissionAndFailedPostsLeaveOnlyTheUndeliveredBudEligible() {
+        val sm = NotificationStateMachine()
+        val low = controlled.copy(leftBattery = bud(BatteryComponent.LEFT, 10), rightBattery = bud(BatteryComponent.RIGHT, 14))
+        fun events(enabled: Boolean) = sm.evaluate(low, true, true, false, enabled, 15, null)
+            .filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().map { it.component }
+        assertTrue(events(false).isEmpty())
+        assertEquals(listOf(BatteryComponent.LEFT, BatteryComponent.RIGHT), events(true))
+        sm.alertDelivery(BatteryComponent.LEFT, true)
+        sm.alertDelivery(BatteryComponent.RIGHT, false)
+        assertEquals(listOf(BatteryComponent.RIGHT), events(true))
+        sm.alertDelivery(BatteryComponent.RIGHT, true)
+        val partial = low.copy(leftBattery = bud(BatteryComponent.LEFT, 97))
+        val effects = sm.evaluate(partial, true, true, false, true, 15, null)
+        assertEquals(listOf(BatteryComponent.LEFT),
+            effects.filterIsInstance<NotificationActionEffect.DismissLowBatteryAlert>().map { it.component })
+        assertTrue(sm.evaluate(partial, true, true, false, true, 15, null).isEmpty())
+    }
+
     @Test
     fun optimizedChargingClearsLowBatteryLatchAndSuppressedWhenDisabled() {
         val sm = NotificationStateMachine()
