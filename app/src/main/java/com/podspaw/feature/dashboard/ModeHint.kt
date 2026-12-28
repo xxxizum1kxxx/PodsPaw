@@ -13,9 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,7 +33,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.podspaw.R
 import com.podspaw.data.AncRestriction
-import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.explanation
 import kotlinx.coroutines.CoroutineScope
@@ -112,45 +109,33 @@ internal fun ModeHintBanner(visible: Boolean, reason: AncRestriction, onOpenCont
         exit = shrinkVertically(YoinMotion.smoothSpatialNoBounceSpec(), shrinkTowards = Alignment.Top) +
             fadeOut(YoinMotion.fastEffectsSpec()),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            shape = ContinuousRoundedCornerShape(18.dp),
-            color = scheme.secondaryContainer,
-            contentColor = scheme.onSecondaryContainer,
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 6.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.weight(1f).padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f).padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    if (reason != AncRestriction.WEAR_REQUIRED) {
-                        Text(
-                            stringResource(R.string.anc_transparency_only),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                if (reason != AncRestriction.WEAR_REQUIRED) {
                     Text(
-                        stringResource(if (reason == AncRestriction.ONE_BUD_DISABLED) R.string.anc_switch_hint else reason.explanation),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSecondaryContainer.copy(alpha = 0.84f),
+                        stringResource(R.string.anc_transparency_only),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
                     )
                 }
-                if (reason != AncRestriction.WEAR_REQUIRED) {
-                    TextButton(
-                        onClick = onOpenControls,
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        colors = ButtonDefaults.textButtonColors(
-                            containerColor = scheme.onSecondaryContainer.copy(alpha = 0.10f),
-                            contentColor = scheme.onSecondaryContainer,
-                        ),
-                    ) {
-                        Text(stringResource(R.string.anc_open_controls), fontWeight = FontWeight.SemiBold)
-                    }
+                Text(
+                    stringResource(if (reason == AncRestriction.ONE_BUD_DISABLED) R.string.anc_switch_hint else reason.explanation),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            if (reason != AncRestriction.WEAR_REQUIRED) {
+                TextButton(onClick = onOpenControls, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                    Text(stringResource(R.string.anc_open_controls), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
