@@ -93,6 +93,39 @@ class ProximityConnectionPolicyTest {
         assertFalse(session.mayRequestAudio(pending, 2_000))
     }
 
+    @Test fun bothSingleEarObservationsMustStillBeFreshAtDelivery() {
+        for (age in listOf(1_499L, 1_500L, 1_501L)) {
+            val s = BluetoothSession().apply { begin("A") }
+            val first = wearing(1_000).copy(rightInEar = false)
+            assertFalse(s.observeWear(first, 1_010))
+            val now = 1_000 + age
+            assertEquals(age <= 1_500, s.observeWear(first.copy(sampleMs = 2_000), now))
+            assertEquals(age <= 1_500, s.mayRequestAudio(pending, now))
+            if (age > 1_500) assertTrue(s.observeWear(first.copy(sampleMs = now + 100), now + 110))
+        }
+    }
+
+    @Test fun alternatingSidesCannotExtendPreviouslyConfirmedWearForever() {
+        fun one(at: Long, left: Boolean) = wearing(at).copy(leftInEar = left, rightInEar = !left)
+        for (left in listOf(true, false)) {
+            val s = BluetoothSession().apply { begin("A") }
+            assertFalse(s.observeWear(one(100, left), 100))
+            assertTrue(s.observeWear(one(150, left), 150))
+            assertFalse(s.observeWear(one(200, !left), 200))
+            assertTrue(s.hasRecentWear(300))
+            for (i in 1..20) {
+                val at = 200L + i * 100L
+                assertFalse(s.observeWear(one(at, if (i % 2 == 1) left else !left), at))
+                assertEquals(at <= 1_650, s.hasRecentWear(at))
+            }
+            assertTrue(s.observeWear(one(2_300, !left), 2_300))
+            assertTrue(s.mayRequestAudio(pending, 2_300))
+            assertFalse(s.observeWear(wearing(2_400), 2_400))
+            assertFalse(s.observeWear(one(3_800, left), 3_800))
+            assertTrue(s.hasRecentWear(4_000))
+        }
+    }
+
     @Test fun noAudioForStaleConflictingWrongDeviceOrBatteryOnlySignals() {
         val scan = wearing(10_000)
         for (invalid in listOf(

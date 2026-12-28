@@ -12,12 +12,14 @@ internal class WearEvidence {
     private var pendingLeft = false
     private var pendingSince: Long? = null
     private var confirmedAt: Long? = null
+    private var confirmedSingleLeft: Boolean? = null
 
     fun fresh(now: Long): Boolean = confirmedAt?.let { now - it in 0..MAX_AGE_MS } == true
 
     fun clear() {
         pendingSince = null
         confirmedAt = null
+        confirmedSingleLeft = null
     }
 
     /** Returns true only on the leading edge. Further samples can renew an existing request. */
@@ -37,9 +39,13 @@ internal class WearEvidence {
         // Both live earbuds corroborate one another. A single ear needs two distinct
         // observations of that side, not two callbacks for the same scan batch.
         val wasFresh = fresh(now)
-        if (!wasFresh && !(left && right)) {
+        val singleLeft = left.takeUnless { left && right }
+        // A side flip starts a new pair. Keep the previous observation only until its original
+        // expiry, so alternating primaries cannot renew a single-bud request indefinitely.
+        val sameSide = confirmedSingleLeft == null || confirmedSingleLeft == singleLeft
+        if (singleLeft != null && (!wasFresh || !sameSide || pendingSince != null)) {
             val since = pendingSince
-            if (since == null || left != pendingLeft || sample - since > MAX_AGE_MS) {
+            if (since == null || left != pendingLeft || now - since > MAX_AGE_MS) {
                 pendingLeft = left
                 pendingSince = sample
                 return false
@@ -47,6 +53,7 @@ internal class WearEvidence {
             if (sample - since < MIN_SPACING_MS) return false
         }
         pendingSince = null
+        confirmedSingleLeft = singleLeft
         confirmedAt = sample
         return !wasFresh
     }
