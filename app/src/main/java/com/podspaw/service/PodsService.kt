@@ -757,6 +757,9 @@ class PodsService : Service() {
         super.onCreate()
         serviceDestroyed = false
         notificationManager = PodsNotificationManager(this)
+    }
+
+    private fun initializeObservers() {
         audioManager = getSystemService(AudioManager::class.java)
         mediaController = EarDetectionMediaController(this, ::isTargetMediaOutput)
         sessionTracker = ActiveMediaSessionTracker(audioManager) { playing, inCall ->
@@ -898,7 +901,6 @@ class PodsService : Service() {
         PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
         PodsRepository.onStateUpdatedForNotification = { serviceScope.launch(Dispatchers.Main) { syncSurface() } }
-        aacpClient.evaluateInitialConnectionState()
 
         serviceScope.launch {
             PodsPawApplication.activityVisibility.collect { visible ->
@@ -990,21 +992,31 @@ class PodsService : Service() {
                 CompanionDeviceBridge.ensureObservingPresence(this@PodsService, address, auto)
             }
         }
-        syncSurface()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val startedFromBackground = intent?.getBooleanExtra(EXTRA_STARTED_FROM_BACKGROUND, false) == true
-        if (startedFromBackground) {
-            promoteToForegroundIfNeeded()
+        val widget = intent?.action == ACTION_SET_MODE
+        val start = ServiceStart(
+            intent?.getBooleanExtra(EXTRA_STARTED_FROM_BACKGROUND, true) ?: true,
+            widget || intent?.getBooleanExtra(EXTRA_FOREGROUND_REQUIRED, false) == true,
+        )
+        if (start.promote) promoteToForegroundIfNeeded()
+        val first = !::aacpClient.isInitialized
+        val eligible = start.mayInitialize(
+            isForeground, widget, PodsRepository.state.value.previewDemoMode,
+            automatic = AppSettings.autoConnectEnabled.value, button = intent?.action == ACTION_RECONNECT,
+        )
+        if (!hasBluetoothPermissions(this) || first && !eligible) {
+            // A cold widget action has no owning reader. Never turn a stale tap into discovery.
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (first) initializeObservers()
+        if (first || intent?.action == ACTION_CHECK_ACTIVE_PROFILES || intent == null) {
+            aacpClient.evaluateInitialConnectionState()
         }
         when (intent?.action) {
             ACTION_SET_MODE -> {
-                promoteToForegroundIfNeeded()
-                if (!isForeground && !hasBluetoothPermissions(this)) {
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
                 val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
                 if (validAction(intent) && code in 1..4) {
                     PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
@@ -1025,9 +1037,10 @@ class PodsService : Service() {
             ACTION_CHECK_ACTIVE_PROFILES,
             null,
             -> {
-                aacpClient.evaluateInitialConnectionState()
                 if (enabled()) {
-                    if (!startedFromBackground && intent != null && aacpClient.activeDeviceAddress == null) {
+                    if (start.mayProbeOnReturn(PodsPawApplication.hasVisibleActivity) &&
+                        aacpClient.activeDeviceAddress == null
+                    ) {
                         foregroundScan.clear()
                         aacpClient.findPairedAirPods()?.let { device ->
                             val model = PodsRepository.timingModelFor(device.address)
@@ -1196,7 +1209,7 @@ class PodsService : Service() {
         serviceScope.cancel()
         runCatching { unregisterReceiver(internalActionReceiver) }
         runCatching { unregisterReceiver(externalEventReceiver) }
-        runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        if (::audioManager.isInitialized) runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         if (::headGestureCallController.isInitialized) headGestureCallController.stop()
         if (::mediaController.isInitialized) mediaController.stop()
         if (::sessionTracker.isInitialized) sessionTracker.stop()
@@ -1213,7 +1226,10 @@ class PodsService : Service() {
         PodsRepository.onDisconnectRequested = null
         PodsRepository.onRenameAlias = null
         PodsRepository.onStateUpdatedForNotification = null
-        if (!PodsRepository.state.value.previewDemoMode) PodsRepository.onDisconnected()
+        if (!PodsRepository.state.value.previewDemoMode) {
+            if (!hasBluetoothPermissions(this)) PodsRepository.onDisconnected(DisconnectReason.MISSING_PERMISSION)
+            else if (::aacpClient.isInitialized) PodsRepository.onDisconnected()
+        }
         PodsRepository.autoEq.releaseAllBackends()
         super.onDestroy()
     }
@@ -1221,7 +1237,7 @@ class PodsService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Keep the companion service alive when the user swipes the UI task from Recents
         // so AirPods auto-connect and background ear-detection continue working.
-        if (AppSettings.autoConnectEnabled.value) {
+        if (::aacpClient.isInitialized && AppSettings.autoConnectEnabled.value) {
             syncSurface()
         }
         super.onTaskRemoved(rootIntent)
@@ -1231,6 +1247,7 @@ class PodsService : Service() {
 
     companion object {
         private const val EXTRA_STARTED_FROM_BACKGROUND = "started_from_background"
+        private const val EXTRA_FOREGROUND_REQUIRED = "foreground_required"
         const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
         private const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
         const val EXTRA_SESSION = "bluetooth_session"
@@ -1245,22 +1262,20 @@ class PodsService : Service() {
                 PackageManager.PERMISSION_GRANTED
 
         private fun startServiceSafely(context: Context, intent: Intent, fromBackground: Boolean) {
-            if (fromBackground) {
-                intent.putExtra(EXTRA_STARTED_FROM_BACKGROUND, true)
-                runCatching {
-                    ContextCompat.startForegroundService(context, intent)
-                }.onFailure { t ->
-                    DiagnosticsLog.log("Service", "startForegroundService blocked (${intent.action}): ${t.message}")
-                    runCatching { context.startService(intent.putExtra(EXTRA_STARTED_FROM_BACKGROUND, false)) }
-                        .onFailure { fallbackErr ->
-                            DiagnosticsLog.log("Service", "startService fallback skipped: ${fallbackErr.message}")
-                        }
-                }
-            } else {
-                runCatching {
-                    context.startService(intent)
-                }.onFailure { t ->
-                    DiagnosticsLog.log("Service", "startService skipped (${intent.action}): ${t.message}")
+            fun launch(start: ServiceStart) {
+                val request = Intent(intent)
+                    .putExtra(EXTRA_STARTED_FROM_BACKGROUND, start.fromBackground)
+                    .putExtra(EXTRA_FOREGROUND_REQUIRED, start.promote)
+                if (start.promote) ContextCompat.startForegroundService(context, request)
+                else context.startService(request)
+            }
+            val start = ServiceStart.forCheck(fromBackground, PodsPawApplication.hasVisibleActivity)
+            runCatching { launch(start) }.onFailure { error ->
+                DiagnosticsLog.log("Service", "Service start skipped: ${error.javaClass.simpleName}")
+                if (start.promote && error is IllegalStateException) {
+                    runCatching { launch(start.fallback()) }.onFailure {
+                        DiagnosticsLog.log("Service", "Background start unavailable: ${it.javaClass.simpleName}")
+                    }
                 }
             }
         }
@@ -1282,7 +1297,9 @@ class PodsService : Service() {
             device: BluetoothDevice,
             fromBackground: Boolean = !PodsPawApplication.hasVisibleActivity,
         ) {
-            if (!AppSettings.autoConnectEnabled.value || PodsRepository.state.value.previewDemoMode) return
+            if (!AppSettings.autoConnectEnabled.value || !hasBluetoothPermissions(context) ||
+                PodsRepository.state.value.previewDemoMode
+            ) return
             val intent = Intent(context, PodsService::class.java)
                 .setAction(ACTION_CONNECT_DEVICE)
                 .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
