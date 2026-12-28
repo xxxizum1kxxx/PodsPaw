@@ -1151,7 +1151,8 @@ class PodsService : Service() {
     @SuppressLint("MissingPermission")
     private fun disconnectActiveDevice() {
         val address = PodsRepository.state.value.deviceAddress ?: aacpClient.activeDeviceAddress
-        session.invalidate(stopAutomatic = true)
+        session.suppressAutomatic(SystemClock.elapsedRealtime())
+        foregroundScan.clear()
         audioJob?.cancel()
         idleJob?.cancel()
         readRetryJob?.cancel()

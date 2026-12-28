@@ -43,6 +43,26 @@ class BluetoothSessionTest {
         assertTrue(s.requestAudio(0, false))
     }
 
+    @Test fun aBatchSampledBeforeDisconnectCannotUndoTheTapEvenWithTheCurrentGeneration() {
+        val s = BluetoothSession()
+        s.begin("A")
+        val before = s.generation
+        s.suppressAutomatic(1_000)
+        val after = s.generation
+        fun lid(at: Long, open: Boolean) = s.isCurrentSample(after, at) && s.observeLid(open)
+        assertFalse(s.isCurrentSample(before, 1_001))
+        assertFalse(lid(950, false))
+        assertFalse(lid(990, true))
+        assertFalse(lid(1_000, false))
+        assertFalse(lid(1_001, true))
+        assertTrue(s.suppressed)
+        assertFalse(s.acceptHint("A", after, 999, visible = true, connected = false))
+        assertFalse(lid(1_002, false))
+        assertTrue(lid(1_003, true))
+        assertFalse(s.suppressed)
+        assertFalse(s.isCurrentSample(after, 1_004))
+    }
+
     @Test fun failedManualReadDoesNotSpendTheNextTakeOutAttempt() {
         // Pixel 10 Pro. A manual attempt failed before the case first advertised.
         val s = BluetoothSession()

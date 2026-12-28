@@ -106,7 +106,15 @@ internal class BluetoothSession {
     }
 
     fun markDisconnected(now: Long) {
-        disconnectedAt = now
+        disconnectedAt = maxOf(disconnectedAt, now)
+    }
+
+    fun suppressAutomatic(now: Long) {
+        // A batched close/open sampled before the tap can arrive with a new callback generation.
+        markDisconnected(now)
+        lastHint = null
+        retriedHint = false
+        invalidate(stopAutomatic = true)
     }
 
     fun isCurrentSample(ticket: Long, sample: Long): Boolean = ticket == generation && sample > disconnectedAt
