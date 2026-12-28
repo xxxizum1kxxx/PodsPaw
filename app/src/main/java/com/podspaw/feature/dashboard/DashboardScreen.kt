@@ -493,9 +493,10 @@ private fun CalmModeStageSection(compact: Boolean) {
     val isPreview = LocalPreviewPodsState.current != null
     val slice = rememberPodsSlice(PodsUiState::toHeroStageSlice)
     if (!isPreview) {
-        LaunchedEffect(slice.statusLabel, slice.dataOnly, slice.positionLabel) {
+        val status = stringResource(slice.statusLabel)
+        LaunchedEffect(status, slice.dataOnly, slice.positionLabel) {
             if (com.podspaw.data.DiagnosticsLog.isEnabled) {
-                com.podspaw.data.DiagnosticsLog.log("Dashboard", "Composed ${context.getString(slice.statusLabel)}")
+                com.podspaw.data.DiagnosticsLog.log("Dashboard", "Composed $status")
             }
         }
     }
