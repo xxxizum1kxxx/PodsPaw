@@ -321,7 +321,12 @@ class PodsService : Service() {
         return true
     }
 
-    private fun readDevice(device: BluetoothDevice, silent: Boolean, presence: Boolean = false) {
+    private fun readDevice(
+        device: BluetoothDevice,
+        silent: Boolean,
+        presence: Boolean = false,
+        explicitRequest: Boolean = false,
+    ) {
         // Final profile callbacks can arrive after the case closed but before
         // Android delivers the disconnect. Do not reopen a socket in that gap.
         val state = PodsRepository.state.value
@@ -330,7 +335,7 @@ class PodsService : Service() {
         // A selected device actually appeared. Give foreground feedback even if its first
         // direct reply is still in flight. Startup probes and background wakes stay silent.
         val showProgress = !silent || (presence && PodsPawApplication.hasVisibleActivity)
-        if (aacpClient.connect(device, silentProbe = silent, showProgress = showProgress)) {
+        if (aacpClient.connect(device, silentProbe = silent, showProgress = showProgress, explicitRequest = explicitRequest)) {
             readRetryJob?.cancel()
             idleJob?.cancel()
             session.reads.started(SystemClock.elapsedRealtime())
@@ -686,7 +691,7 @@ class PodsService : Service() {
             }
             releaseIfIdle()
         }
-        readDevice(device, silent = false)
+        readDevice(device, silent = false, explicitRequest = true)
         ensureAudio(device)
         queryConnectedProfiles()
     }

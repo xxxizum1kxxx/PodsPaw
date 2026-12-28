@@ -147,6 +147,7 @@ class BluetoothAacpClient(
         device: BluetoothDevice,
         silentProbe: Boolean = false,
         showProgress: Boolean = !silentProbe,
+        explicitRequest: Boolean = false,
     ): Boolean {
         if (!hasBluetoothConnectPermission(context)) {
             DiagnosticsLog.log("AACP", "Connect skipped: BLUETOOTH_CONNECT not granted")
@@ -168,6 +169,7 @@ class BluetoothAacpClient(
             val current = connectionRunner.currentAddress
             if (showProgress) PodsRepository.markReading(address)
             if (current == normalized && currentDevice != null) {
+                if (explicitRequest) publication.requestFromButton()
                 if (!silentProbe) {
                     requestedSilentProbe = false
                     publishIfReady()
@@ -179,20 +181,25 @@ class BluetoothAacpClient(
             activeSessionToken = token
             currentDevice = device
             sessionVisible = false
-            publication = ReadPublication()
+            publication = ReadPublication(PodsRepository.elapsedMs())
+            if (explicitRequest) publication.requestFromButton()
             sides = EarSideResolver()
             clearSilentStashLocked()
             requestedSilentProbe = silentProbe
             watchdog?.cancel()
             watchdog = scope.launch {
-                delay(8_000)
-                synchronized(connectLock) {
-                    if (token == activeSessionToken && !publication.answered) {
+                while (true) {
+                    val wait = synchronized(connectLock) deadline@{
+                        if (token != activeSessionToken) return@launch
+                        val left = publication.remainingMs(PodsRepository.elapsedMs()) ?: return@launch
+                        if (left > 0L) return@deadline left
                         DiagnosticsLog.log("AACP", "session=$token read deadline without valid reply")
                         cancel(address)
                         PodsRepository.finishReading(address, !requestedSilentProbe)
                         onEnded(address)
+                        return@launch
                     }
+                    delay(wait)
                 }
             }
             return connectionRunner.triggerConnect(address) {
@@ -206,11 +213,12 @@ class BluetoothAacpClient(
 
     @SuppressLint("MissingPermission")
     private fun publishIfReady() {
+        if (sessionVisible) return
         val device = currentDevice ?: return
         val state = PodsRepository.state.value
         if (state.deviceAddress != device.address || state.previewDemoMode) return
         val visible = com.podspaw.PodsPawApplication.hasVisibleActivity
-        if (!publication.publish(visible, !requestedSilentProbe || state.bleLidOpen)) return
+        if (!publication.publish(visible, PodsRepository.hasFreshOpen(device.address), state.links.caseDismissed)) return
         val name = runCatching { device.name }.getOrNull()
         val model = PodsRepository.resolveInitialModel(device.address, name)
         sessionVisible = true
@@ -434,7 +442,7 @@ class BluetoothAacpClient(
             established = true
             val out = sock.outputStream
             synchronized(connectLock) {
-                if (activeSessionToken != sessionToken) {
+                if (activeSessionToken != sessionToken || publication.remainingMs(PodsRepository.elapsedMs()) == 0L) {
                     runCatching { out.close() }
                     runCatching { sock.close() }
                     return false
@@ -494,6 +502,10 @@ class BluetoothAacpClient(
             for (frame in frames) {
                 synchronized(connectLock) {
                     if (token != activeSessionToken) return
+                    if (!publication.answered && publication.remainingMs(PodsRepository.elapsedMs()) == 0L) {
+                        DiagnosticsLog.log("AACP", "session=$token first reply arrived after deadline")
+                        return
+                    }
                     handleIncomingFrame(frame)
                 }
             }

@@ -11,6 +11,7 @@ import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.EarDetectionState
+import com.podspaw.protocol.ReadPublication
 import com.podspaw.service.ReadIntent
 import com.podspaw.service.ForegroundScanWait
 import com.podspaw.service.closeReadIfDismissed
@@ -74,6 +75,46 @@ class CaseReadIsolationTest {
         session.endReading(now)
         assertTrue(data.links.music && data.links.calls)
         assertFalse(data.aacpConnected)
+    }
+
+    @Test fun aQueuedOpenExpiresBeforeBackgroundPublicationWithoutInvalidatingTimelyData() {
+        repo.selectTarget("A", model.name)
+        repo.onBleProximityUpdate(scan(true, true), discover = true)
+        assertTrue(repo.hasFreshOpen("A"))
+        assertFalse(repo.hasFreshOpen("B"))
+        val first = ReadPublication(now)
+        now += 3_499
+        assertTrue(repo.hasFreshOpen("A"))
+        now++
+        assertFalse(repo.hasFreshOpen("A"))
+        assertEquals(4_500L, first.remainingMs(now))
+        first.answer()
+        assertFalse(first.publish(false, repo.hasFreshOpen("A")))
+        now += 10_000
+        assertNull(first.remainingMs(now))
+        assertTrue(first.publish(true, false))
+        val second = ReadPublication(now)
+        second.answer()
+        repo.onBleProximityUpdate(scan(true, true), discover = true)
+        now++
+        repo.onBleProximityUpdate(scan(), discover = true)
+        assertTrue(data.links.caseOpenHint)
+        assertFalse(second.publish(false, repo.hasFreshOpen("A")))
+        now++
+        repo.onBleProximityUpdate(scan(true, true), discover = true)
+        assertTrue(second.publish(false, repo.hasFreshOpen("A")))
+    }
+
+    @Test fun deadlinesApplyToFirstAnswerOnlyAndDismissalDefeatsOlderButtonIntent() {
+        val reader = ReadPublication(10_000)
+        assertEquals(1L, reader.remainingMs(17_999))
+        assertEquals(0L, reader.remainingMs(18_000))
+        assertEquals(0L, reader.remainingMs(18_001))
+        val manual = ReadPublication(10_000)
+        manual.requestFromButton()
+        manual.answer()
+        assertFalse(manual.publish(false, true, dismissed = true))
+        assertTrue(manual.publish(false, false))
     }
 
     @Test fun batteryOnlyAfterVisualStandbyRetainsTheSameRetryAsNoStandby() {

@@ -85,6 +85,7 @@ object PodsRepository {
     private var batteryExpiry: Job? = null
     private var nextExpiry: Long? = null
     private var openHintUntilMs: Long? = null
+    private var observedOpenAt: Long? = null
     private var batteries = BatteryReadingMerger()
     private val standbyEvidence = Pro3CaseStandby()
     // Access under the repository lock, for the lifetime of continuous bond monitoring only.
@@ -100,6 +101,7 @@ object PodsRepository {
         batteryExpiry = null
         nextExpiry = null
         openHintUntilMs = null
+        observedOpenAt = null
         batteries = BatteryReadingMerger()
         standbyEvidence.reset()
     }
@@ -926,6 +928,7 @@ object PodsRepository {
         val links = current.links
         val now = elapsedMs()
         val known = status.lidReliable && !status.delayed && !current.isConfirmedMax
+        observedOpenAt = status.sampleMs?.takeIf { known && status.lidOpen }
         val worn = !status.delayed && (status.leftInEar || status.rightInEar)
         val dismiss = when {
             (known && status.lidOpen) || worn || links.position == BudPosition.OUTSIDE -> false
@@ -980,11 +983,21 @@ object PodsRepository {
         refreshReadings(rebase = false)
     }
 
+    /** The UI can bridge lidless packets, but a background publication requires a live observation. */
+    @Synchronized
+    internal fun hasFreshOpen(address: String): Boolean {
+        val current = state.value
+        val at = observedOpenAt ?: return false
+        return current.deviceAddress == address && current.links.lidKnown && current.bleLidOpen &&
+            !current.links.caseDismissed && elapsedMs() - at in 0 until LID_CLOSE_TIMEOUT_MS
+    }
+
     @Synchronized
     fun onLidUnknown(address: String) {
         if (state.value.deviceAddress != address) return
         val hadHint = state.value.links.caseOpenHint
         openHintUntilMs = null
+        observedOpenAt = null
         _state.update { it.copy(bleLidOpen = false, links = it.links.copy(lidKnown = false, caseOpenHint = false)) }
         if (hadHint) notifyObserver()
     }
@@ -1026,6 +1039,7 @@ object PodsRepository {
         if (state.value.previewDemoMode) return
         standbyEvidence.reset()
         openHintUntilMs = null
+        observedOpenAt = null
         if (keepCaseHistory && reason == DisconnectReason.NONE) {
             batteries.endDirect(disconnected = true)
         } else {
