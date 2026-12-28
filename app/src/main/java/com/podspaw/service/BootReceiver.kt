@@ -1,7 +1,6 @@
 package com.podspaw.service
 
 import android.annotation.SuppressLint
-
 import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
