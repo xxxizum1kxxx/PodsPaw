@@ -29,6 +29,29 @@ class MediaOwnershipTest {
     )
     private val owner = MediaTarget("A", 1)
 
+    @Test fun aRouteThatPredatesTheReaderStillPausesOnTheFirstRealRemoval() {
+        val engine = EarDetectionTransitionEngine()
+        engine.establishBaseline(one.copy(rightKnown = false))
+        assertFalse(engine.changesWear(both))
+        engine.establishBaseline(both)
+        assertFalse(engine.changesWear(both))
+        assertTrue(engine.changesWear(one))
+        engine.establishBaseline(one) // a playback callback racing the queued removal
+        assertEquals(EarMediaAction.PAUSE, engine.onEarStateChanged(one, true, 1_000))
+        engine.establishBaseline(both)
+        assertEquals(EarMediaAction.RESUME, engine.onEarStateChanged(both, false, 2_000))
+    }
+
+    @Test fun aCallClearsAutoResumeAndSeedsTheCurrentWornCountWithoutReplayingIt() {
+        val engine = EarDetectionTransitionEngine()
+        engine.establishBaseline(both)
+        assertEquals(EarMediaAction.PAUSE, engine.onEarStateChanged(one, true, 100))
+        engine.reset()
+        engine.establishBaseline(one)
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(both, false, 500))
+        assertEquals(EarMediaAction.PAUSE, engine.onEarStateChanged(one, true, 900))
+    }
+
     @Test fun callModesAndVoiceStreamsBlockPlaybackActionsRegardlessOfMusic() {
         for (mode in listOf(AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_IN_CALL,
             AudioManager.MODE_RINGTONE, AudioManager.MODE_CALL_SCREENING, AudioManager.MODE_CALL_REDIRECT,

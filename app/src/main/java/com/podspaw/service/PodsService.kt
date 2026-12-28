@@ -1021,12 +1021,15 @@ class PodsService : Service() {
         }
 
         serviceScope.launch {
-            AppSettings.earDetectionAutoPlayPause.state.drop(1).collect { mediaController.resetEarDetection() }
+            AppSettings.earDetectionAutoPlayPause.state.drop(1).collect { enabled ->
+                mediaController.resetEarDetection()
+                if (enabled) mediaOutput.invalidate()
+            }
         }
 
         // Never enter the client's connection lock synchronously from a repository update.
         serviceScope.launch(Dispatchers.Main) {
-            var prevConnected = false
+            var connectedSession: Long? = null
             var preview = false
             var last = PodsRepository.state.value
             PodsRepository.state.collect { st ->
@@ -1053,13 +1056,13 @@ class PodsService : Service() {
                     }
                 }
                 if (preview) {
-                    prevConnected = false
+                    connectedSession = null
                     return@collect
                 }
-                if (st.isConnected && !prevConnected) {
+                if (st.isConnected && st.links.sessionId != connectedSession) {
                     evaluateAudioRoute()
                 }
-                prevConnected = st.isConnected
+                connectedSession = st.links.sessionId.takeIf { st.isConnected }
             }
         }
 
@@ -1238,16 +1241,17 @@ class PodsService : Service() {
         val before = PodsRepository.state.value
         val links = before.links
         val active = links.music && !before.previewDemoMode && mediaOutput.selected(before.deviceAddress)
-        if (links.routed == active) return
-        DiagnosticsLog.log("Service", "Target media output=$active")
-        mediaController.reset()
-        PodsRepository.updateLinks {
-            if (it.sessionId == links.sessionId && it.music == links.music) it.copy(routed = active) else it
+        if (links.routed != active) {
+            DiagnosticsLog.log("Service", "Target media output=$active")
+            mediaController.reset()
+            PodsRepository.updateLinks {
+                if (it.sessionId == links.sessionId && it.music == links.music) it.copy(routed = active) else it
+            }
         }
         val state = PodsRepository.state.value
         if (active && state.links.sessionId == links.sessionId && sessionTracker.allowsMedia()) {
-            // The first observation after reset only establishes the baseline.
-            MediaTarget.from(state)?.let { mediaController.onEarStateChanged(it, state.earDetection) }
+            // Music can precede initial wear, and the route can stay selected through a call.
+            MediaTarget.from(state)?.let { mediaController.establishBaseline(it, state.earDetection) }
         }
     }
 
