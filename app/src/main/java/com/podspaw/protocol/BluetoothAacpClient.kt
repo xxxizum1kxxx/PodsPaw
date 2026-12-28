@@ -526,23 +526,10 @@ class BluetoothAacpClient(
 
     private fun readLoop(input: InputStream, token: Long) {
         val framer = AacpStreamFramer()
-        val chunk = ByteArray(1024)
-        while (aacpSocket?.isConnected == true) {
-            val read = input.read(chunk)
-            if (read <= 0) break
-            var frames = framer.feed(chunk, read)
-            // Classic L2CAP BluetoothSocket delivers one complete SDU per read().
-            // Flush any trailing variable-length packet left in the framer so it is
-            // never trapped waiting for the next frame's header.
-            if (read in 6 until chunk.size &&
-                chunk[0] == 0x04.toByte() && chunk[1] == 0x00.toByte() &&
-                chunk[2] == 0x04.toByte() && chunk[3] == 0x00.toByte()
-            ) {
-                val flushed = framer.flush()
-                if (flushed.isNotEmpty()) {
-                    frames = if (frames.isEmpty()) flushed else frames + flushed
-                }
-            }
+        // Android can split a single L2CAP message when the destination is too small.
+        val chunk = ByteArray(maxOf(1024, aacpSocket?.maxReceivePacketSize ?: 0))
+        while (token == activeSessionToken && aacpSocket?.isConnected == true) {
+            val frames = framer.readFrom(input, chunk) ?: break
             for (frame in frames) {
                 synchronized(connectLock) {
                     if (token != activeSessionToken) return
@@ -584,11 +571,12 @@ class BluetoothAacpClient(
     }
 
     internal fun handleIncomingFrame(frame: ByteArray) {
-        if (frame.size < 6 || frame[0] != AacpOpcodes.HEADER_BYTE_0) return
+        if (frame.size < 6 || frame[5] != 0.toByte()) return
+        if (AacpOpcodes.HEADER.indices.any { frame[it] != AacpOpcodes.HEADER[it] }) return
         when (val opcode = frame[4]) {
             AacpOpcodes.BATTERY_INFO -> {
-                val payload = frame.copyOfRange(6, frame.size)
-                AacpPacketCodec.decodeBatteryPrimaryComponent(payload)?.let { primary ->
+                val report = AacpPacketCodec.decodeBatteryReport(frame.copyOfRange(6, frame.size)) ?: return
+                report.primary?.let { primary ->
                     val right = primary == BatteryComponent.RIGHT
                     if (right != primaryPodIsRight) {
                         primaryPodIsRight = right
@@ -599,7 +587,7 @@ class BluetoothAacpClient(
                         }
                     }
                 }
-                val readings = AacpPacketCodec.decodeBattery(payload)
+                val readings = report.readings
                 if (DiagnosticsLog.isEnabled) {
                     val summary = readings.joinToString { reading ->
                         if (reading.isAvailable) "${reading.component}=${reading.percentage} ${reading.status}"

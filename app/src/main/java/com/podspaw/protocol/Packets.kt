@@ -108,7 +108,7 @@ enum class BatteryStatus(val code: Byte) {
     OPTIMIZED_CHARGING(0x05);
 
     companion object {
-        fun fromCode(code: Byte): BatteryStatus = entries.find { it.code == code } ?: NOT_CHARGING
+        fun fromCode(code: Byte): BatteryStatus? = entries.find { it.code == code }
     }
 }
 
@@ -124,6 +124,8 @@ data class BatteryReading(
     val isCharging: Boolean get() = !historical && (status == BatteryStatus.CHARGING || status == BatteryStatus.OPTIMIZED_CHARGING)
     val isOptimizedCharging: Boolean get() = status == BatteryStatus.OPTIMIZED_CHARGING
 }
+
+internal data class BatteryReport(val readings: List<BatteryReading>, val primary: BatteryComponent?)
 
 data class EarDetectionState(
     val leftInEar: Boolean = false,
@@ -466,42 +468,39 @@ object AacpPacketCodec {
         return ControlCommandMessage(id, rawId, if (trimmed.isEmpty()) byteArrayOf(0x00) else trimmed)
     }
 
-    fun decodeBattery(payload: ByteArray): List<BatteryReading> {
-        if (payload.size < 2) return emptyList()
-        val count = (payload[0].toInt() and 0xFF).coerceIn(0, 4)
-        val result = ArrayList<BatteryReading>(count)
-        var offset = 1
-        repeat(count) {
-            if (offset + 4 >= payload.size) return result
-            val comp = BatteryComponent.fromCode(payload[offset])
+    // Keep the existing four-entry limit, but never reinterpret a larger count as four.
+    private const val BATTERY_ENTRY_SIZE = 5
+    internal fun batteryPayloadSize(count: Byte): Int? =
+        if (count.toInt() in 1..4) 1 + BATTERY_ENTRY_SIZE * count else null
+
+    internal fun decodeBatteryReport(payload: ByteArray): BatteryReport? {
+        if (payload.isEmpty() || payload.size != batteryPayloadSize(payload[0])) return null
+        val readings = ArrayList<BatteryReading>(payload[0].toInt())
+        var primary: BatteryComponent? = null
+        var firstBudSeen = false
+        for (offset in 1 until payload.size step BATTERY_ENTRY_SIZE) {
+            // Offsets 1 and 4 are reserved. Their values can vary across firmware.
+            val part = BatteryComponent.fromCode(payload[offset])
+            // Preserve the first bud's slot even when its value is unusable. Promoting
+            // the next entry would silently reverse subsequent ear-position reports.
+            val firstBud = part != BatteryComponent.CASE && !firstBudSeen
+            if (firstBud) firstBudSeen = true
+            if (part == null) continue
+            val status = BatteryStatus.fromCode(payload[offset + 3]) ?: continue
             val level = payload[offset + 2].toInt() and 0xFF
-            val status = BatteryStatus.fromCode(payload[offset + 3])
-            if (comp != null) {
-                when {
-                    status == BatteryStatus.DISCONNECTED ->
-                        result += BatteryReading(comp, level.coerceIn(0, 100), status)
-                    level <= 100 ->
-                        result += BatteryReading(comp, level, status)
-                }
-            }
-            offset += 5
+            if (status != BatteryStatus.DISCONNECTED && level > 100) continue
+            val reading = BatteryReading(part, level.coerceAtMost(100), status)
+            readings += reading
+            if (firstBud && part != BatteryComponent.HEADSET && reading.isAvailable) primary = part
         }
-        return result
+        return BatteryReport(readings, primary)
     }
 
-    /** Returns the first bud (`LEFT` or `RIGHT`) reported in `BATTERY_INFO`, which Apple orders primary-first. */
-    fun decodeBatteryPrimaryComponent(payload: ByteArray): BatteryComponent? {
-        if (payload.size < 2) return null
-        val count = (payload[0].toInt() and 0xFF).coerceIn(0, 4)
-        var offset = 1
-        repeat(count) {
-            if (offset + 4 >= payload.size) return null
-            val comp = BatteryComponent.fromCode(payload[offset])
-            if (comp == BatteryComponent.LEFT || comp == BatteryComponent.RIGHT) return comp
-            offset += 5
-        }
-        return null
-    }
+    fun decodeBattery(payload: ByteArray): List<BatteryReading> =
+        decodeBatteryReport(payload)?.readings.orEmpty()
+
+    fun decodeBatteryPrimaryComponent(payload: ByteArray): BatteryComponent? =
+        decodeBatteryReport(payload)?.primary
 
     fun decodeEarDetection(payload: ByteArray): EarDetectionState? =
         decodeEarDetection(payload, primaryIsRight = false)
