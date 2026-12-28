@@ -315,55 +315,34 @@ object PodsRepository {
         setListeningMode(next)
     }
 
-    fun setAdaptiveStrength(strength: Int, fromRemote: Boolean = false) {
-        if (!fromRemote && !_state.value.isConnected) return
-        val clamped = strength.coerceIn(0, 100)
-        _state.update { it.copy(adaptiveStrength = clamped) }
-        if (!fromRemote) emitAacp(AacpPacketCodec.encodeAdaptiveStrength(clamped))
+    private fun <T> editSetting(field: HardwareSetting<T>, value: T, fromRemote: Boolean) {
+        if (!fromRemote && !state.value.isConnected) return
+        _state.update { field.edit(it, value) }
+        if (!fromRemote) emitAacp(field.packet(state.value))
     }
 
-    fun setConversationalAwareness(enabled: Boolean, fromRemote: Boolean = false) {
-        if (!fromRemote && !_state.value.isConnected) return
-        _state.update { it.copy(conversationalAwareness = enabled) }
-        if (!fromRemote) emitAacp(AacpPacketCodec.encodeConversationalAwareness(enabled))
-        DiagnosticsLog.log("Pods", "Conversational awareness → $enabled")
-    }
+    fun setAdaptiveStrength(strength: Int, fromRemote: Boolean = false) =
+        editSetting(HardwareSettings.strength, strength.coerceIn(0, 100), fromRemote)
 
-    fun setPersonalizedVolume(enabled: Boolean, fromRemote: Boolean = false) {
-        if (!fromRemote && !_state.value.isConnected) return
-        _state.update { it.copy(personalizedVolume = enabled) }
-        if (!fromRemote) emitAacp(AacpPacketCodec.encodePersonalizedVolume(enabled))
-        DiagnosticsLog.log("Pods", "Personalized volume → $enabled")
-    }
+    fun setConversationalAwareness(enabled: Boolean, fromRemote: Boolean = false) =
+        editSetting(HardwareSettings.conversation, enabled, fromRemote)
 
-    /** AACP `0x37` Hearing Protection / PPE Workspace Use (AirPods Pro 3 only). */
-    fun setPpeWorkspaceProtection(enabled: Boolean, fromRemote: Boolean = false) {
-        if (!fromRemote && !_state.value.isConnected) return
-        _state.update { it.copy(controls = it.controls.copy(ppeWorkspaceProtection = enabled)) }
-        if (!fromRemote) {
-            emitAacp(AacpPacketCodec.encodePpeToggle(enabled))
-        }
-        DiagnosticsLog.log("Pods", "PPE workspace protection (AACP 0x37) → $enabled")
-    }
+    fun setPersonalizedVolume(enabled: Boolean, fromRemote: Boolean = false) =
+        editSetting(HardwareSettings.personalized, enabled, fromRemote)
 
-    fun updateHardwareEq(eq: HardwareCustomEq, fromRemote: Boolean = false) {
-        if (!fromRemote && !_state.value.isConnected) return
-        _state.update { it.copy(hardwareEq = eq) }
-        if (!fromRemote) emitAacp(eq.toPacket())
-    }
+    fun setPpeWorkspaceProtection(enabled: Boolean, fromRemote: Boolean = false) =
+        editSetting(HardwareSettings.ppe, enabled, fromRemote)
 
-    fun setChimeVolume(level: Int) {
-        if (!_state.value.isConnected) return
-        val clamped = level.coerceIn(0, 100)
-        _state.update { it.copy(controls = it.controls.copy(chimeVolume = clamped)) }
-        emitAacp(AacpPacketCodec.encodeChimeVolume(clamped))
-        DiagnosticsLog.log("Pods", "Chime volume → $clamped%")
-    }
+    fun updateHardwareEq(eq: HardwareCustomEq, fromRemote: Boolean = false) =
+        editSetting(HardwareSettings.equalizer, eq, fromRemote)
+
+    fun setChimeVolume(level: Int) = editSetting(HardwareSettings.chime, level.coerceIn(0, 100), false)
 
     @Synchronized
     fun updateControls(transform: (ControlsConfig) -> ControlsConfig) {
         if (!_state.value.isConnected) return
-        val before = _state.value.controls
+        val original = state.value
+        val before = original.controls
         var after = transform(before)
 
         // Enforce >= 2 listening modes in cycle mask (AirPods firmware rejects 0 or 1 mode).
@@ -387,55 +366,13 @@ object PodsRepository {
         }
         if (singleChanged && !state.value.previewDemoMode) requestOneBud(after.ancWithOneBud)
 
-        if (after.listeningCycleMask != before.listeningCycleMask) {
-            emitAacp(AacpPacketCodec.encodeListeningModeConfigMask(after.listeningCycleMask))
-        }
-        if (after.pressSpeed != before.pressSpeed) {
-            emitAacp(AacpPacketCodec.encodeDoubleClickInterval(after.pressSpeed))
-        }
-        if (after.holdDuration != before.holdDuration) {
-            emitAacp(AacpPacketCodec.encodeClickHoldInterval(after.holdDuration))
-        }
-        if (after.chimeVolume != before.chimeVolume) {
-            emitAacp(AacpPacketCodec.encodeChimeVolume(after.chimeVolume))
-        }
-        if (after.volumeSwipe != before.volumeSwipe) {
-            emitAacp(AacpPacketCodec.encodeVolumeSwipe(after.volumeSwipe))
-        }
-        if (after.volumeSwipeSpeed != before.volumeSwipeSpeed) {
-            emitAacp(AacpPacketCodec.encodeVolumeSwipeInterval(after.volumeSwipeSpeed + 1))
-        }
-        if (after.crownRotationReversed != before.crownRotationReversed) {
-            emitAacp(AacpPacketCodec.encodeCrownRotation(after.crownRotationReversed))
-        }
-        if (after.micMode != before.micMode) {
-            emitAacp(AacpPacketCodec.encodeMicMode(after.micMode))
-        }
-        if (after.muteCallAction != before.muteCallAction || after.endCallAction != before.endCallAction) {
-            emitAacp(AacpPacketCodec.encodeCallManagement(flipped = after.muteCallAction == 1))
-        }
-        if (after.pauseOnSleep != before.pauseOnSleep) {
-            emitAacp(AacpPacketCodec.encodeSleepDetection(after.pauseOnSleep))
-        }
-        if (after.allowOffListeningMode != before.allowOffListeningMode) {
-            AppSettings.set(AppSettings.allowOffListeningMode, after.allowOffListeningMode)
-            emitAacp(AacpPacketCodec.encodeAllowOffOption(after.allowOffListeningMode))
-        }
-        if (after.optimizedBatteryCharging != before.optimizedBatteryCharging) {
-            emitAacp(AacpPacketCodec.encodeDynamicEndOfCharge(after.optimizedBatteryCharging))
-            DiagnosticsLog.log("Pods", "Optimized battery charging → ${after.optimizedBatteryCharging}")
-        }
-        if (after.ppeWorkspaceProtection != before.ppeWorkspaceProtection) {
-            emitAacp(AacpPacketCodec.encodePpeToggle(after.ppeWorkspaceProtection))
-            DiagnosticsLog.log("Pods", "PPE workspace protection → ${after.ppeWorkspaceProtection}")
-        }
-        if (after.earDetectionHardwareEnabled != before.earDetectionHardwareEnabled) {
-            emitAacp(AacpPacketCodec.encodeEarDetectionConfig(after.earDetectionHardwareEnabled))
-            DiagnosticsLog.log("Pods", "Hardware ear detection → ${after.earDetectionHardwareEnabled}")
-        }
-        if (after.autoConnectHardwareEnabled != before.autoConnectHardwareEnabled) {
-            emitAacp(AacpPacketCodec.encodeAutomaticConnectionConfig(after.autoConnectHardwareEnabled))
-            DiagnosticsLog.log("Pods", "Hardware auto-connect → ${after.autoConnectHardwareEnabled}")
+        val edited = original.copy(controls = after)
+        for (field in HardwareSettings.controls) {
+            if (!field.changed(original, edited)) continue
+            if (field === HardwareSettings.allowOff) {
+                AppSettings.set(AppSettings.allowOffListeningMode, after.allowOffListeningMode)
+            }
+            emitAacp(field.packet(edited))
         }
         if (after.headGesturesEnabled != before.headGesturesEnabled) {
             AppSettings.set(AppSettings.headGesturesEnabled, after.headGesturesEnabled)
@@ -560,9 +497,8 @@ object PodsRepository {
         if (!_state.value.isConnected) return
         val trimmed = newName.trim().take(32)
         if (trimmed.isEmpty()) return
-        _state.update { it.copy(deviceName = trimmed) }
+        editSetting(HardwareSettings.name, trimmed, false)
         AppSettings.set(AppSettings.lastDeviceName, trimmed)
-        emitAacp(AacpPacketCodec.encodeRenamePacket(trimmed))
         onRenameAlias?.invoke(trimmed)
         DiagnosticsLog.log("Pods", "Rename requested → $trimmed")
     }
