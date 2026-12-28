@@ -2,6 +2,7 @@ package com.podspaw
 
 import com.podspaw.data.HardwareSettings
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.validCycleEdit
 import com.podspaw.protocol.AacpOpcodes
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HardwareCustomEq
@@ -15,6 +16,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HardwareSettingsTest {
+    @Test fun everyCycleEditContainsAtLeastTwoOptionsTheProductCanUse() {
+        for (model in AirPodsModels.all) for (allowOff in listOf(false, true)) {
+            val state = PodsUiState(model = model).let {
+                it.copy(controls = it.controls.copy(allowOffListeningMode = allowOff))
+            }
+            for (proposal in 0..255) {
+                var usable = proposal and 15
+                if (!allowOff) usable = usable and 0b1110
+                if (Capability.ADAPTIVE_AUDIO !in model.capabilities) usable = usable and 0b0111
+                if (Capability.LISTENING_MODE !in model.capabilities) usable = 0
+                assertEquals(usable.takeIf { Integer.bitCount(it) >= 2 }, state.validCycleEdit(proposal))
+            }
+        }
+    }
+
     @Test fun modelExclusiveWritesRequireBothTheProductAndThisReadersReport() {
         for (model in AirPodsModels.all) for (source in ModelEvidence.entries) {
             val state = PodsUiState(

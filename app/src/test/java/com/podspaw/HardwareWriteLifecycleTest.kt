@@ -54,6 +54,34 @@ class HardwareWriteLifecycleTest {
         }
     }
 
+    @Test fun cycleEditsRequireTwoSupportedModesAndLeaveRawReportsAlone() = session {
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = AirPodsModels.AirPodsPro1.modelNumbers.first()))
+        repo.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE_CONFIGS, byteArrayOf(0b1110))
+        repo.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(2))
+        assertEquals(0b1110, controls.listeningCycleMask)
+        repo.updateControls { it.copy(listeningCycleMask = 0b1100) }
+        repo.updateControls { it.copy(listeningCycleMask = 0b0011) }
+        assertTrue(writes.isEmpty())
+        assertEquals(0b1110, controls.listeningCycleMask)
+        repo.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(1))
+        repo.updateControls { it.copy(listeningCycleMask = 0b1101) }
+        assertEquals(0b0101, controls.listeningCycleMask)
+        assertTrue(writes.single().valid())
+    }
+
+    @Test fun queuedCycleMaskIsRecheckedAgainstTheCorrectedProductAndOffPreference() = session {
+        repo.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(1))
+        repo.updateControls { it.copy(listeningCycleMask = 0b1100) }
+        repo.updateControls { it.copy(listeningCycleMask = 0b0011) }
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = AirPodsModels.AirPodsPro1.modelNumbers.first()))
+        assertFalse(writes.first().valid())
+        repo.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(2))
+        assertFalse(writes.last().valid())
+        writes.forEach { it.complete(NOT_SENT) }
+        runCurrent()
+        assertEquals(0b1110, controls.listeningCycleMask)
+    }
+
     @Test fun silenceAfterFlushKeepsChoiceUntilAValidReportAndNeverRetries() = session {
         repo.updateControls { it.copy(optimizedBatteryCharging = false) }
         assertFalse(controls.optimizedBatteryCharging)

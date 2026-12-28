@@ -357,7 +357,8 @@ object PodsRepository {
             val current = state.value
             owner === hardwareWrites && current.isConnected && current.aacpConnected && !current.previewDemoMode &&
                 current.deviceAddress == before.deviceAddress && current.links.sessionId == before.links.sessionId &&
-                field.supportedBy(current)
+                field.supportedBy(current) && (field !== HardwareSettings.cycle ||
+                    current.validCycleEdit(edited.controls.listeningCycleMask) == edited.controls.listeningCycleMask)
         }
         val send = onSettingWrite
         val accepted = when {
@@ -455,9 +456,10 @@ object PodsRepository {
         }
         after = allowed.controls
 
-        // Enforce >= 2 listening modes in cycle mask (AirPods firmware rejects 0 or 1 mode).
-        if (after.listeningCycleMask != before.listeningCycleMask && Integer.bitCount(after.listeningCycleMask and 0x0F) < 2) {
-            after = after.copy(listeningCycleMask = before.listeningCycleMask)
+        // Normalize local edits only. Never rewrite a raw device report or count an unavailable mode.
+        if (after.listeningCycleMask != before.listeningCycleMask) {
+            val mask = allowed.validCycleEdit(after.listeningCycleMask) ?: before.listeningCycleMask
+            after = after.copy(listeningCycleMask = mask)
         }
         // Couple mute/end call controls; answer call is fixed to press once in AirPods protocol.
         if (after.answerCallAction != 0) {

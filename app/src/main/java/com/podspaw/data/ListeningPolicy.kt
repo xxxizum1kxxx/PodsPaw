@@ -2,6 +2,7 @@ package com.podspaw.data
 
 import androidx.compose.runtime.Immutable
 import com.podspaw.protocol.AirPodsFormFactor
+import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.ListeningMode
@@ -70,6 +71,18 @@ private fun PodsUiState.supportsMode(mode: ListeningMode): Boolean = when (mode)
     ListeningMode.OFF -> controls.allowOffListeningMode
     ListeningMode.ANC, ListeningMode.TRANSPARENCY -> true
 }
+
+/** Persistent stem choices depend on the product and Off setting, independently of current wear. */
+internal fun AirPodsModelSpec.cycleOptions(allowOff: Boolean): Int {
+    if (Capability.LISTENING_MODE !in capabilities) return 0
+    var options = 0b0110 // ANC and Transparency
+    if (allowOff) options = options or 0b0001
+    if (Capability.ADAPTIVE_AUDIO in capabilities) options = options or 0b1000
+    return options
+}
+
+internal fun PodsUiState.validCycleEdit(proposed: Int): Int? =
+    (proposed and model.cycleOptions(controls.allowOffListeningMode)).takeIf { Integer.bitCount(it) >= 2 }
 
 /** The device can echo its two-ear mode for seconds after removal. Keep that report intact. */
 internal val PodsUiState.visibleMode: ListeningMode?
