@@ -545,6 +545,9 @@ private fun DashboardOpenCasePreview() {
             model = AirPodsModels.AirPodsPro3,
             connectionState = ConnectionState.DISCONNECTED,
             bleLidOpen = true,
+            links = com.podspaw.data.BluetoothLinks(
+                position = com.podspaw.data.BudPosition.INSIDE, music = true, routed = true,
+            ),
             earDetection = EarDetectionState(leftInCase = true, rightInCase = true),
         ),
         dark = false,
@@ -562,5 +565,17 @@ private fun DashboardStaleCasePreview() {
         ),
         dark = true,
         tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "Waiting for position", widthDp = 360, heightDp = 800, showBackground = true)
+@Composable
+private fun DashboardPositionPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            connectionState = ConnectionState.DISCONNECTED,
+            links = com.podspaw.data.BluetoothLinks(music = true),
+        ),
+        dark = true,
     )
 }

@@ -143,6 +143,7 @@ import kotlin.math.roundToInt
 internal data class HeroStageSlice(
     val statusLabel: Int,
     val dataOnly: Boolean,
+    val positionLabel: Int,
     val pending: Boolean,
     val connectionState: ConnectionState,
     val isConnected: Boolean,
@@ -197,7 +198,13 @@ internal data class EntryPortalSlice(
 
 internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice = HeroStageSlice(
     statusLabel = connectionLabel,
-    dataOnly = dataOnly && !links.musicUnavailable && !links.requestingMusic,
+    dataOnly = dataOnly && (links.position != com.podspaw.data.BudPosition.OUTSIDE ||
+        !links.musicUnavailable && !links.requestingMusic),
+    positionLabel = when (links.position) {
+        com.podspaw.data.BudPosition.INSIDE -> R.string.buds_in_case
+        com.podspaw.data.BudPosition.UNKNOWN -> R.string.buds_position_pending
+        com.podspaw.data.BudPosition.OUTSIDE -> R.string.audio_standby
+    },
     pending = links.requestingMusic || (links.reading && !links.music && !links.calls),
     connectionState = connectionState,
     isConnected = isConnected,
@@ -485,6 +492,13 @@ private fun CalmModeStageSection(compact: Boolean) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val isPreview = LocalPreviewPodsState.current != null
     val slice = rememberPodsSlice(PodsUiState::toHeroStageSlice)
+    if (!isPreview) {
+        LaunchedEffect(slice.statusLabel, slice.dataOnly, slice.positionLabel) {
+            if (com.podspaw.data.DiagnosticsLog.isEnabled) {
+                com.podspaw.data.DiagnosticsLog.log("Dashboard", "Composed ${context.getString(slice.statusLabel)}")
+            }
+        }
+    }
     val auraTintEnabled by AppSettings.ancAuraTint.state.collectAsState()
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
@@ -638,7 +652,7 @@ private fun CalmModeStageSection(compact: Boolean) {
                 ) { phase ->
                     when (phase) {
                         HeroSlotPhase.DATA -> Text(
-                            text = stringResource(R.string.audio_standby),
+                            text = stringResource(slice.positionLabel),
                             style = MaterialTheme.typography.labelLarge,
                             color = scheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
@@ -693,7 +707,7 @@ private fun CalmModeStageSection(compact: Boolean) {
 
         when (slotPhase) {
             HeroSlotPhase.DATA -> Text(
-                text = stringResource(R.string.take_out_for_audio),
+                text = stringResource(if (slice.positionLabel == R.string.audio_standby) R.string.check_music_output else R.string.take_out_for_audio),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -1074,12 +1088,13 @@ private fun QuickAutoEqRow(
     val eqSlice = rememberAutoEqSlice(AutoEqUiState::toQuickAutoEqSlice)
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
-    val isOn = eqSlice.enabled && !eqSlice.bypassed && !eqSlice.inCallBypass
+    val readOnly = rememberPodsSlice(PodsUiState::dataOnly)
+    val isOn = !readOnly && eqSlice.enabled && !eqSlice.bypassed && !eqSlice.inCallBypass
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ContinuousRoundedCornerShape(24.dp))
-            .clickable { onOpenEq() },
+            .clickable(enabled = !readOnly) { onOpenEq() },
         shape = ContinuousRoundedCornerShape(24.dp),
         color = scheme.cardContainerColor(dark),
         border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
@@ -1096,7 +1111,7 @@ private fun QuickAutoEqRow(
                     color = scheme.onSurfaceVariant,
                 )
                 Text(
-                    text = eqSlice.activeProfile.localizedFriendlyName(),
+                    text = if (readOnly) stringResource(R.string.audio_standby) else eqSlice.activeProfile.localizedFriendlyName(),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -1120,7 +1135,7 @@ private fun QuickAutoEqRow(
             }
             Switch(
                 checked = isOn,
-                enabled = !eqSlice.inCallBypass,
+                enabled = !readOnly && !eqSlice.inCallBypass,
                 onCheckedChange = onSetQuickEnabled,
             )
         }

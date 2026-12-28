@@ -43,6 +43,17 @@ import java.io.File
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class StateSliceSelectorsTest {
+    @Test fun incomingMusicCannotHideTheReadOnlyCaseOrUnknownPosition() {
+        val ready = PodsUiState(aacpConnected = true,
+            links = com.podspaw.data.BluetoothLinks(music = true, routed = true))
+        val pending = ready.toHeroStageSlice()
+        org.junit.Assert.assertTrue(pending.dataOnly)
+        org.junit.Assert.assertEquals(R.string.status_data_ready, pending.statusLabel)
+        org.junit.Assert.assertEquals(R.string.buds_position_pending, pending.positionLabel)
+        val inside = ready.copy(links = ready.links.copy(position = com.podspaw.data.BudPosition.INSIDE))
+        org.junit.Assert.assertEquals(R.string.buds_in_case, inside.toHeroStageSlice().positionLabel)
+    }
+
 
     private fun <S, T> TestScope.collectSliceCount(
         source: StateFlow<S>,

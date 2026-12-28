@@ -17,6 +17,7 @@ val PodsUiState.connectionLabel: Int
     get() = when {
         previewDemoMode -> R.string.status_demo
         isConnected -> R.string.status_connected
+        dataOnly && links.position != com.podspaw.data.BudPosition.OUTSIDE -> R.string.status_data_ready
         links.music -> R.string.status_audio_ready
         links.requestingMusic -> R.string.status_audio_pending
         links.musicUnavailable -> R.string.status_audio_failed

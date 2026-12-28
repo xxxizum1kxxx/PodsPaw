@@ -184,10 +184,15 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                         )
                                     }
                                 }
+                                val readOnly = state.dataOnly && state.links.position != com.podspaw.data.BudPosition.OUTSIDE
                                 val readings = state.localizedBatterySummary()
                                 if (readings.isNotBlank()) Text(readings, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    text = stringResource(if (state.dataOnly) R.string.take_out_for_audio else R.string.qs_disconnected_hint),
+                                    text = stringResource(when {
+                                        readOnly -> R.string.take_out_for_audio
+                                        state.dataOnly -> R.string.check_music_output
+                                        else -> R.string.qs_disconnected_hint
+                                    }),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -195,7 +200,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    FilledTonalButton(
+                                    if (!readOnly) FilledTonalButton(
                                         onClick = { PodsService.requestReconnect(this@QuickSettingsSheetActivity) },
                                         modifier = Modifier.weight(1f),
                                     ) {

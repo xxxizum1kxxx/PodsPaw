@@ -18,7 +18,9 @@
     <string name="status_audio_pending">正在连接音频</string>
     <string name="status_audio_failed">音频未连接</string>
     <string name="audio_standby">音频待命</string>
-    <string name="take_out_for_audio">取出任一只耳机后自动连接音频。</string>
+    <string name="buds_in_case">双耳在盒内</string>
+    <string name="buds_position_pending">正在确认耳机位置</string>
+    <string name="take_out_for_audio">取出任一只耳机并接通音频后，即可使用控制功能。</string>
     <string name="check_music_output">请在系统蓝牙设置中检查音频输出。</string>
     <string name="last_case_level">上次充电盒电量</string>
     <string name="action_connect_audio">连接音频</string>

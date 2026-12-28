@@ -18,7 +18,9 @@
     <string name="status_audio_pending">Connecting audio</string>
     <string name="status_audio_failed">Audio unavailable</string>
     <string name="audio_standby">Audio on standby</string>
-    <string name="take_out_for_audio">Take out either earbud to connect audio.</string>
+    <string name="buds_in_case">Both earbuds in case</string>
+    <string name="buds_position_pending">Checking earbud position</string>
+    <string name="take_out_for_audio">Controls become available once an earbud is out and audio is connected.</string>
     <string name="check_music_output">Check audio output in Bluetooth settings.</string>
     <string name="last_case_level">Last known case level</string>
     <string name="action_connect_audio">Connect audio</string>
