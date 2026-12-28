@@ -209,13 +209,25 @@ class PodsService : Service() {
                         PodsRepository.updatePhoneBattery((level * 100 / scale).coerceIn(0, 100), charging)
                     }
                 }
-                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                BluetoothDevice.ACTION_UUID,
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED,
+                -> {
                     val bond = intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
                     val previous = intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, -1)
+                    val device = extractBluetoothDevice(intent) ?: return
+                    if (intent.action == BluetoothDevice.ACTION_UUID || bond == BluetoothDevice.BOND_BONDED) {
+                        if (enabled() && session.target == null && hasBluetoothPermissions(this@PodsService) &&
+                            device.stillPaired() && BluetoothAacpClient.isAirPodsDevice(device)
+                        ) {
+                            aacpClient.evaluateInitialConnectionState()
+                            queryConnectedProfiles()
+                        }
+                        return
+                    }
                     if (bond != BluetoothDevice.BOND_NONE &&
                         !(bond == BluetoothDevice.BOND_BONDING && previous == BluetoothDevice.BOND_NONE)
                     ) return
-                    val address = extractBluetoothDevice(intent)?.address ?: return
+                    val address = device.address ?: return
                     if (session.target == address || PodsRepository.state.value.deviceAddress == address) {
                         disconnectActiveDevice()
                         session.invalidate()
@@ -657,7 +669,7 @@ class PodsService : Service() {
         if (state.previewDemoMode || state.links.caseDismissed || state.links.position == BudPosition.INSIDE) return
         cancelManualReconnectTimeout()
         val device = session.target?.let(::resolveDevice) ?: aacpClient.findPairedAirPods()
-        if (device == null || !prepare(device, manual = true)) {
+        if (device == null || !BluetoothAacpClient.isAirPodsDevice(device) || !prepare(device, manual = true)) {
             aacpClient.evaluateInitialConnectionState()
             return
         }
@@ -873,6 +885,7 @@ class PodsService : Service() {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_UUID)
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
@@ -1014,9 +1027,9 @@ class PodsService : Service() {
             return START_NOT_STICKY
         }
         if (first) initializeObservers()
-        if (first || intent?.action == ACTION_CHECK_ACTIVE_PROFILES || intent == null) {
+        val startupDevice = if (first || intent?.action == ACTION_CHECK_ACTIVE_PROFILES || intent == null) {
             aacpClient.evaluateInitialConnectionState()
-        }
+        } else null
         when (intent?.action) {
             ACTION_SET_MODE -> {
                 val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
@@ -1044,7 +1057,7 @@ class PodsService : Service() {
                         aacpClient.activeDeviceAddress == null
                     ) {
                         foregroundScan.clear()
-                        aacpClient.findPairedAirPods()?.let { device ->
+                        startupDevice?.let { device ->
                             val model = PodsRepository.timingModelFor(device.address)
                             val state = PodsRepository.state.value
                             val canRecognize = aacpClient.canRecognizeNearby(device.address)

@@ -43,6 +43,14 @@ class BluetoothSessionTest {
         assertTrue(s.requestAudio(0, false))
     }
 
+    @Test fun scansRequireASingleRealTargetOrAStillPairedPreference() {
+        assertNull(BluetoothSession.select(emptyList(), "A"))
+        assertNull(BluetoothSession.select(listOf("", " "), ""))
+        assertNull(BluetoothSession.select(listOf("A", "B"), "lost"))
+        assertEquals("A", BluetoothSession.select(listOf("A", "a", ""), null))
+        assertEquals("B", BluetoothSession.select(listOf("A", "B"), "b"))
+    }
+
     @Test fun aBatchSampledBeforeDisconnectCannotUndoTheTapEvenWithTheCurrentGeneration() {
         val s = BluetoothSession()
         s.begin("A")

@@ -235,8 +235,11 @@ internal class BluetoothSession {
         const val MANUAL_TIMEOUT_MS = 10_000L
         const val QUERY_TIMEOUT_MS = 1_500L
 
-        fun select(candidates: Collection<String>, preferred: String?): String? =
-            candidates.firstOrNull { it.equals(preferred, ignoreCase = true) } ?: candidates.distinct().singleOrNull()
+        fun select(candidates: Collection<String>, preferred: String?): String? {
+            val valid = candidates.filter { it.isNotBlank() }
+            return valid.firstOrNull { it.equals(preferred, ignoreCase = true) }
+                ?: valid.firstOrNull()?.takeIf { first -> valid.all { it.equals(first, ignoreCase = true) } }
+        }
     }
 }
 

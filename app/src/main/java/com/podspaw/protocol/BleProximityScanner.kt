@@ -224,6 +224,7 @@ class BleProximityScanner(
         total = 0
         scanRound++
         owner = address
+        if (address == null) stopRegistration()
         lastLogged = null
         history.reset(SystemClock.elapsedRealtimeNanos())
         lastClockLog = -1L
@@ -289,6 +290,7 @@ class BleProximityScanner(
 
     @Synchronized
     fun start(): Boolean {
+        if (owner == null) return false
         if (callback != null) return checkScanPermission()
         val now = SystemClock.elapsedRealtime()
         window.visibilityChanged(PodsPawApplication.hasVisibleActivity, now)
@@ -373,12 +375,6 @@ class BleProximityScanner(
         if (!unsupported || compatibilityMode) return false
         compatibilityMode = true
         return register(0)
-    }
-
-    @Synchronized
-    fun restart(): Boolean {
-        stop()
-        return start()
     }
 
     @Synchronized

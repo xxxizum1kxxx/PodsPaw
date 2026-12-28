@@ -248,29 +248,30 @@ class BluetoothAacpClient(
      * starting BLE proximity scanning for pre-L2CAP lid/battery telemetry when permitted.
      */
     @SuppressLint("MissingPermission")
-    fun evaluateInitialConnectionState() {
-        if (PodsRepository.state.value.previewDemoMode) return
+    fun evaluateInitialConnectionState(): BluetoothDevice? {
+        if (PodsRepository.state.value.previewDemoMode) return null
         if (!PodsService.hasBluetoothPermissions(context)) {
-            bleScanner.stop()
+            cancel(stopBle = true)
             PodsRepository.stopObservingPairings()
             reportDisconnectedIfNotDemo(DisconnectReason.MISSING_PERMISSION)
-            return
+            return null
         }
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
         if (adapter == null || !adapter.isEnabled) {
-            bleScanner.stop()
+            cancel(stopBle = true)
             PodsRepository.stopObservingPairings()
             reportDisconnectedIfNotDemo(DisconnectReason.BLUETOOTH_OFF)
-            return
+            return null
         }
-        val paired = findPairedAirPods(adapter)
-        bleScanner.select(activeDeviceAddress ?: paired?.address)
-        bleScanner.start()
-        if (paired == null && activeDeviceAddress == null &&
-            runCatching { adapter.bondedDevices.none { isAirPodsDevice(it) } }.getOrDefault(false)
-        ) {
+        val active = currentDevice
+        val candidates = if (active == null) pairedCandidates(adapter) ?: return null else emptyList()
+        val paired = active ?: selectPaired(candidates)
+        bleScanner.select(paired?.address)
+        if (paired != null) bleScanner.start()
+        else if (candidates.isEmpty()) {
             reportDisconnectedIfNotDemo(DisconnectReason.NO_PAIRED_DEVICE)
         }
+        return paired
     }
 
     /**
@@ -303,18 +304,25 @@ class BluetoothAacpClient(
     @SuppressLint("MissingPermission")
     fun findPairedAirPods(): BluetoothDevice? {
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return null
-        return findPairedAirPods(adapter)
+        return pairedCandidates(adapter)?.let(::selectPaired)
+    }
+
+    private fun selectPaired(candidates: List<BluetoothDevice>): BluetoothDevice? {
+        val address = BluetoothSession.select(candidates.map { it.address },
+            com.podspaw.core.settings.AppSettings.lastDeviceAddress.value) ?: return null
+        return candidates.firstOrNull { it.address == address }
     }
 
     @SuppressLint("MissingPermission")
-    private fun findPairedAirPods(adapter: BluetoothAdapter): BluetoothDevice? {
+    private fun pairedCandidates(adapter: BluetoothAdapter): List<BluetoothDevice>? {
         if (!adapter.isEnabled) return null
         return runCatching {
             val preferred = com.podspaw.core.settings.AppSettings.lastDeviceAddress.value
-            val candidates = adapter.bondedDevices.orEmpty().filter {
+            // A known bonded address may still receive scans while the system loads its name/UUIDs.
+            // An active request separately checks AirPods identity before opening any connection.
+            adapter.bondedDevices?.filter {
                 it.address.equals(preferred, true) || isAirPodsDevice(it)
             }
-            candidates.firstOrNull { it.address.equals(preferred, true) } ?: candidates.singleOrNull()
         }.onFailure { t ->
             DiagnosticsLog.log("AACP", "Bonded device scan failed: ${t.message}")
         }.getOrNull()
