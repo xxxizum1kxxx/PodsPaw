@@ -35,6 +35,7 @@ import com.podspaw.data.ControlsConfig
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.ListeningSync
+import com.podspaw.feature.controls.ControlsScreen
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
@@ -738,6 +739,34 @@ private fun DashboardBeforeModeReplyPreview() {
 private fun ControlsUnconfirmedPreview() {
     PreviewShell(singleBudSample().copy(listeningSync = ListeningSync(modeKnown = true)), dark = false,
         sub = SubDestination.CONTROLS)
+}
+
+@Preview(name = "Single ear target", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Preview(name = "Single ear landscape", widthDp = 880, heightDp = 390, locale = "zh-rCN", showBackground = true)
+@Preview(name = "Single ear tablet", widthDp = 1280, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun ControlsOneBudTargetPreview() {
+    OneBudControlsPreview(dark = true, state = singleBudSample())
+}
+
+@Preview(name = "Single ear enlarged", widthDp = 360, heightDp = 720, fontScale = 1.3f, showBackground = true)
+@Composable
+private fun ControlsOneBudLargePreview() {
+    OneBudControlsPreview(dark = false, state = singleBudSample().copy(listeningSync = ListeningSync(modeKnown = true)))
+}
+
+@Composable
+private fun OneBudControlsPreview(dark: Boolean, state: PodsUiState) {
+    CompositionLocalProvider(LocalPreviewPodsState provides state) {
+        PodsTheme(darkOverride = dark, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
+            Surface {
+                ControlsScreen(
+                    onBack = {}, onOpenHeadTracking = {}, onOpenStemTiming = {}, onOpenCallsAndMic = {},
+                    focusOneBud = true,
+                )
+            }
+        }
+    }
 }
 
 @Preview(name = "Single ear sheet", widthDp = 380, locale = "zh-rCN", showBackground = true)

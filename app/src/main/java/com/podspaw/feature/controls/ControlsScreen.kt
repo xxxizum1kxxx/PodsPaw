@@ -1,5 +1,6 @@
 package com.podspaw.feature.controls
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +27,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -65,6 +68,8 @@ import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.rememberPodsSlice
+import com.podspaw.ui.theme.YoinMotion
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Immutable
@@ -154,22 +159,48 @@ internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSl
     model = model,
 )
 
+// Both lists start with Gestures. The one-bud switch is first in the following group.
+internal fun ControlsVisibility.oneBudTargetIndex(requested: Boolean): Int? =
+    if (requested && showAncToggles) 1 else null
+
 @Composable
 fun ControlsScreen(
     onBack: () -> Unit,
     onOpenHeadTracking: () -> Unit,
     onOpenStemTiming: () -> Unit,
     onOpenCallsAndMic: () -> Unit,
+    focusOneBud: Boolean = false,
 ) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val leftState = rememberLazyListState()
+    val twoColumns = wc == WidthClass.Expanded || shortWindow
+    val visibility = controlsVisibilityFor(rememberPodsSlice { it.model })
+    val showNoiseAndHearing = visibility.showNoiseAndHearingSection
+    val target = visibility.oneBudTargetIndex(focusOneBud)
+    val highlight = if (target != null) remember { Animatable(1f) } else null
+    // LazyColumn clamps the initial position to the end when the remaining groups are short.
+    val start = target ?: 0
+    val leftState = rememberLazyListState(if (twoColumns) start else 0)
     val rightState = rememberLazyListState()
-    val singleState = rememberLazyListState()
-    val showNoiseAndHearing = controlsVisibilityFor(rememberPodsSlice { it.model }).showNoiseAndHearingSection
+    val singleState = rememberLazyListState(if (twoColumns) 0 else start)
+    if (target != null && highlight != null && !LocalInspectionMode.current) {
+        val list = if (twoColumns) leftState else singleState
+        val pulse = YoinMotion.defaultEffectsSpec<Float>()
+        val fade = YoinMotion.slowEffectsSpec<Float>()
+        // Own the effect at page level so recycling the row cannot replay the jump.
+        LaunchedEffect(highlight) {
+            // An already composed page can also receive a shortcut during a back transition.
+            if (!list.isScrollInProgress) list.requestScrollToItem(target)
+            delay(550L)
+            highlight.animateTo(0.35f, pulse)
+            highlight.animateTo(1f, pulse)
+            delay(350L)
+            highlight.animateTo(0f, fade)
+        }
+    }
 
-    if (wc == WidthClass.Expanded || shortWindow) {
+    if (twoColumns) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -194,7 +225,7 @@ fun ControlsScreen(
                         )
                     }
                     if (showNoiseAndHearing) {
-                        item(key = "noise_hearing") { NoiseControlAndHearingGroup() }
+                        item(key = "noise_hearing") { NoiseControlAndHearingGroup(highlight?.asState()) }
                     }
                 }
                 LazyColumn(
@@ -243,7 +274,7 @@ fun ControlsScreen(
                     )
                 }
                 if (showNoiseAndHearing) {
-                    item(key = "noise_hearing") { NoiseControlAndHearingGroup() }
+                    item(key = "noise_hearing") { NoiseControlAndHearingGroup(highlight?.asState()) }
                 }
                 item(key = "calls_tones") {
                     CallsAndTonesGroup(onOpenCallsAndMic = onOpenCallsAndMic)
@@ -363,7 +394,7 @@ private fun ControlsAndGesturesGroup(
 }
 
 @Composable
-private fun NoiseControlAndHearingGroup() {
+private fun NoiseControlAndHearingGroup(highlight: State<Float>?) {
     val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
     val visibility = controlsVisibilityFor(switches.model)
     val rows = buildList<@Composable (Int, Int) -> Unit> {
@@ -371,6 +402,7 @@ private fun NoiseControlAndHearingGroup() {
             add { idx, count ->
                 GroupedSwitchRow(
                     title = stringResource(R.string.controls_anc_one_bud),
+                    highlight = highlight,
                     checked = switches.ancWithOneBud,
                     subtitle = switches.ancSubtitle?.let { stringResource(it) },
                     enabled = switches.ancSubtitle != R.string.anc_setting_pending,

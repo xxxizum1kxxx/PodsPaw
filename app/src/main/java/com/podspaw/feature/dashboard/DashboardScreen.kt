@@ -288,6 +288,7 @@ internal fun PodsUiState.toEntryPortalSlice(): EntryPortalSlice = EntryPortalSli
 fun DashboardScreen(
     onOpenEq: () -> Unit,
     onOpenControls: () -> Unit,
+    onOpenOneBudSettings: () -> Unit = onOpenControls,
 ) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
@@ -340,7 +341,7 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
                     item(key = "stage") {
-                        CalmModeStageSection(compact = shortWindow, hint = modeHint, onOpenControls = onOpenControls)
+                        CalmModeStageSection(compact = shortWindow, hint = modeHint, onOpenControls = onOpenOneBudSettings)
                     }
                     item(key = "battery") { QuietBatterySection() }
                 }
@@ -401,7 +402,7 @@ fun DashboardScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
             ) {
-                CalmModeStageSection(compact = false, hint = modeHint, onOpenControls = onOpenControls)
+                CalmModeStageSection(compact = false, hint = modeHint, onOpenControls = onOpenOneBudSettings)
                 QuietBatterySection()
                 QuickAutoEqRow(
                     onOpenEq = onOpenEq,

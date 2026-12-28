@@ -267,7 +267,10 @@ fun MainShell(
         mutableStateOf(seedStack)
     }
     val controlsAvailable = rememberPodsSlice(PodsUiState::isConnected)
+    // A shortcut is an entry action, not part of the saved navigation stack.
+    var focusOneBud by remember { mutableStateOf(false) }
     LaunchedEffect(controlsAvailable, navStack) {
+        if (!controlsAvailable || navStack.lastOrNull() != SubDestination.CONTROLS) focusOneBud = false
         if (!controlsAvailable) navStack = availableSubDestinations(navStack, false)
     }
     val subTransition = rememberSubNavTransitionState()
@@ -280,6 +283,11 @@ fun MainShell(
             subTransition.beginPush()
             navStack = next
         }
+    }
+    val openControls: (Boolean) -> Unit = { fromOneBudHint ->
+        focusOneBud = fromOneBudHint
+        richHaptics.pageEnter()
+        pushSub(SubDestination.CONTROLS)
     }
     val popSubWithTransition: (Boolean) -> Unit = { playHaptic ->
         val currentTop = navStack.lastOrNull()
@@ -401,10 +409,8 @@ fun MainShell(
                                                 richHaptics.pageEnter()
                                                 currentTab = PodsTab.EQ
                                             },
-                                            onOpenControls = {
-                                                richHaptics.pageEnter()
-                                                pushSub(SubDestination.CONTROLS)
-                                            },
+                                            onOpenControls = { openControls(false) },
+                                            onOpenOneBudSettings = { openControls(true) },
                                         )
                                         // Drop editors and sheets immediately, including during the exit animation.
                                         PodsTab.EQ -> if (eqAvailable) AutoEqScreen()
@@ -592,6 +598,7 @@ fun MainShell(
                             ) {
                                 SubDestinationContent(
                                     destination = dest,
+                                    focusOneBud = focusOneBud && isTopLayer && !isExitingLayer,
                                     onBack = {
                                         if (!isExitingLayer) {
                                             popSubWithTransition(true)
@@ -668,6 +675,7 @@ fun MainShell(
 @Composable
 private fun SubDestinationContent(
     destination: SubDestination,
+    focusOneBud: Boolean,
     onBack: () -> Unit,
     onPush: (SubDestination) -> Unit,
     onOnboardingDone: () -> Unit,
@@ -675,6 +683,7 @@ private fun SubDestinationContent(
     when (destination) {
         SubDestination.CONTROLS -> ControlsScreen(
             onBack = onBack,
+            focusOneBud = focusOneBud,
             onOpenHeadTracking = { onPush(SubDestination.HEAD_TRACKING) },
             onOpenStemTiming = { onPush(SubDestination.STEM_TIMING) },
             onOpenCallsAndMic = { onPush(SubDestination.CALLS_AND_MIC) },

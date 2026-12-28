@@ -1,5 +1,8 @@
 package com.podspaw
 
+import com.podspaw.feature.controls.controlsVisibilityFor
+import com.podspaw.feature.controls.oneBudTargetIndex
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.ui.shell.SubDestination
 import com.podspaw.ui.shell.availableSubDestinations
 import com.podspaw.ui.shell.popSubDestination
@@ -9,6 +12,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationHierarchyTest {
+    @Test fun onlyTheHintShortcutTargetsTheNoiseControlGroup() {
+        val controls = controlsVisibilityFor(AirPodsModels.AirPodsPro3)
+        assertEquals(1, controls.oneBudTargetIndex(requested = true))
+        assertEquals(null, controls.oneBudTargetIndex(requested = false))
+    }
+
+    @Test fun shortcutIgnoresDevicesWithoutTheOneBudSwitchEvenWhenHearingIsVisible() {
+        val controls = controlsVisibilityFor(AirPodsModels.AirPods1)
+        assertEquals(null, controls.oneBudTargetIndex(requested = true))
+        assertEquals(null, controls.copy(showPpeProtection = true).oneBudTargetIndex(requested = true))
+    }
+
     @Test fun returningBudsClosesDevicePagesEvenWhenAndroidKeepsAudioConnected() {
         val controls = SubDestination.CONTROLS
         for (page in listOf(controls, SubDestination.HEAD_TRACKING, SubDestination.CALLS_AND_MIC, SubDestination.STEM_TIMING)) {
