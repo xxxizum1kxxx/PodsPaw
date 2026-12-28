@@ -7,6 +7,8 @@ import android.companion.AssociationRequest
 import android.companion.BluetoothDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.companion.CompanionDeviceService
+import android.companion.DevicePresenceEvent
+import android.companion.ObservingDevicePresenceRequest
 import android.content.Context
 import android.content.IntentSender
 import android.content.pm.PackageManager
@@ -15,118 +17,108 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
+import com.podspaw.data.PodsRepository
 import java.util.Locale
 import java.util.regex.Pattern
 
-/**
- * Official Android 12+ (`minSdk = 31`) Companion Device Service.
- * Mirrors Google Pixel Buds (`maestro.companion`):
- * 1. Android System automatically wakes and binds this service whenever associated AirPods
- *    appear in range or establish a Bluetooth link, even after PodsPaw is swiped away or rebooted.
- * 2. Grants the official `ALLOW_FGS_START_REASON_COMPANION_DEVICE` exemption so [PodsService]
- *    can start cleanly from the background.
- * 3. Satisfies `AdapterServiceBinder.connectAllEnabledProfiles` (`enforceCdmAssociationIfNotBluetoothPrivileged`)
- *    so PodsPaw can connect A2DP + HFP simultaneously without Android's 6-second PhonePolicy delay.
- */
+/** System wake-ups provide presence hints, never a connection or permission to take audio. */
 class PodsCompanionService : CompanionDeviceService() {
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    override fun onDevicePresenceEvent(event: DevicePresenceEvent) {
+        val wake = CompanionPresence.wake(event.event) ?: return
+        handlePresence(event.associationId, null, wake)
+    }
 
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onDeviceAppeared(address: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
-        handleDeviceAppeared(address)
+        handlePresence(null, address, PresenceWake.OBSERVE)
     }
 
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    override fun onDeviceAppeared(associationInfo: AssociationInfo) {
-        handleDeviceAppeared(associationInfo.deviceMacAddress?.toString())
-    }
-
+    // Required by the Android 12 service contract. Only actual link events can retire a session.
     @Suppress("OVERRIDE_DEPRECATION")
-    override fun onDeviceDisappeared(address: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
-        DiagnosticsLog.log("Companion", "Associated AirPods disappeared ($address)")
+    override fun onDeviceDisappeared(address: String) = Unit
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onDeviceAppeared(associationInfo: AssociationInfo) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) return
+        val address = associationInfo.deviceMacAddress?.toString() ?: return
+        handlePresence(associationInfo.id, address, PresenceWake.OBSERVE)
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    override fun onDeviceDisappeared(associationInfo: AssociationInfo) {
-        DiagnosticsLog.log("Companion", "Associated AirPods disappeared (${associationInfo.deviceMacAddress})")
-    }
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onDeviceDisappeared(associationInfo: AssociationInfo) = Unit
 
     @SuppressLint("MissingPermission")
-    private fun handleDeviceAppeared(rawAddress: String?) {
-        val address = rawAddress?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() } ?: return
+    private fun handlePresence(id: Int?, rawAddress: String?, wake: PresenceWake) {
         AppSettings.init(applicationContext)
-        if (!AppSettings.autoConnectEnabled.value ||
-            !AppSettings.onboardingCompleted.value ||
-            !PodsService.hasBluetoothPermissions(applicationContext)
-        ) {
-            return
-        }
+        if (!AppSettings.autoConnectEnabled.value || !AppSettings.onboardingCompleted.value ||
+            !PodsService.hasBluetoothPermissions(this) || PodsRepository.state.value.previewDemoMode
+        ) return
+        val target = CompanionPresence.target(CompanionDeviceBridge.records(this), id, rawAddress) ?: return
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
         if (!adapter.isEnabled) return
-        val device = runCatching { adapter.getRemoteDevice(address) }.getOrNull() ?: return
-        DiagnosticsLog.log("Companion", "System woke PodsPaw for AirPods ($address); starting PodsService")
-        PodsService.startForDevice(applicationContext, device, fromBackground = true)
+        val device = runCatching { adapter.getRemoteDevice(target.address) }.getOrNull() ?: return
+        if (!device.stillPaired()) return
+        DiagnosticsLog.log("Companion", "System presence check=$wake")
+        when (wake) {
+            PresenceWake.OBSERVE -> PodsService.startIfNeeded(this, fromBackground = true)
+            PresenceWake.CHECK_LINK -> PodsService.startForDevice(this, device, fromBackground = true)
+        }
     }
 }
 
-/**
- * API-guarded wrapper for Android [CompanionDeviceManager] association and presence observation.
- */
 object CompanionDeviceBridge {
-    fun isSupported(context: Context): Boolean {
-        val hasFeature = runCatching {
-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)
-        }.getOrDefault(false)
-        if (!hasFeature) return false
-        return runCatching { context.getSystemService(CompanionDeviceManager::class.java) != null }
-            .getOrDefault(false)
-    }
+    private fun manager(context: Context): CompanionDeviceManager? = runCatching {
+        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)) null
+        else context.getSystemService(CompanionDeviceManager::class.java)
+    }.getOrNull()
 
-    fun associatedAddresses(context: Context): Set<String> {
-        if (!isSupported(context)) return emptySet()
-        val cdm = runCatching { context.getSystemService(CompanionDeviceManager::class.java) }.getOrNull()
-            ?: return emptySet()
-        return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                cdm.myAssociations
-                    .mapNotNull { it.deviceMacAddress?.toString()?.uppercase(Locale.US) }
-                    .toSet()
-            } else {
-                @Suppress("DEPRECATION")
-                cdm.associations.map { it.uppercase(Locale.US) }.toSet()
+    fun isSupported(context: Context): Boolean = manager(context) != null
+
+    internal fun records(context: Context): List<CompanionTarget> =
+        manager(context)?.let(::records).orEmpty()
+
+    private fun records(cdm: CompanionDeviceManager): List<CompanionTarget> = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            cdm.myAssociations.mapNotNull {
+                val mac = it.deviceMacAddress?.toString() ?: return@mapNotNull null
+                CompanionTarget(it.id, mac.uppercase(Locale.US))
             }
-        }.getOrDefault(emptySet())
-    }
+        } else {
+            @Suppress("DEPRECATION")
+            cdm.associations.map { CompanionTarget(null, it.uppercase(Locale.US)) }
+        }.distinct()
+    }.getOrDefault(emptyList())
 
-    fun isAssociated(context: Context, macAddress: String?): Boolean {
-        val all = associatedAddresses(context)
-        if (all.isEmpty()) return false
-        val target = macAddress?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() }
-            ?: return true
-        return target in all
-    }
+    fun isAssociated(context: Context, macAddress: String?): Boolean =
+        !macAddress.isNullOrBlank() && CompanionPresence.target(records(context), null, macAddress) != null
 
-    fun ensureObservingPresence(context: Context, macAddress: String? = null) {
-        if (!isSupported(context)) return
-        val cdm = runCatching { context.getSystemService(CompanionDeviceManager::class.java) }.getOrNull()
-            ?: return
-        val targets = buildSet {
-            val all = associatedAddresses(context)
-            val preferred = macAddress?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotEmpty() }
-            if (preferred != null && preferred in all) {
-                add(preferred)
-            } else {
-                addAll(all)
-            }
-        }
-        for (mac in targets) {
+    fun ensureObservingPresence(
+        context: Context,
+        macAddress: String?,
+        enabled: Boolean = AppSettings.autoConnectEnabled.value,
+    ) {
+        val cdm = manager(context) ?: return
+        val targets = CompanionPresence.observationTargets(records(cdm), macAddress, enabled)
+        for (target in targets) {
             runCatching {
-                @Suppress("DEPRECATION")
-                cdm.startObservingDevicePresence(mac)
-                DiagnosticsLog.log("Companion", "Observing system device presence for $mac")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    val request = ObservingDevicePresenceRequest.Builder()
+                        .setAssociationId(target.id ?: return@runCatching)
+                        .build()
+                    if (enabled) cdm.startObservingDevicePresence(request)
+                    else cdm.stopObservingDevicePresence(request)
+                } else {
+                    @Suppress("DEPRECATION")
+                    if (enabled) cdm.startObservingDevicePresence(target.address)
+                    else cdm.stopObservingDevicePresence(target.address)
+                }
+                DiagnosticsLog.log("Companion", "Presence observation enabled=$enabled")
             }.onFailure { t ->
-                DiagnosticsLog.log("Companion", "startObservingDevicePresence($mac) skipped: ${t.message}")
+                DiagnosticsLog.log("Companion", "Presence update skipped: ${t.javaClass.simpleName}")
             }
         }
     }
@@ -176,7 +168,11 @@ object CompanionDeviceBridge {
                         }
 
                         override fun onAssociationCreated(associationInfo: AssociationInfo) {
-                            val mac = associationInfo.deviceMacAddress?.toString() ?: normalizedMac
+                            val mac = associationInfo.deviceMacAddress?.toString()
+                            if (mac == null || normalizedMac != null && !normalizedMac.equals(mac, true)) {
+                                onError("Companion association did not match this device")
+                                return
+                            }
                             ensureObservingPresence(context, mac)
                             onAlreadyAssociated()
                         }

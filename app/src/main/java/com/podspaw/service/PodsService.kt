@@ -983,10 +983,13 @@ class PodsService : Service() {
         }
 
         evaluateAudioRoute()
-        CompanionDeviceBridge.ensureObservingPresence(
-            this,
-            AppSettings.lastDeviceAddress.value.ifBlank { null },
-        )
+        serviceScope.launch {
+            combine(AppSettings.lastDeviceAddress.state, AppSettings.autoConnectEnabled.state) { address, auto ->
+                address to auto
+            }.collect { (address, auto) ->
+                CompanionDeviceBridge.ensureObservingPresence(this@PodsService, address, auto)
+            }
+        }
         syncSurface()
     }
 
