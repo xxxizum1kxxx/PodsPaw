@@ -6,10 +6,36 @@ package com.podspaw.protocol
  * Owned by one direct connection, under its read lock.
  */
 internal class EarSideResolver {
+    var primaryRight: Boolean? = null
+        private set
+    private var unassigned: EarDetectionState? = null
     private var stable: EarDetectionState? = null
     private var pending: EarDetectionState? = null
     var deadline: Long? = null
         private set
+
+    /** Before the first valid battery report, preserve primary/secondary order for counts only. */
+    fun observeRaw(value: EarDetectionState, now: Long): EarDetectionState = when (primaryRight) {
+        null -> value.also { unassigned = it }
+        true -> observe(value.reverseSides(), now)
+        false -> observe(value, now)
+    }
+
+    /** Returns a correction to the last observation, never a second wear event. */
+    fun onPrimary(component: BatteryComponent?, now: Long): EarDetectionState? {
+        val right = when (component) {
+            BatteryComponent.LEFT -> false
+            BatteryComponent.RIGHT -> true
+            else -> return null
+        }
+        val previous = primaryRight
+        if (previous == right) return null
+        primaryRight = right
+        if (previous != null) return primaryChanged(now)
+        val first = unassigned ?: return null
+        unassigned = null
+        return accept(if (right) first.reverseSides() else first).takeUnless { it == first }
+    }
 
     fun observe(value: EarDetectionState, now: Long): EarDetectionState {
         val old = stable
@@ -46,8 +72,8 @@ internal class EarSideResolver {
         return value
     }
 
-    private fun EarDetectionState.reverseSides() =
-        EarDetectionState(rightInEar, leftInEar, rightInCase, leftInCase, rightKnown, leftKnown)
-
     companion object { const val WINDOW_MS = 180L }
 }
+
+internal fun EarDetectionState.reverseSides() =
+    EarDetectionState(rightInEar, leftInEar, rightInCase, leftInCase, rightKnown, leftKnown)

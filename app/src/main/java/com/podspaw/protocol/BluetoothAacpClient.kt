@@ -66,7 +66,6 @@ class BluetoothAacpClient(
     private var initJob: Job? = null
     private var headTrackingFallbackJob: Job? = null
     private val proximityKeys = ProximityKeySession()
-    @Volatile private var primaryPodIsRight: Boolean = false
     private var sides = EarSideResolver()
     private var sideTimeout: Job? = null
     @Volatile private var headTrackingActive: Boolean = false
@@ -178,7 +177,6 @@ class BluetoothAacpClient(
             currentDevice = device
             sessionVisible = false
             publication = ReadPublication()
-            primaryPodIsRight = false
             sides = EarSideResolver()
             clearSilentStashLocked()
             requestedSilentProbe = silentProbe
@@ -510,7 +508,7 @@ class BluetoothAacpClient(
 
     private fun resolvePosition(ear: EarDetectionState): EarDetectionState {
         val now = PodsRepository.elapsedMs()
-        val resolved = sides.observe(ear, now)
+        val resolved = sides.observeRaw(ear, now)
         val end = sides.deadline
         if (end == null) {
             sideTimeout?.cancel()
@@ -541,16 +539,12 @@ class BluetoothAacpClient(
         when (val opcode = frame[4]) {
             AacpOpcodes.BATTERY_INFO -> {
                 val report = AacpPacketCodec.decodeBatteryReport(frame.copyOfRange(6, frame.size)) ?: return
-                report.primary?.let { primary ->
-                    val right = primary == BatteryComponent.RIGHT
-                    if (right != primaryPodIsRight) {
-                        primaryPodIsRight = right
-                        sides.primaryChanged(PodsRepository.elapsedMs())?.let { corrected ->
-                            sideTimeout?.cancel()
-                            sideTimeout = null
-                            applyPosition(corrected)
-                        }
-                    }
+                sides.onPrimary(report.primary, PodsRepository.elapsedMs())?.let { corrected ->
+                    sideTimeout?.cancel()
+                    sideTimeout = null
+                    if (!corrected.leftKnown && !corrected.rightKnown) applyPosition(corrected)
+                    else if (sessionVisible) PodsRepository.correctEarSides(corrected)
+                    else stashedEar = corrected
                 }
                 val readings = report.readings
                 if (DiagnosticsLog.isEnabled) {
@@ -577,8 +571,8 @@ class BluetoothAacpClient(
 
             AacpOpcodes.EAR_DETECTION -> {
                 val payload = frame.copyOfRange(6, frame.size)
-                DiagnosticsLog.log("AACP", "session=$activeSessionToken RX EAR_DETECTION (${frame.size}B, primaryRight=$primaryPodIsRight)")
-                AacpPacketCodec.decodeEarDetection(payload, primaryIsRight = primaryPodIsRight)?.let { ear ->
+                DiagnosticsLog.log("AACP", "session=$activeSessionToken RX EAR_DETECTION (${frame.size}B, primaryRight=${sides.primaryRight})")
+                AacpPacketCodec.decodeEarDetection(payload)?.let { ear ->
                     val outside = AacpPacketCodec.hasBudOutOfCaseOrInEar(payload)
                     val inside = ear.leftInCase && ear.rightInCase
                     val resolved = resolvePosition(ear)

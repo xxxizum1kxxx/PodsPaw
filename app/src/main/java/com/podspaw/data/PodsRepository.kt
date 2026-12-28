@@ -18,6 +18,7 @@ import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.DeviceModelCache
 import com.podspaw.protocol.DeviceValueCache
 import com.podspaw.protocol.EarDetectionState
+import com.podspaw.protocol.reverseSides
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadOrientationSample
@@ -1055,6 +1056,16 @@ object PodsRepository {
         leftKnown && !leftInCase || rightKnown && !rightInCase -> BudPosition.OUTSIDE
         leftKnown && rightKnown && leftInCase && rightInCase -> BudPosition.INSIDE
         else -> previous
+    }
+
+    /** A delayed primary identifier does not replay a removal, insertion or pair of case reports. */
+    @Synchronized
+    internal fun correctEarSides(corrected: EarDetectionState) {
+        _state.update {
+            if (!it.previewDemoMode && it.aacpConnected && it.earDetection.reverseSides() == corrected) {
+                it.copy(earDetection = corrected)
+            } else it
+        }
     }
 
     @Synchronized
