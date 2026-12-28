@@ -129,6 +129,19 @@ internal class BluetoothSession {
         disconnectedAt = maxOf(disconnectedAt, now)
     }
 
+    /** Retire callbacks and wear evidence from the old link. An unchanged advertisement
+     * cannot grant another opening, reset a music budget or reverse a route release. */
+    fun keepFailedProbe(address: String, now: Long): Boolean {
+        if (suppressed || manual || outside || target != address || !reads.keepFailedBurst(now)) return false
+        generation++
+        wear.clear()
+        systemMusic = null
+        watchingSystemMusic = false
+        failedAt = null
+        usedWhileMusicConnected = false
+        return true
+    }
+
     fun suppressAutomatic(now: Long) {
         // A batched close/open sampled before the tap can arrive with a new callback generation.
         markDisconnected(now)

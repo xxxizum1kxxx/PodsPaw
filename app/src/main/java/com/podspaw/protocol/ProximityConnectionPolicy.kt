@@ -112,6 +112,18 @@ internal class ProximityReads {
         notBefore = now + if (failures == 1) FIRST_GAP_MS else SECOND_GAP_MS
     }
 
+    /** Android can release the idle classic link before or after the reader reports failure.
+     * Keep the cost of that attempt exactly once, never its queued signal or old deadline. */
+    fun keepFailedBurst(now: Long): Boolean {
+        val seen = lastSeen ?: return false
+        if (closed || now - seen !in 0..QUIET_MS) return false
+        if (awaitingReply) ended(now)
+        if (failures == 0) return false
+        pendingSample = null
+        timing?.reset()
+        return true
+    }
+
     fun close() {
         timing?.reset()
         pendingSample = null

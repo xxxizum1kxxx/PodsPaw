@@ -16,6 +16,7 @@ import com.podspaw.protocol.ReadPublication
 import com.podspaw.service.ReadIntent
 import com.podspaw.service.ForegroundScanWait
 import com.podspaw.service.closeReadIfDismissed
+import com.podspaw.service.dropClassicLink
 import com.podspaw.service.mayProbeOnReturn
 import com.podspaw.service.mayRequestAudio
 import com.podspaw.service.takeReadyRead
@@ -76,6 +77,125 @@ class CaseReadIsolationTest {
         session.endReading(now)
         assertTrue(data.links.music && data.links.calls)
         assertFalse(data.aacpConnected)
+    }
+
+    private fun nearbyRead(): Boolean {
+        if (session.target == null) {
+            session.begin("A")
+            repo.selectTarget("A", model.name)
+            repo.updateLinks { it.copy(sessionId = now) }
+        }
+        val status = scan(true, true)
+        val edge = session.observeLid(true)
+        repo.onBleProximityUpdate(status, discover = true)
+        session.reads.observe(status, now, edge, worn = false, visible = true)
+        if (session.takeReadyRead("A", data, now, eligible = true, busy = false) == null) return false
+        session.reads.started(now)
+        repo.markReading("A")
+        return true
+    }
+
+    @Test fun idleClassicDisconnectDoesNotRestartAContinuousOpening() {
+        // Android 17 virtual accessory refusing the channel. The system drops the otherwise
+        // idle classic link four seconds later while advertisements continue every 230 ms.
+        var count = 0
+        var nextLoss = Long.MAX_VALUE
+        repeat(270) {
+            if (now >= nextLoss) {
+                session.dropClassicLink("A", now, automatic = true)
+                nextLoss = Long.MAX_VALUE
+            }
+            if (nearbyRead()) {
+                count++
+                repo.finishReading("A", failed = true)
+                session.reads.ended(now + 35)
+                nextLoss = now + 4_050
+            }
+            now += 230
+        }
+        assertEquals(3, count)
+        assertTrue(data.proximityOnly)
+        assertFalse(data.aacpConnected || data.mediaAvailable || session.mayRequestAudio(data, now))
+        session.observeLid(false)
+        repo.onBleProximityUpdate(scan(true, false))
+        assertTrue(session.closeReadIfDismissed(data))
+        now += 200
+        assertTrue(nearbyRead())
+    }
+
+    @Test fun lossBeforeOrAfterTheFailedReaderCallbackCountsOnceAndKeepsOnlyFreshNearbyData() {
+        for (readerFirst in listOf(false, true)) {
+            session.invalidate()
+            repo.onDisconnected()
+            now += 20_000
+            assertTrue(nearbyRead())
+            val reader = session.generation
+            val uiSession = data.links.sessionId
+            now += 50
+            if (readerFirst) {
+                repo.finishReading("A", failed = true)
+                session.reads.ended(now)
+            }
+            session.dropClassicLink("A", now, automatic = true)
+            assertFalse(session.current("A", reader))
+            assertFalse(session.isCurrentSample(session.generation, now))
+            assertTrue(data.proximityOnly)
+            assertFalse(data.links.reading || data.aacpConnected || data.mediaAvailable)
+            assertNotEquals(uiSession, data.links.sessionId)
+            assertEquals(81, data.caseBattery.level)
+            assertFalse(data.caseBattery.historical)
+            assertNull(session.reads.delayMs(now + 750))
+            now += 749
+            assertFalse(nearbyRead())
+            now++
+            assertTrue(nearbyRead())
+        }
+    }
+
+    @Test fun expiredDisplayCannotEraseTheLimitButAQuietGapCan() {
+        repeat(3) {
+            assertTrue(nearbyRead())
+            repo.finishReading("A", failed = true)
+            session.reads.ended(now + 1)
+            now += 2_600
+        }
+        now += 1_000
+        session.dropClassicLink("A", now, automatic = true)
+        assertFalse(data.proximityOnly || data.links.discovered || data.bleLidOpen)
+        assertTrue(data.caseBattery.historical)
+        now++
+        assertFalse(nearbyRead())
+        assertTrue(data.proximityOnly)
+        now += 12_000
+        assertFalse(nearbyRead())
+        now += 12_001
+        assertTrue(nearbyRead())
+    }
+
+    @Test fun onlyAnAutomaticUnansweredProbeCanKeepNearbyDataOnClassicLoss() {
+        for (condition in listOf("off", "music", "calls", "user", "answered", "closed", "suppressed", "expired")) {
+            session.invalidate()
+            repo.onDisconnected()
+            now += 20_000
+            assertTrue(nearbyRead())
+            when (condition) {
+                "music" -> repo.updateLinks { it.copy(music = true) }
+                "calls" -> repo.updateLinks { it.copy(calls = true) }
+                "user" -> session.begin("A", now)
+                "answered" -> {
+                    session.reads.answered()
+                    repo.onConnected(model.name, "A", model, confirmedData = true)
+                }
+                "closed" -> repo.onBleProximityUpdate(scan(true, false))
+                "suppressed" -> session.suppressAutomatic(now)
+                "expired" -> now += 12_001
+            }
+            session.dropClassicLink("A", now, automatic = condition != "off")
+            assertFalse(condition, data.proximityOnly || data.aacpConnected || data.links.discovered)
+            assertFalse(condition, session.reads.awaitingReply || session.manual)
+            assertEquals(condition, condition == "suppressed", session.suppressed)
+            if (!session.suppressed) assertNull(condition, session.target)
+        }
     }
 
     @Test fun aQueuedOpenExpiresBeforeBackgroundPublicationWithoutInvalidatingTimelyData() {

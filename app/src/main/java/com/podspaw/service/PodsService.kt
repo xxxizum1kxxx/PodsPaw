@@ -934,25 +934,21 @@ class PodsService : Service() {
             },
             onDisconnectDevice = { address ->
                 if (deliveryCounts.isNotEmpty()) DiagnosticsLog.log("BLE", "delivery=$deliveryRound $deliveryCounts")
-                cancelManualReconnectTimeout()
                 audioJob?.cancel()
                 idleJob?.cancel()
                 val now = SystemClock.elapsedRealtime()
-                if (address == null) session.radioStopped(now) else {
-                    session.markDisconnected(now)
-                    if (!session.suppressed) session.invalidate()
-                }
                 readRetryJob?.cancel()
                 DiagnosticsLog.log("Service", "Bluetooth disconnected/off (${address ?: "adapter"})")
                 if (address == null) {
+                    session.radioStopped(now)
                     aacpClient.onBluetoothOff()
                     PodsRepository.stopObservingPairings()
                 } else {
                     aacpClient.cancel(address)
-                    if (!PodsRepository.state.value.previewDemoMode) {
-                        PodsRepository.onDisconnected(keepCaseHistory = !session.suppressed)
-                    }
+                    session.dropClassicLink(address, now, AppSettings.autoConnectEnabled.value && hasBluetoothPermissions(this))
+                    if (session.target == address && !session.suppressed) releaseIfIdle()
                 }
+                cancelManualReconnectTimeout()
                 mediaController.reset()
             },
             onQueryActiveProfiles = {

@@ -1,9 +1,36 @@
 package com.podspaw.service
 
+import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.DisconnectReason
+import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BluetoothSession
 
 internal enum class ReadIntent { SILENT, OPEN }
+
+internal fun BluetoothSession.dropClassicLink(address: String, now: Long, automatic: Boolean) {
+    markDisconnected(now)
+    val state = PodsRepository.state.value
+    val links = state.links
+    val sameBurst = automatic && address == state.deviceAddress && !state.previewDemoMode &&
+        !state.aacpConnected && !links.music && !links.calls && !links.caseDismissed &&
+        keepFailedProbe(address, now)
+    if (!sameBurst && !suppressed) invalidate()
+    // A failed classic connection cannot invalidate a separate, still live scan.
+    // A longer gap keeps only the retry limit until the next burst or idle release.
+    if (sameBurst && links.discovered && reads.hasRecentSignal(now)) {
+        PodsRepository.finishReading(address, failed = state.disconnectReason == DisconnectReason.CONNECTION_FAILED)
+        PodsRepository.updateLinks {
+            BluetoothLinks(
+                sessionId = System.nanoTime(), discovered = true,
+                lidKnown = it.lidKnown, caseOpenHint = it.caseOpenHint, musicReleased = musicReleased,
+            )
+        }
+    } else {
+        PodsRepository.onDisconnected(keepCaseHistory = !suppressed)
+        if (sameBurst) PodsRepository.updateLinks { it.copy(sessionId = System.nanoTime()) }
+    }
+}
 
 /** One foreground check deferred to a registered scanner, never an additional retry. */
 internal class ForegroundScanWait {
