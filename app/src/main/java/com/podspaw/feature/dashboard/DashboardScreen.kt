@@ -9,6 +9,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -166,7 +167,14 @@ internal data class BatteryBentoSlice(
     val leftBattery: BatteryReading,
     val rightBattery: BatteryReading,
     val caseBattery: BatteryReading,
-)
+) {
+    // Keep the card at one height when charging moves between components.
+    val showChargingRow: Boolean
+        get() = leftBattery.showCharging ||
+            (formFactor != AirPodsFormFactor.MAX && (rightBattery.showCharging || caseBattery.showCharging))
+}
+
+private val BatteryReading.showCharging: Boolean get() = isAvailable && isCharging
 
 @Immutable
 internal data class QuickAutoEqSlice(
@@ -884,6 +892,7 @@ private fun QuietBatterySection() {
                 label = stringResource(R.string.section_battery),
                 reading = slice.leftBattery,
                 dark = dark,
+                showChargingRow = slice.showChargingRow,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
             )
         } else {
@@ -896,18 +905,21 @@ private fun QuietBatterySection() {
                     label = stringResource(R.string.battery_left),
                     reading = slice.leftBattery,
                     dark = dark,
+                    showChargingRow = slice.showChargingRow,
                     modifier = Modifier.weight(1f),
                 )
                 QuietBatteryColumn(
                     label = stringResource(R.string.battery_right),
                     reading = slice.rightBattery,
                     dark = dark,
+                    showChargingRow = slice.showChargingRow,
                     modifier = Modifier.weight(1f),
                 )
                 QuietBatteryColumn(
                     label = stringResource(R.string.battery_case),
                     reading = slice.caseBattery,
                     dark = dark,
+                    showChargingRow = slice.showChargingRow,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -920,6 +932,7 @@ private fun QuietBatteryColumn(
     label: String,
     reading: BatteryReading,
     dark: Boolean,
+    showChargingRow: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -979,15 +992,33 @@ private fun QuietBatteryColumn(
                     .background(fillColor),
             )
         }
-        // Reserve one line so a charging flag never moves the controls below this card.
-        Text(
-            text = if (reading.isAvailable && reading.isCharging) stringResource(R.string.status_charging) else "",
-            style = MaterialTheme.typography.labelSmall,
-            color = scheme.primary,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            modifier = Modifier.padding(top = 5.dp),
-        )
+        AnimatedVisibility(
+            visible = showChargingRow,
+            enter = expandVertically(
+                animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(YoinMotion.defaultEffectsSpec()),
+            exit = shrinkVertically(
+                animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
+                shrinkTowards = Alignment.Top,
+            ),
+        ) {
+            // Only the text changes while another component keeps this row open.
+            Crossfade(
+                targetState = reading.showCharging,
+                animationSpec = YoinMotion.fastEffectsSpec(),
+                label = "chargingLabel",
+            ) { charging ->
+                Text(
+                    text = if (charging) stringResource(R.string.status_charging) else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.primary,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 5.dp),
+                )
+            }
+        }
     }
 }
 

@@ -189,6 +189,40 @@ class StateSliceSelectorsTest {
     }
 
     @Test
+    fun chargingRowOnlyResizesWhenTheFirstChargeStartsOrTheLastStops() = runTest {
+        val idle = PodsUiState()
+        val flow = MutableStateFlow(idle)
+        val (expanded, _) = collectSliceCount(flow) { it.toBatteryBentoSlice().showChargingRow }
+        val (hero, _) = collectSliceCount(flow, PodsUiState::toHeroStageSlice)
+        val left = BatteryReading(BatteryComponent.LEFT, 55, BatteryStatus.CHARGING)
+        val right = BatteryReading(BatteryComponent.RIGHT, 80, BatteryStatus.OPTIMIZED_CHARGING)
+        val box = BatteryReading(BatteryComponent.CASE, 48, BatteryStatus.CHARGING)
+
+        flow.value = idle.copy(leftBattery = left)
+        assertEquals(listOf(false, true), expanded)
+        flow.value = flow.value.copy(leftBattery = left.copy(level = 56), rightBattery = right)
+        flow.value = idle.copy(rightBattery = right)
+        flow.value = idle.copy(caseBattery = box)
+        assertEquals(listOf(false, true), expanded)
+        flow.value = idle.copy(caseBattery = box.copy(status = BatteryStatus.NOT_CHARGING))
+        assertEquals(listOf(false, true, false), expanded)
+        assertEquals(1, hero.size)
+    }
+
+    @Test
+    fun chargingRowIgnoresHiddenHistoricalAndInvalidReadings() {
+        val charging = BatteryReading(BatteryComponent.CASE, 48, BatteryStatus.CHARGING)
+        val state = PodsUiState(caseBattery = charging)
+        assertFalse(state.copy(caseBattery = charging.copy(historical = true)).toBatteryBentoSlice().showChargingRow)
+        assertFalse(state.copy(caseBattery = charging.copy(level = 101)).toBatteryBentoSlice().showChargingRow)
+        assertFalse(state.copy(links = BluetoothLinks(caseDismissed = true)).toBatteryBentoSlice().showChargingRow)
+        val max = state.copy(model = AirPodsModels.AirPodsMaxUSBC)
+        assertFalse(max.toBatteryBentoSlice().showChargingRow)
+        val headphones = max.copy(leftBattery = charging.copy(component = BatteryComponent.HEADSET))
+        assertTrue(headphones.toBatteryBentoSlice().showChargingRow)
+    }
+
+    @Test
     fun batteryUpdateEmitsOnlyBatteryBentoSliceAcrossAllScreens() = runTest {
         val flow = MutableStateFlow(PodsUiState())
 
