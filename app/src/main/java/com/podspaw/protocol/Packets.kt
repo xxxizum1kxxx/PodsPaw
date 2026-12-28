@@ -155,7 +155,46 @@ enum class ProximityKeyType(val code: Byte) {
     ENC_KEY(0x04);
 
     companion object {
+        internal const val WIRE_SIZE = 16
         fun fromCode(code: Byte): ProximityKeyType? = entries.find { it.code == code }
+    }
+}
+
+/**
+ * Owned by the active socket under the connection lock. Never pair a new
+ * precision key with an identity left in storage by a previous connection.
+ */
+internal class ProximityKeySession {
+    @Volatile private var received = emptySet<ProximityKeyType>()
+    private var waitingForIdentity: ByteArray? = null
+
+    val complete get() = received.size == ProximityKeyType.entries.size
+
+    fun accept(frame: ByteArray, store: (identity: ByteArray?, precision: ByteArray?) -> Unit) {
+        val keys = AacpPacketCodec.decodeProximityKeysResponse(frame)
+        if (keys.isEmpty()) return
+        val identity = keys[ProximityKeyType.IRK]
+        val precision = keys[ProximityKeyType.ENC_KEY]
+        if (identity == null && ProximityKeyType.IRK !in received) {
+            waitingForIdentity = precision
+        } else {
+            store(identity, precision ?: waitingForIdentity)
+            waitingForIdentity = null
+        }
+        received = received + keys.keys
+    }
+
+    fun missingRequest(): ByteArray? {
+        var mask = 0
+        for (type in ProximityKeyType.entries) {
+            if (type !in received) mask = mask or type.code.toInt()
+        }
+        return if (mask == 0) null else AacpPacketCodec.requestProximityKeysPacket(mask.toByte())
+    }
+
+    fun clear() {
+        waitingForIdentity = null
+        received = emptySet()
     }
 }
 
@@ -571,21 +610,21 @@ object AacpPacketCodec {
     }
 
     fun decodeProximityKeysResponse(frame: ByteArray): Map<ProximityKeyType, ByteArray> {
-        if (frame.size < 7 || frame[4] != AacpOpcodes.PROXIMITY_KEYS_RSP) return emptyMap()
+        if (frame.size < 7 || frame[4] != AacpOpcodes.PROXIMITY_KEYS_RSP || frame[5] != 0.toByte()) return emptyMap()
+        if (AacpOpcodes.HEADER.indices.any { frame[it] != AacpOpcodes.HEADER[it] }) return emptyMap()
         val count = frame[6].toInt() and 0xFF
         val out = LinkedHashMap<ProximityKeyType, ByteArray>()
         var offset = 7
         repeat(count) {
-            if (offset + 3 >= frame.size) return out
-            val typeByte = frame[offset]
+            if (offset + 4 > frame.size) return emptyMap()
+            val type = ProximityKeyType.fromCode(frame[offset])
             val len = frame[offset + 2].toInt() and 0xFF
             offset += 4
-            if (offset + len > frame.size) return out
-            val key = frame.copyOfRange(offset, offset + len)
-            ProximityKeyType.fromCode(typeByte)?.let { out[it] = key }
+            if (offset + len > frame.size) return emptyMap()
+            if (type != null && len == ProximityKeyType.WIRE_SIZE) out[type] = frame.copyOfRange(offset, offset + len)
             offset += len
         }
-        return out
+        return if (offset == frame.size) out else emptyMap()
     }
 
     fun decodeStemPress(frame: ByteArray): Pair<StemPressType, StemPressBudType>? {

@@ -64,7 +64,7 @@ class BluetoothAacpClient(
     )
     private var initJob: Job? = null
     private var headTrackingFallbackJob: Job? = null
-    @Volatile private var hasReceivedProximityKeys: Boolean = false
+    private val proximityKeys = ProximityKeySession()
     @Volatile private var primaryPodIsRight: Boolean = false
     private var sides = EarSideResolver()
     private var sideTimeout: Job? = null
@@ -438,10 +438,10 @@ class BluetoothAacpClient(
                 }
                 aacpOut = out
                 packetWriter.attach(out, sessionToken)
+                proximityKeys.clear()
             }
             if (sessionToken != activeSessionToken) return false
             headEngine.reset()
-            hasReceivedProximityKeys = false
             bleScanner.start()
 
             // Paced Apple AAP initialization sequence (matches LibrePods AirPodsService).
@@ -474,15 +474,19 @@ class BluetoothAacpClient(
                     if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
                     val cur = PodsRepository.state.value
                     val missingBattery = !cur.leftBattery.isAvailable && !cur.rightBattery.isAvailable && !cur.caseBattery.isAvailable
-                    Log.d("PodsPawAACP", "TX init pass 2 (missingBattery=$missingBattery, keys=$hasReceivedProximityKeys)")
+                    Log.d("PodsPawAACP", "TX init pass 2 (missingBattery=$missingBattery, keys=${proximityKeys.complete})")
                     send(AacpPacketCodec.setFeatureFlagsPacket())
                     delay(150L)
                     if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
                     send(AacpPacketCodec.requestNotificationsPacket())
-                    if (!hasReceivedProximityKeys) {
+                    if (!proximityKeys.complete) {
                         delay(150L)
-                        if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
-                        send(AacpPacketCodec.requestProximityKeysPacket())
+                        synchronized(connectLock) {
+                            if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
+                            proximityKeys.missingRequest()?.let {
+                                send(it, generation = sessionToken)
+                            }
+                        }
                     }
                 } catch (ce: CancellationException) {
                     throw ce
@@ -653,16 +657,10 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.PROXIMITY_KEYS_RSP -> {
-                val keys = AacpPacketCodec.decodeProximityKeysResponse(frame)
-                if (keys.isNotEmpty()) {
-                    hasReceivedProximityKeys = true
-                    bleScanner.setProximityKeys(
-                        address = currentDevice?.address ?: return,
-                        irkBytes = keys[ProximityKeyType.IRK],
-                        encKeyBytes = keys[ProximityKeyType.ENC_KEY],
-                    )
-                    Log.d("PodsPawAACP", "RX PROXIMITY_KEYS_RSP: stored ${keys.keys}")
-                    DiagnosticsLog.log("BLE", "Stored proximity keys: ${keys.keys}")
+                val address = currentDevice?.address ?: return
+                proximityKeys.accept(frame) { identity, precision ->
+                    bleScanner.setProximityKeys(address, identity, precision)
+                    DiagnosticsLog.log("BLE", "Stored proximity data (identity=${identity != null}, precision=${precision != null})")
                 }
             }
 
@@ -758,6 +756,7 @@ class BluetoothAacpClient(
             runCatching { expectedSocket.close() }
             return
         }
+        proximityKeys.clear()
         packetWriter.detach()
         runCatching { aacpOut?.close() }
         runCatching { aacpSocket?.close() }

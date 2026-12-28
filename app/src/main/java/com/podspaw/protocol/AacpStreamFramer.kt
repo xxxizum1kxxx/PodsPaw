@@ -10,6 +10,12 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
     internal fun readFrom(input: InputStream, chunk: ByteArray): List<ByteArray>? {
         val length = input.read(chunk)
         if (length <= 0) return null
+        // A complete repeat response in a fresh L2CAP message cannot fit inside
+        // an unfinished field. Never complete an earlier response with its prefix.
+        if (buffer.size >= 6 && buffer[4] == AacpOpcodes.PROXIMITY_KEYS_RSP &&
+            length >= 7 && chunk[4] == AacpOpcodes.PROXIMITY_KEYS_RSP && findHeader(chunk, 0, 4) == 0 &&
+            frameSize(chunk, 0, length) in (11 + ProximityKeyType.WIRE_SIZE)..length
+        ) reset()
         val frames = feed(chunk, length)
         val tail = flush()
         return if (tail.isEmpty()) frames else frames + tail
@@ -123,7 +129,14 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
                 var offset = start + 7
                 repeat(count) {
                     if (offset + 4 > end) return INCOMPLETE
-                    offset += 4 + (data[offset + 2].toInt() and 0xFF)
+                    // At an entry boundary a fresh AACP header cannot be a valid
+                    // 16-byte precision entry. The entry's payload remains opaque.
+                    if (findHeader(data, offset, offset + 4) != -1) return INVALID
+                    val length = data[offset + 2].toInt() and 0xFF
+                    if (length != ProximityKeyType.WIRE_SIZE && ProximityKeyType.fromCode(data[offset]) != null &&
+                        offset + 4 + length > end
+                    ) return INVALID
+                    offset += 4 + length
                     if (offset - start > maxBufferBytes) return INVALID
                 }
                 offset - start
