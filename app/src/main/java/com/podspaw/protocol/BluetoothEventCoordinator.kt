@@ -135,6 +135,11 @@ class BluetoothEventCoordinator(
         val matchesAttempt = activeAttemptAddress != null && norm == normalize(activeAttemptAddress)
         if (!matchesConnected && !matchesAttempt) return false
         onDisconnectDevice(deviceAddress)
+        // A second pair can establish music before the old classic link disappears.
+        // Its earlier broadcast could not replace the active target. Confirm it once now.
+        if (isAutoConnectEnabled() && connectedProfilesByAddress.values.any { BluetoothProfile.A2DP in it }) {
+            onQueryActiveProfiles()
+        }
         return true
     }
 

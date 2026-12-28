@@ -574,7 +574,7 @@ class PodsService : Service() {
             ) requestA2dpConnect(device)
             delay(BluetoothSession.AUDIO_TIMEOUT_MS - BluetoothSession.RETRY_MS - BluetoothSession.QUERY_TIMEOUT_MS)
             if (session.current(device.address, ticket) && !PodsRepository.state.value.links.music) {
-                queryProfile(BluetoothProfile.A2DP)
+                queryProfile(BluetoothProfile.A2DP, targetOnly = true)
             }
             delay(BluetoothSession.QUERY_TIMEOUT_MS)
             if (session.current(device.address, ticket) && !PodsRepository.state.value.links.music) {
@@ -683,9 +683,9 @@ class PodsService : Service() {
 
     /** A failed bind, a late callback and an unreadable list all mean "unknown", never "disconnected". */
     @SuppressLint("MissingPermission")
-    private fun queryProfile(profile: Int) {
+    private fun queryProfile(profile: Int, targetOnly: Boolean = false) {
         if (!enabled() || !hasBluetoothPermissions(this)) return
-        val request = profileQueries.start(profile, session, SystemClock.elapsedRealtime()) ?: return
+        val request = profileQueries.start(profile, session, SystemClock.elapsedRealtime(), targetOnly) ?: return
         withProfile(profile, onUnavailable = { profileQueries.discard(request) }) { proxy ->
             if (!profileQueries.take(request, profile, session, SystemClock.elapsedRealtime()) ||
                 !enabled() || !hasBluetoothPermissions(this)
@@ -698,14 +698,17 @@ class PodsService : Service() {
                 if (!request.valid(session, SystemClock.elapsedRealtime()) ||
                     !profileQueries.confirmsAbsent(target, devices.map { it.address }, state)
                 ) return@withProfile
+                val previouslyConnected = PodsRepository.state.value.links.music
                 bluetoothCoordinator.onProfileAbsent(target, profile)
-                // A timed music check cannot switch to a second device.
+                if (request.recheckButton(session, SystemClock.elapsedRealtime(), previouslyConnected)) {
+                    // The button initially saw a stale positive and did not spend its first attempt.
+                    ensureAudio(device)
+                }
                 if (PodsRepository.state.value.links.requestingMusic || session.manual) return@withProfile
             }
             val eligible = devices.filter(BluetoothAacpClient::isAirPodsDevice)
-            val address = BluetoothSession.select(
-                eligible.map { it.address }, target ?: AppSettings.lastDeviceAddress.value,
-            ) ?: return@withProfile
+            val address = request.select(eligible.map { it.address }, AppSettings.lastDeviceAddress.value)
+                ?: return@withProfile
             val match = eligible.first { it.address == address }
             val candidate = toCandidate(match) ?: return@withProfile
             if (!request.valid(session, SystemClock.elapsedRealtime()) ||

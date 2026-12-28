@@ -10,17 +10,34 @@ internal class ProfileQueries {
         val address: String?,
         private val ticket: Long,
         private val started: Long,
+        private var targetOnly: Boolean,
     ) {
         fun valid(session: BluetoothSession, now: Long): Boolean =
             session.generation == ticket && session.target == address && !session.suppressed &&
                 now - started in 0 until BluetoothSession.QUERY_TIMEOUT_MS
+
+        fun limitToTarget() { targetOnly = true }
+
+        fun select(eligible: List<String>, preferred: String?): String? =
+            if (targetOnly) eligible.firstOrNull { it.equals(address, true) }
+            else BluetoothSession.select(eligible, address ?: preferred)
+
+        fun recheckButton(session: BluetoothSession, now: Long, previouslyConnected: Boolean): Boolean =
+            profile == BluetoothProfile.A2DP && previouslyConnected && session.manual &&
+                address != null && valid(session, now)
     }
 
     private val pending = mutableMapOf<Int, Request>()
 
-    fun start(profile: Int, session: BluetoothSession, now: Long): Request? {
-        if (session.suppressed || pending[profile]?.valid(session, now) == true) return null
-        return Request(profile, session.target, session.generation, now).also { pending[profile] = it }
+    fun start(profile: Int, session: BluetoothSession, now: Long, targetOnly: Boolean = false): Request? {
+        if (session.suppressed || targetOnly && session.target == null) return null
+        val current = pending[profile]
+        if (current?.valid(session, now) == true) {
+            if (targetOnly) current.limitToTarget()
+            return null
+        }
+        return Request(profile, session.target, session.generation, now, targetOnly || session.manual)
+            .also { pending[profile] = it }
     }
 
     fun take(request: Request, profile: Int, session: BluetoothSession, now: Long): Boolean =

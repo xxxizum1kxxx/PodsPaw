@@ -2,6 +2,8 @@ package com.podspaw
 
 import android.bluetooth.BluetoothProfile
 import com.podspaw.protocol.BluetoothSession
+import com.podspaw.protocol.BluetoothDeviceCandidate
+import com.podspaw.protocol.BluetoothEventCoordinator
 import com.podspaw.service.ProfileQueries
 import org.junit.Assert.*
 import org.junit.Test
@@ -70,5 +72,52 @@ class ProfileQueriesTest {
         ) assertFalse(lookups.confirmsAbsent("A", emptyList(), status))
         assertFalse(lookups.confirmsAbsent("A", listOf("a"), BluetoothProfile.STATE_DISCONNECTED))
         assertTrue(lookups.confirmsAbsent("A", listOf("B"), BluetoothProfile.STATE_DISCONNECTED))
+    }
+
+    @Test fun timedChecksStayOnTheOriginalPairEvenWhenCombinedWithABroaderQuery() {
+        assertNull(lookups.start(media, session, 0, targetOnly = true))
+        session.begin("A")
+        for (timedFirst in listOf(false, true)) {
+            val request = lookups.start(media, session, 1, targetOnly = timedFirst)!!
+            assertNull(lookups.start(media, session, 2, targetOnly = !timedFirst))
+            assertTrue(lookups.take(request, media, session, 3))
+            assertNull(request.select(listOf("B"), "B"))
+            assertEquals("A", request.select(listOf("B", "A"), "B"))
+        }
+    }
+
+    @Test fun staleMusicCanBeCorrectedForTheSameButtonButNeverAfterAnInCaseReply() {
+        session.begin("A", user = true)
+        val request = lookups.start(media, session, 1)!!
+        assertNull(request.select(listOf("B"), "B"))
+        assertFalse(session.requestAudio(2, connectedOrConnecting = true))
+        assertTrue(request.recheckButton(session, 3, previouslyConnected = true))
+        assertTrue(session.requestAudio(3, connectedOrConnecting = false))
+        assertFalse(session.requestAudio(4, connectedOrConnecting = false))
+        assertFalse(request.recheckButton(session, 4, previouslyConnected = false))
+        session.onPosition(false, true)
+        assertFalse(request.recheckButton(session, 5, previouslyConnected = true))
+        session.begin("B", user = true)
+        assertFalse(request.recheckButton(session, 6, previouslyConnected = true))
+    }
+
+    @Test fun newMusicBeforeOldDisconnectGetsOneRecheckOnlyForAnEligibleHandoff() {
+        for (auto in listOf(false, true)) {
+            var queries = 0
+            var enabled = true
+            val coordinator = BluetoothEventCoordinator(
+                isAutoConnectEnabled = { enabled }, onConnectDevice = {},
+                onDisconnectDevice = { enabled = auto }, onQueryActiveProfiles = { queries++ },
+            )
+            for (id in listOf("A", "B")) {
+                coordinator.onProfileConnectedDevices(listOf(BluetoothDeviceCandidate(id, "AirPods", null)))
+            }
+            assertFalse(coordinator.onAclDisconnected("C", "A", null))
+            assertEquals(0, queries)
+            assertTrue(coordinator.onAclDisconnected("A", "A", null))
+            assertEquals(if (auto) 1 else 0, queries)
+            assertTrue(coordinator.onAclDisconnected("B", "B", null))
+            assertEquals(if (auto) 1 else 0, queries)
+        }
     }
 }
