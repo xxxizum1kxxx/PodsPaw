@@ -8,12 +8,15 @@ import com.podspaw.data.BudPosition
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.ControlsConfig
 import com.podspaw.data.DiagnosticsLog
+import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsUiState
 import com.podspaw.feature.controls.toAccessibilitySwitchesSlice
 import com.podspaw.feature.controls.toDeviceNameSlice
 import com.podspaw.feature.controls.toHeadOrientationSlice
 import com.podspaw.feature.controls.toStemsAndCallsSlice
+import com.podspaw.feature.dashboard.DashboardStatus
 import com.podspaw.feature.dashboard.toBatteryBentoSlice
+import com.podspaw.feature.dashboard.toEntryPortalSlice
 import com.podspaw.feature.dashboard.toHeroStageSlice
 import com.podspaw.feature.dashboard.toListeningModeSlice
 import com.podspaw.feature.dashboard.toQuickAutoEqSlice
@@ -27,12 +30,15 @@ import com.podspaw.feature.eq.toPersonalTiltSlice
 import com.podspaw.feature.eq.toTargetCurveSlice
 import com.podspaw.feature.settings.toConnectionHealthSlice
 import com.podspaw.feature.settings.toHardwareInfoSlice
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.ui.shell.PodsTab
 import com.podspaw.ui.shell.isAvailable
 import com.podspaw.ui.shell.selectDistinct
+import com.podspaw.ui.theme.audioControlHint
+import com.podspaw.ui.theme.connectionLabel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,28 +85,97 @@ class StateSliceSelectorsTest {
         for (position in BudPosition.entries) {
             val links = BluetoothLinks(position = position)
             for (phase in listOf(links, links.copy(requestingMusic = true), links.copy(musicUnavailable = true))) {
-                val hero = data.copy(links = phase).toHeroStageSlice()
-                assertEquals(R.string.controls_after_audio, hero.controlHint)
+                val state = data.copy(links = phase)
+                assertEquals(R.string.controls_after_audio, state.audioControlHint)
                 if (phase.requestingMusic && position == BudPosition.OUTSIDE) {
-                    assertEquals(R.string.status_connecting, hero.statusLabel)
+                    assertEquals(R.string.status_connecting, state.connectionLabel)
                 }
             }
         }
-        assertEquals(null, PodsUiState().toHeroStageSlice().controlHint)
+        assertEquals(null, PodsUiState().audioControlHint)
     }
 
     @Test fun incomingMusicCannotHideTheReadOnlyCaseOrUnknownPosition() {
-        val ready = PodsUiState(aacpConnected = true,
-            links = com.podspaw.data.BluetoothLinks(music = true, routed = true))
-        val pending = ready.toHeroStageSlice()
-        assertEquals(R.string.take_out_for_audio, pending.controlHint)
-        org.junit.Assert.assertTrue(pending.dataOnly)
-        org.junit.Assert.assertEquals(R.string.status_data_ready, pending.statusLabel)
-        org.junit.Assert.assertEquals(R.string.buds_position_pending, pending.positionLabel)
-        val inside = ready.copy(links = ready.links.copy(position = com.podspaw.data.BudPosition.INSIDE))
-        org.junit.Assert.assertEquals(R.string.buds_in_case, inside.toHeroStageSlice().positionLabel)
+        val ready = PodsUiState(
+            aacpConnected = true,
+            links = BluetoothLinks(music = true, routed = true),
+            leftBattery = BatteryReading(BatteryComponent.LEFT, 98, BatteryStatus.CHARGING),
+        )
+        assertEquals(R.string.take_out_for_audio, ready.audioControlHint)
+        assertTrue(ready.dataOnly)
+        assertEquals(R.string.status_data_ready, ready.connectionLabel)
+        val inside = ready.withLinkState(ready.links.copy(position = BudPosition.INSIDE))
+        assertEquals(DashboardStatus.DATA_CONNECTED, ready.toHeroStageSlice().status)
+        assertEquals(ready.toHeroStageSlice(), inside.toHeroStageSlice())
+        assertFalse(inside.toEntryPortalSlice().isConnected || inside.mediaAvailable)
     }
 
+    @Test fun homeShowsOnlyThreeStatesAcrossOneOpenUseReturnCycle() = runTest {
+        val flow = MutableStateFlow(PodsUiState())
+        val (hero, _) = collectSliceCount(flow, PodsUiState::toHeroStageSlice)
+        val (labels, _) = collectSliceCount(flow) { it.toHeroStageSlice().status.label }
+        val found = BluetoothLinks(discovered = true, reading = true)
+        flow.value = flow.value.copy(links = found)
+        flow.value = flow.value.copy(caseBattery = BatteryReading(BatteryComponent.CASE, 81, BatteryStatus.NOT_CHARGING))
+        flow.value = flow.value.copy(links = found.copy(caseOpenHint = true))
+        flow.value = flow.value.copy(links = found.copy(reading = false), disconnectReason = DisconnectReason.CONNECTION_FAILED)
+        flow.value = flow.value.copy(aacpConnected = true, disconnectReason = DisconnectReason.NONE)
+        val inside = BluetoothLinks(position = BudPosition.INSIDE, sessionId = 1L)
+        flow.value = flow.value.withLinkState(inside)
+        val outside = inside.copy(position = BudPosition.OUTSIDE)
+        flow.value = flow.value.withLinkState(outside.copy(requestingMusic = true))
+        assertFalse(flow.value.acceptsControl(1L))
+        flow.value = flow.value.withLinkState(outside.copy(music = true, routed = true))
+        assertTrue(flow.value.acceptsControl(1L))
+        flow.value = flow.value.withLinkState(inside.copy(music = true, routed = true))
+        assertFalse(flow.value.acceptsControl(1L))
+        flow.value = flow.value.withLinkState(inside.copy(caseDismissed = true))
+        flow.value = PodsUiState(caseBattery = flow.value.caseBattery.copy(historical = true))
+        assertEquals(
+            listOf(
+                R.string.status_disconnected, R.string.status_data_ready, R.string.status_connected,
+                R.string.status_data_ready, R.string.status_disconnected,
+            ),
+            labels,
+        )
+        assertEquals(2, hero.count { it.status == DashboardStatus.DATA_CONNECTED })
+    }
+
+    @Test fun pendingReadsAndHistoryDoNotMakeTheHomeScreenLookLive() {
+        val old = BatteryReading(BatteryComponent.CASE, 81, BatteryStatus.NOT_CHARGING, historical = true)
+        val pending = PodsUiState(
+            links = BluetoothLinks(reading = true, discovered = true, caseOpenHint = true),
+            caseBattery = old,
+            connectionState = ConnectionState.CONNECTING,
+        )
+        assertEquals(DashboardStatus.DISCONNECTED, pending.toHeroStageSlice().status)
+        assertFalse(pending.toHeroStageSlice().reconnectEnabled)
+        val confirmed = PodsUiState(aacpConnected = true, caseBattery = old)
+        assertEquals(DashboardStatus.DATA_CONNECTED, confirmed.toHeroStageSlice().status)
+        assertFalse(confirmed.toEntryPortalSlice().isConnected)
+        val disabled = PodsUiState(disconnectReason = DisconnectReason.BLUETOOTH_OFF).toHeroStageSlice()
+        assertEquals(DisconnectReason.BLUETOOTH_OFF, disabled.disconnectReason)
+        assertTrue(disabled.reconnectEnabled)
+        val live = pending.copy(caseBattery = old.copy(historical = false))
+        assertEquals(DashboardStatus.DATA_CONNECTED, live.toHeroStageSlice().status)
+        assertEquals(DashboardStatus.DISCONNECTED, live.copy(caseStandbyUntil = 5_000L).toHeroStageSlice().status)
+    }
+
+    @Test fun audioRetryRequiresAnActualFailureAndEarbudsOutsideOrHeadphones() {
+        val reading = PodsUiState(
+            aacpConnected = true,
+            rightBattery = BatteryReading(BatteryComponent.RIGHT, 80, BatteryStatus.NOT_CHARGING),
+            links = BluetoothLinks(musicUnavailable = true),
+        )
+        for (position in BudPosition.entries) {
+            val state = reading.withLinkState(reading.links.copy(position = position))
+            val hero = state.toHeroStageSlice()
+            assertEquals(DashboardStatus.DATA_CONNECTED, hero.status)
+            assertEquals(position == BudPosition.OUTSIDE, hero.retryAudio)
+            assertFalse(state.withLinkState(state.links.copy(requestingMusic = true)).toHeroStageSlice().retryAudio)
+        }
+        assertTrue(reading.copy(model = AirPodsModels.AirPodsMaxUSBC).toHeroStageSlice().retryAudio)
+    }
 
     private fun <S, T> TestScope.collectSliceCount(
         source: StateFlow<S>,

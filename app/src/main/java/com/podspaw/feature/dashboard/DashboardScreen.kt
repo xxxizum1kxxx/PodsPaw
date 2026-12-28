@@ -8,16 +8,13 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,9 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -79,6 +74,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,11 +90,8 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.BudPosition
 import com.podspaw.data.ConnectionState
-import com.podspaw.ui.theme.audioControlHint
-import com.podspaw.ui.theme.connectionLabel
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
@@ -127,8 +121,6 @@ import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.LocalPageBackdrop
 import com.podspaw.ui.theme.YoinMotion
-import com.podspaw.ui.theme.YoinMotionRole
-import com.podspaw.ui.theme.YoinMotionSpeed
 import com.podspaw.ui.theme.cardBorderColor
 import com.podspaw.ui.theme.cardContainerColor
 import com.podspaw.ui.theme.localizedFriendlyName
@@ -140,17 +132,17 @@ import com.podspaw.ui.theme.withTabularFigures
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+internal enum class DashboardStatus(val label: Int) {
+    CONNECTED(R.string.status_connected),
+    DATA_CONNECTED(R.string.status_data_ready),
+    DISCONNECTED(R.string.status_disconnected),
+}
+
 @Immutable
 internal data class HeroStageSlice(
-    val statusLabel: Int,
-    val controlHint: Int?,
-    val caseAtRest: Boolean,
-    val proximityOnly: Boolean,
-    val dataOnly: Boolean,
-    val positionLabel: Int,
-    val pending: Boolean,
-    val connectionState: ConnectionState,
-    val isConnected: Boolean,
+    val status: DashboardStatus,
+    val retryAudio: Boolean,
+    val reconnectEnabled: Boolean,
     val disconnectReason: DisconnectReason,
     val previewDemoMode: Boolean,
     val listeningMode: ListeningMode,
@@ -200,28 +192,37 @@ internal data class EntryPortalSlice(
     val headTrackingEnabled: Boolean,
 )
 
-internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice = HeroStageSlice(
-    statusLabel = connectionLabel,
-    controlHint = audioControlHint,
-    caseAtRest = caseAtRest,
-    proximityOnly = proximityOnly,
-    dataOnly = dataOnly && !caseAtRest && (links.position != com.podspaw.data.BudPosition.OUTSIDE ||
-        !links.musicUnavailable && !links.requestingMusic),
-    positionLabel = when (links.position) {
-        com.podspaw.data.BudPosition.INSIDE -> R.string.buds_in_case
-        com.podspaw.data.BudPosition.UNKNOWN -> R.string.buds_position_pending
-        com.podspaw.data.BudPosition.OUTSIDE -> R.string.audio_standby
-    },
-    pending = !caseAtRest && links.requestingMusic,
-    connectionState = connectionState,
-    isConnected = isConnected,
-    disconnectReason = disconnectReason,
-    previewDemoMode = previewDemoMode,
-    listeningMode = listeningMode,
-    model = model,
-    allowOffListeningMode = controls.allowOffListeningMode,
-    deviceName = deviceName,
-)
+// A scan, a pending read or a cached case level alone must not change the home screen.
+private val BatteryReading.live: Boolean get() = isAvailable && !historical
+
+internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
+    val status = when {
+        isConnected -> DashboardStatus.CONNECTED
+        caseAtRest -> DashboardStatus.DISCONNECTED
+        aacpConnected -> DashboardStatus.DATA_CONNECTED
+        links.discovered && (leftBattery.live || rightBattery.live || caseBattery.live) ->
+            DashboardStatus.DATA_CONNECTED
+        else -> DashboardStatus.DISCONNECTED
+    }
+    val outside = links.position == BudPosition.OUTSIDE || model.formFactor == AirPodsFormFactor.MAX
+    return HeroStageSlice(
+        status = status,
+        retryAudio = status == DashboardStatus.DATA_CONNECTED && outside &&
+            links.musicUnavailable && !links.requestingMusic && !links.music,
+        reconnectEnabled = status == DashboardStatus.DISCONNECTED && !caseAtRest &&
+            connectionState != ConnectionState.CONNECTING && !links.requestingMusic,
+        disconnectReason = when {
+            status != DashboardStatus.DISCONNECTED -> DisconnectReason.NONE
+            disconnectReason == DisconnectReason.CONNECTION_FAILED -> DisconnectReason.NONE
+            else -> disconnectReason
+        },
+        previewDemoMode = previewDemoMode,
+        listeningMode = if (isConnected) listeningMode else ListeningMode.OFF,
+        model = model,
+        allowOffListeningMode = isConnected && controls.allowOffListeningMode,
+        deviceName = deviceName,
+    )
+}
 
 internal fun PodsUiState.toListeningModeSlice(): ListeningModeSlice = ListeningModeSlice(
     isConnected = isConnected,
@@ -414,23 +415,17 @@ private fun CalmHomeHeader(
     val slice = rememberPodsSlice(PodsUiState::toHeroStageSlice)
     val scheme = MaterialTheme.colorScheme
     val richHaptics = rememberRichHaptics()
-    val isConnecting = slice.pending || slice.connectionState == ConnectionState.CONNECTING
     val dotColor by animateColorAsState(
-        targetValue = when {
-            slice.previewDemoMode -> scheme.tertiary
-            slice.isConnected || slice.dataOnly -> Color(0xFF4CC38A)
-            isConnecting -> scheme.secondary
-            else -> scheme.outline
+        targetValue = when (slice.status) {
+            DashboardStatus.CONNECTED, DashboardStatus.DATA_CONNECTED ->
+                if (slice.previewDemoMode) scheme.tertiary else Color(0xFF4CC38A)
+            DashboardStatus.DISCONNECTED -> scheme.outline
         },
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "headerDotColor",
     )
-    val statusText = stringResource(slice.statusLabel)
-    val title = when {
-        slice.deviceName.isNotBlank() -> slice.deviceName
-        isConnecting -> stringResource(R.string.status_connecting)
-        else -> stringResource(R.string.hero_not_connected_title)
-    }
+    val statusText = stringResource(slice.status.label)
+    val title = slice.deviceName.ifBlank { stringResource(R.string.dashboard_device_name) }
 
     val titleStyle = if (compact) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium
     Row(
@@ -452,20 +447,11 @@ private fun CalmHomeHeader(
                         .clip(CircleShape)
                         .background(dotColor),
                 )
-                AnimatedContent(
-                    targetState = statusText,
-                    transitionSpec = {
-                        YoinMotion.fadeIn(YoinMotionRole.Expressive, YoinMotionSpeed.Fast)
-                            .togetherWith(YoinMotion.fadeOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast))
-                    },
-                    label = "headerStatusText",
-                ) { text ->
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onSurfaceVariant,
+                )
             }
             Text(
                 text = title,
@@ -501,8 +487,8 @@ private fun CalmModeStageSection(compact: Boolean) {
     val isPreview = LocalPreviewPodsState.current != null
     val slice = rememberPodsSlice(PodsUiState::toHeroStageSlice)
     if (!isPreview) {
-        val status = stringResource(slice.statusLabel)
-        LaunchedEffect(status, slice.dataOnly, slice.positionLabel) {
+        val status = stringResource(slice.status.label)
+        LaunchedEffect(status) {
             if (com.podspaw.data.DiagnosticsLog.isEnabled) {
                 com.podspaw.data.DiagnosticsLog.log("Dashboard", "Composed $status")
             }
@@ -557,11 +543,11 @@ private fun CalmModeStageSection(compact: Boolean) {
         }
     }
 
-    val isConnecting = slice.pending || slice.connectionState == ConnectionState.CONNECTING
-    val disconnectReason = when {
-        slice.isConnected || isConnecting -> DisconnectReason.NONE
-        !isPreview && !btGranted -> DisconnectReason.MISSING_PERMISSION
-        else -> slice.disconnectReason
+    val connected = slice.status == DashboardStatus.CONNECTED
+    val disconnectReason = if (!isPreview && !btGranted) {
+        DisconnectReason.MISSING_PERMISSION
+    } else {
+        slice.disconnectReason
     }
     val supportedModes = supportedListeningModes(
         capabilities = slice.model.capabilities,
@@ -569,22 +555,13 @@ private fun CalmModeStageSection(compact: Boolean) {
         currentMode = slice.listeningMode,
     )
     val stageLabel = when {
-        !slice.isConnected -> stringResource(slice.statusLabel)
+        !connected || supportedModes.isEmpty() -> stringResource(slice.status.label)
         else -> when (slice.listeningMode) {
             ListeningMode.OFF -> stringResource(R.string.mode_off)
             ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
             ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive)
             ListeningMode.ANC -> stringResource(R.string.mode_anc_short)
         }
-    }
-
-    val slotPhase = when {
-        slice.caseAtRest -> HeroSlotPhase.RESTING
-        slice.isConnected && supportedModes.isNotEmpty() -> HeroSlotPhase.CONNECTED
-        slice.proximityOnly -> HeroSlotPhase.NEARBY
-        slice.dataOnly -> HeroSlotPhase.DATA
-        isConnecting -> HeroSlotPhase.CONNECTING
-        else -> HeroSlotPhase.DISCONNECTED
     }
 
     val config = LocalConfiguration.current
@@ -609,10 +586,7 @@ private fun CalmModeStageSection(compact: Boolean) {
             stringResource(R.string.disconnect_bluetooth_off_desc)
         DisconnectReason.NO_PAIRED_DEVICE ->
             stringResource(R.string.disconnect_no_paired_desc)
-        DisconnectReason.CONNECTION_FAILED ->
-            stringResource(R.string.disconnect_connection_failed_desc)
-        DisconnectReason.NONE ->
-            stringResource(R.string.disconnect_ready_desc)
+        DisconnectReason.CONNECTION_FAILED, DisconnectReason.NONE -> null
     }
 
     Column(
@@ -632,8 +606,7 @@ private fun CalmModeStageSection(compact: Boolean) {
                 BreathingModeStage(
                     mode = slice.listeningMode,
                     modeLabel = stageLabel,
-                    connected = slice.isConnected,
-                    connecting = isConnecting,
+                    connected = connected,
                     auraTintEnabled = auraTintEnabled,
                     availableModes = supportedModes,
                     onSelectMode = { PodsRepository.setListeningMode(it) },
@@ -648,140 +621,70 @@ private fun CalmModeStageSection(compact: Boolean) {
                     .heightIn(min = stageSize),
                 contentAlignment = Alignment.Center,
             ) {
-                AnimatedContent(
-                    targetState = slotPhase,
-                    transitionSpec = {
-                        (YoinMotion.fadeIn(YoinMotionRole.Expressive, YoinMotionSpeed.Default) +
-                            YoinMotion.scaleIn(YoinMotionRole.Expressive, YoinMotionSpeed.Default, initialScale = 0.95f))
-                            .togetherWith(
-                                YoinMotion.fadeOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast) +
-                                    YoinMotion.scaleOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast, targetScale = 0.97f),
-                            )
-                            .using(SizeTransform(clip = false))
-                    },
-                    label = "heroSlotPhase",
-                ) { phase ->
-                    when (phase) {
-                        HeroSlotPhase.NEARBY, HeroSlotPhase.RESTING, HeroSlotPhase.DATA -> Text(
-                            text = stringResource(when (phase) {
-                                HeroSlotPhase.NEARBY -> R.string.battery_auto_update
-                                HeroSlotPhase.RESTING -> R.string.buds_in_case
-                                else -> slice.positionLabel
-                            }),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = scheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                        HeroSlotPhase.CONNECTED -> {
-                            ModeControlStack(compact = tightHero)
-                        }
-                        HeroSlotPhase.CONNECTING -> {
-                            ConnectingWavyIndicator()
-                        }
-                        HeroSlotPhase.DISCONNECTED -> {
-                            val (ctaLabel, ctaAction) = when (disconnectReason) {
-                                DisconnectReason.MISSING_PERMISSION -> if (btDenied) {
-                                    stringResource(R.string.action_open_app_settings) to { openDashboardAppSettings(context) }
-                                } else {
-                                    stringResource(R.string.action_grant_permission) to {
-                                        btLauncher.launch(
-                                            arrayOf(
-                                                Manifest.permission.BLUETOOTH_CONNECT,
-                                                Manifest.permission.BLUETOOTH_SCAN,
-                                            ),
-                                        )
-                                    }
+                when {
+                    connected -> ModeControlStack(compact = tightHero)
+                    slice.status == DashboardStatus.DATA_CONNECTED && !slice.retryAudio -> Text(
+                        text = stringResource(R.string.battery_auto_update),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    else -> {
+                        val (ctaLabel, ctaAction) = when (disconnectReason) {
+                            DisconnectReason.MISSING_PERMISSION -> if (btDenied) {
+                                stringResource(R.string.action_open_app_settings) to { openDashboardAppSettings(context) }
+                            } else {
+                                stringResource(R.string.action_grant_permission) to {
+                                    btLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.BLUETOOTH_CONNECT,
+                                            Manifest.permission.BLUETOOTH_SCAN,
+                                        ),
+                                    )
                                 }
-                                DisconnectReason.BLUETOOTH_OFF,
-                                DisconnectReason.NO_PAIRED_DEVICE,
-                                -> stringResource(R.string.action_open_bt_settings) to { openDashboardBluetoothSettings(context) }
-                                DisconnectReason.CONNECTION_FAILED,
-                                DisconnectReason.NONE,
-                                -> stringResource(R.string.action_reconnect) to { PodsService.requestReconnect(context) }
                             }
-                            FilledTonalButton(
-                                onClick = {
-                                    richHaptics.liftOff()
-                                    ctaAction()
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = ctaLabel,
-                                    style = MaterialTheme.typography.labelMedium.centered(),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            DisconnectReason.BLUETOOTH_OFF,
+                            DisconnectReason.NO_PAIRED_DEVICE,
+                            -> stringResource(R.string.action_open_bt_settings) to { openDashboardBluetoothSettings(context) }
+                            DisconnectReason.CONNECTION_FAILED,
+                            DisconnectReason.NONE,
+                            -> stringResource(
+                                if (slice.retryAudio) R.string.action_connect_audio else R.string.action_reconnect,
+                            ) to { PodsService.requestReconnect(context) }
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                richHaptics.liftOff()
+                                ctaAction()
+                            },
+                            enabled = slice.retryAudio || slice.reconnectEnabled || disconnectReason != DisconnectReason.NONE,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = ctaLabel,
+                                style = MaterialTheme.typography.labelMedium.centered(),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
             }
         }
 
-        when (slotPhase) {
-            HeroSlotPhase.NEARBY, HeroSlotPhase.RESTING, HeroSlotPhase.DATA -> Text(
-                text = stringResource(slice.controlHint ?: R.string.take_out_for_audio),
+        if (connected) {
+            AdaptiveStrengthSliderStrip(compact = tightHero)
+        } else if (slice.status == DashboardStatus.DISCONNECTED && guidanceText != null) {
+            Text(
+                text = guidanceText,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, start = 8.dp, end = 8.dp),
             )
-            HeroSlotPhase.CONNECTED -> AdaptiveStrengthSliderStrip(compact = tightHero)
-            HeroSlotPhase.CONNECTING -> {
-                Text(
-                    text = stringResource(slice.controlHint ?: when {
-                        slice.pending -> slice.statusLabel
-                        else -> R.string.connecting_desc
-                    }),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp, start = 8.dp, end = 8.dp),
-                )
-            }
-            HeroSlotPhase.DISCONNECTED -> {
-                Text(
-                    text = slice.controlHint?.let { stringResource(it) } ?: when (slice.statusLabel) {
-                        R.string.status_audio_failed -> stringResource(R.string.check_music_output)
-                        R.string.status_audio_ready, R.string.status_nearby, R.string.status_calls_ready ->
-                            stringResource(slice.statusLabel)
-                        else -> guidanceText
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp, start = 8.dp, end = 8.dp),
-                )
-            }
         }
     }
-}
-
-private enum class HeroSlotPhase {
-    NEARBY,
-    RESTING,
-    DATA,
-    DISCONNECTED,
-    CONNECTING,
-    CONNECTED,
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ConnectingWavyIndicator() {
-    LinearWavyProgressIndicator(
-        modifier = Modifier.fillMaxWidth(),
-    )
 }
 
 /** Vertical connected listening-mode button stack aligned beside the BreathingModeStage. */
@@ -1076,26 +979,15 @@ private fun QuietBatteryColumn(
                     .background(fillColor),
             )
         }
-        AnimatedVisibility(
-            visible = reading.isAvailable && reading.isCharging,
-            enter = expandVertically(
-                animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-                expandFrom = Alignment.Top,
-            ) + fadeIn(YoinMotion.defaultEffectsSpec()),
-            exit = shrinkVertically(
-                animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-                shrinkTowards = Alignment.Top,
-            ) + fadeOut(YoinMotion.fastEffectsSpec()),
-        ) {
-            Text(
-                text = stringResource(R.string.status_charging),
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.primary,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                modifier = Modifier.padding(top = 5.dp),
-            )
-        }
+        // Reserve one line so a charging flag never moves the controls below this card.
+        Text(
+            text = if (reading.isAvailable && reading.isCharging) stringResource(R.string.status_charging) else "",
+            style = MaterialTheme.typography.labelSmall,
+            color = scheme.primary,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 5.dp),
+        )
     }
 }
 
@@ -1114,7 +1006,8 @@ private fun QuickAutoEqRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(ContinuousRoundedCornerShape(24.dp))
-            .clickable(enabled = !readOnly) { onOpenEq() },
+            .clickable(enabled = !readOnly) { onOpenEq() }
+            .alpha(if (readOnly) 0.45f else 1f),
         shape = ContinuousRoundedCornerShape(24.dp),
         color = scheme.cardContainerColor(dark),
         border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
@@ -1131,7 +1024,7 @@ private fun QuickAutoEqRow(
                     color = scheme.onSurfaceVariant,
                 )
                 Text(
-                    text = if (readOnly) stringResource(R.string.audio_standby) else eqSlice.activeProfile.localizedFriendlyName(),
+                    text = eqSlice.activeProfile.localizedFriendlyName(),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,

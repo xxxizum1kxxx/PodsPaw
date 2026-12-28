@@ -4,6 +4,7 @@ import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.closedWithBudsInside
+import com.podspaw.feature.dashboard.DashboardStatus
 import com.podspaw.feature.dashboard.toBatteryBentoSlice
 import com.podspaw.feature.dashboard.toHeroStageSlice
 import com.podspaw.feature.dashboard.toEntryPortalSlice
@@ -16,6 +17,8 @@ import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.atDelivery
+import com.podspaw.ui.theme.audioControlHint
+import com.podspaw.ui.theme.connectionLabel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -65,7 +68,7 @@ class CaseLatencyTest {
         )
     }
 
-    @Test fun foregroundPresenceGivesFeedbackBeforeDirectDataWithoutClaimingSuccess() {
+    @Test fun foregroundReadKeepsHomeDisconnectedUntilTheFirstBattery() {
         // Pixel 10 Pro, three openings. Offsets from the system link to read and first battery.
         for ((start, firstBattery) in listOf(68L to 691L, 43L to 912L, 30L to 681L)) {
             val origin = now
@@ -73,14 +76,16 @@ class CaseLatencyTest {
             assertFalse(data.links.reading)
             now = origin + start
             repo.markReading(address)
-            assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
-            assertFalse(data.toHeroStageSlice().pending)
-            assertTrue(data.toHeroStageSlice().proximityOnly)
+            assertEquals(R.string.status_nearby, data.connectionLabel)
+            assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
+            assertFalse(data.links.requestingMusic)
+            assertTrue(data.proximityOnly)
             assertFalse(data.aacpConnected || data.mediaAvailable)
             now = origin + firstBattery
             receiveData()
             repo.markReading(address)
-            assertEquals(R.string.status_data_ready, data.toHeroStageSlice().statusLabel)
+            assertEquals(R.string.status_data_ready, data.connectionLabel)
+            assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
             assertFalse(data.links.reading || data.mediaAvailable)
             assertEquals("82%", data.caseBattery.percentage)
             repo.onDisconnected()
@@ -90,9 +95,11 @@ class CaseLatencyTest {
 
     @Test fun nextForegroundReadReplacesExpiredManualAudioFailureBeforeDataArrives() {
         repo.updateLinks { it.copy(musicUnavailable = true) }
-        assertEquals(R.string.status_audio_failed, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_audio_failed, data.connectionLabel)
+        assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
         repo.markReading(address)
-        assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_nearby, data.connectionLabel)
+        assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
         assertFalse(data.links.musicUnavailable || data.aacpConnected || data.mediaAvailable)
     }
 
@@ -102,22 +109,25 @@ class CaseLatencyTest {
         for (delta in listOf(0, 2300, 2300, 557)) {
             now += delta
             repo.onBleProximityUpdate(report(true), discover = true)
-            val hero = data.toHeroStageSlice()
-            assertEquals(R.string.status_case_open, hero.statusLabel)
-            assertTrue(hero.proximityOnly)
-            assertFalse(hero.pending || hero.dataOnly || data.mediaAvailable || data.aacpConnected)
+            assertEquals(R.string.status_case_open, data.connectionLabel)
+            assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
+            assertTrue(data.proximityOnly)
+            assertFalse(data.links.requestingMusic || data.dataOnly || data.mediaAvailable || data.aacpConnected)
             assertEquals("82%", data.toBatteryBentoSlice().caseBattery.percentage)
         }
         repo.finishReading(address, failed = true)
-        assertEquals(R.string.status_case_open, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_case_open, data.connectionLabel)
+        assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
         now += 54
         repo.markReading(address)
         repo.updateLinks { it.copy(music = true, routed = true, sessionId = 1L) }
-        assertEquals(R.string.status_case_open, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_case_open, data.connectionLabel)
+        assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
         now += 1064
         receiveData()
-        assertEquals(R.string.status_data_ready, data.toHeroStageSlice().statusLabel)
-        assertFalse(data.toHeroStageSlice().proximityOnly)
+        assertEquals(R.string.status_data_ready, data.connectionLabel)
+        assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
+        assertFalse(data.proximityOnly)
         assertFalse(data.toSmartAudioSlice().isConnected || data.toEntryPortalSlice().isConnected)
         assertFalse(data.acceptsControl(1L) || data.mediaAvailable)
         repo.updateEarDetection(inside.copy(rightInCase = false))
@@ -128,20 +138,24 @@ class CaseLatencyTest {
         val uncertain = report(true).copy(lidReliable = false)
         repo.onBleProximityUpdate(uncertain, discover = true)
         repo.markReading(address)
-        assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_nearby, data.connectionLabel)
+        assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
         assertEquals("82%", data.displayCaseBattery.percentage)
-        assertFalse(data.toHeroStageSlice().pending)
+        assertFalse(data.links.requestingMusic)
         repo.onBleProximityUpdate(report(true), discover = true)
         now += 25
         repo.onBleProximityUpdate(uncertain.copy(sampleMs = now), discover = true)
-        assertEquals(R.string.status_case_open, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_case_open, data.connectionLabel)
+        assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
         assertFalse(data.bleLidOpen)
         repo.onBleProximityUpdate(report(false))
         repo.onBleProximityUpdate(uncertain.copy(sampleMs = now), discover = true)
-        assertEquals(R.string.status_case_closed, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_case_closed, data.connectionLabel)
+        assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
         assertFalse(data.links.caseOpenHint)
         repo.onDisconnected(keepCaseHistory = true)
-        assertEquals(R.string.status_disconnected, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_disconnected, data.connectionLabel)
+        assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
         assertTrue(data.displayCaseBattery.historical)
     }
 
@@ -155,11 +169,13 @@ class CaseLatencyTest {
             repo.markReading(address)
             advanceTimeBy(2_999L)
             repo.onBleProximityUpdate(report(true).copy(lidReliable = false, sampleMs = 12_999L), discover = true)
-            assertEquals(R.string.status_case_open, data.toHeroStageSlice().statusLabel)
+            assertEquals(R.string.status_case_open, data.connectionLabel)
+            assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
             advanceTimeBy(1)
             runCurrent()
-            assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
-            assertFalse(data.toHeroStageSlice().pending || data.aacpConnected)
+            assertEquals(R.string.status_nearby, data.connectionLabel)
+            assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
+            assertFalse(data.links.requestingMusic || data.aacpConnected)
             assertEquals("82%", data.displayCaseBattery.percentage)
         } finally {
             repo.onDisconnected()
@@ -168,14 +184,16 @@ class CaseLatencyTest {
         }
     }
 
-    @Test fun staleBatteryHintCannotClaimOpenAndAudioProgressRemainsVisible() {
+    @Test fun staleBatteryHintCannotClaimOpenAndAudioProgressRemainsInternal() {
         repo.onBleProximityUpdate(requireNotNull(report(true).atDelivery(now + 5_000)), discover = true)
         assertFalse(data.links.caseOpenHint)
-        assertEquals(R.string.status_nearby, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_nearby, data.connectionLabel)
+        assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
         repo.updateLinks { it.copy(requestingMusic = true) }
-        assertEquals(R.string.status_connecting, data.toHeroStageSlice().statusLabel)
-        assertTrue(data.toHeroStageSlice().pending)
-        assertFalse(data.toHeroStageSlice().proximityOnly)
+        assertEquals(R.string.status_connecting, data.connectionLabel)
+        assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
+        assertTrue(data.links.requestingMusic)
+        assertFalse(data.proximityOnly)
     }
 
     @Test fun verifiedCloseCollapsesCaseBeforeAndroidReleasesAudioAndSurvivesLateReplies() {
@@ -184,9 +202,12 @@ class CaseLatencyTest {
         repo.onBleProximityUpdate(report(true))
         now += 3000
         repo.onBleProximityUpdate(report(false))
-        assertEquals(R.string.status_case_closed, data.toHeroStageSlice().statusLabel)
-        assertFalse(data.toHeroStageSlice().dataOnly || data.toHeroStageSlice().pending)
-        assertEquals(R.string.open_case_for_battery, data.toHeroStageSlice().controlHint)
+        assertEquals(R.string.status_case_closed, data.connectionLabel)
+        assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
+        assertFalse(data.toHeroStageSlice().retryAudio || data.toHeroStageSlice().reconnectEnabled)
+        assertTrue(data.dataOnly)
+        assertFalse(data.links.requestingMusic)
+        assertEquals(R.string.open_case_for_battery, data.audioControlHint)
         val battery = data.toBatteryBentoSlice()
         assertFalse(battery.leftBattery.isAvailable || battery.rightBattery.isAvailable)
         assertTrue(battery.caseBattery.historical)
@@ -198,9 +219,11 @@ class CaseLatencyTest {
         repo.onLidUnknown(address)
         repo.finishReading(address, failed = false)
         repo.markReading(address)
-        assertEquals(R.string.status_case_closed, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_case_closed, data.connectionLabel)
+        assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
         repo.onDisconnected(keepCaseHistory = true)
-        assertEquals(R.string.status_disconnected, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_disconnected, data.connectionLabel)
+        assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
         assertTrue(data.caseBattery.historical)
     }
 
@@ -221,7 +244,8 @@ class CaseLatencyTest {
         repo.onBleProximityUpdate(report(true))
         assertFalse(session.observeLid(true))
         assertFalse(data.links.caseDismissed)
-        assertTrue(data.toHeroStageSlice().dataOnly)
+        assertTrue(data.dataOnly)
+        assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
         assertFalse(data.toBatteryBentoSlice().caseBattery.historical)
         assertFalse(session.requestAudio(now, false))
     }
@@ -239,7 +263,8 @@ class CaseLatencyTest {
         )) {
             repo.onBleProximityUpdate(sample)
             assertFalse(data.links.caseDismissed)
-            assertEquals(R.string.status_data_ready, data.toHeroStageSlice().statusLabel)
+            assertEquals(R.string.status_data_ready, data.connectionLabel)
+            assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
         }
     }
 
@@ -306,7 +331,8 @@ class CaseLatencyTest {
                 assertTrue(data.leftBattery.isAvailable && data.rightBattery.isAvailable)
                 assertEquals(expected, data.toBatteryBentoSlice().caseBattery.historical)
             }
-            assertEquals(R.string.status_case_standby, data.toHeroStageSlice().statusLabel)
+            assertEquals(R.string.status_case_standby, data.connectionLabel)
+            assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
             repo.onDisconnected(keepCaseHistory = true)
             assertFalse(data.caseAtRest)
             now += 12_000
@@ -334,7 +360,8 @@ class CaseLatencyTest {
         repo.onBleProximityUpdate(report(false))
         assertTrue(data.links.caseDismissed)
         assertNull(data.caseStandbyUntil)
-        assertEquals(R.string.status_case_closed, data.toHeroStageSlice().statusLabel)
+        assertEquals(R.string.status_case_closed, data.connectionLabel)
+        assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
     }
 
     @Test fun aRecentOpenCancelsTheCurrentPairButNotANewOneAfterRadioSilence() {
@@ -406,7 +433,8 @@ class CaseLatencyTest {
             advanceTimeBy(1)
             runCurrent()
             assertFalse(data.caseAtRest)
-            assertEquals(R.string.status_data_ready, data.toHeroStageSlice().statusLabel)
+            assertEquals(R.string.status_data_ready, data.connectionLabel)
+            assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
             assertFalse(data.displayCaseBattery.historical)
         } finally {
             repo.onDisconnected()
