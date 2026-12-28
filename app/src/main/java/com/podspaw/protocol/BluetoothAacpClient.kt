@@ -43,13 +43,14 @@ class BluetoothAacpClient(
     private val onAnswered: (String) -> Unit = {},
     private val onEnded: (String) -> Unit = {},
     onLidUnknown: (String) -> Unit = PodsRepository::onLidUnknown,
+    onScanUnavailable: (String) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val headEngine = HeadGestureEngine(
         isGestureDetectionEnabled = { PodsRepository.state.value.controls.headGesturesEnabled },
         onGesture = { gesture -> PodsRepository.onHeadGesture(gesture) },
     )
-    private val bleScanner = BleProximityScanner(context, onLidUnknown, onProximity)
+    private val bleScanner = BleProximityScanner(context, onLidUnknown, onScanUnavailable, onProximity)
 
     private val connectLock = Any()
     private val sessionCounter = AtomicLong(0L)

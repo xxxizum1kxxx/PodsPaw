@@ -12,6 +12,7 @@ import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.service.ReadIntent
+import com.podspaw.service.ForegroundScanWait
 import com.podspaw.service.closeReadIfDismissed
 import com.podspaw.service.mayProbeOnReturn
 import com.podspaw.service.mayRequestAudio
@@ -126,6 +127,45 @@ class CaseReadIsolationTest {
         assertFalse(session.reads.allowsHint(now - 4_000, now))
         assertFalse(session.mayProbeOnReturn("A", data, model.id, false))
         assertFalse(session.mayRequestAudio(data, now))
+    }
+
+    @Test fun aFailedForegroundRegistrationRestoresOnlyTheDeferredCheckOnce() {
+        val wait = ForegroundScanWait()
+        val target = PodsUiState(deviceAddress = "A")
+        fun attempt(
+            address: String = "A",
+            reader: Long = 1,
+            state: PodsUiState = target,
+            visible: Boolean = true,
+            busy: Boolean = false,
+            scanner: Boolean = false,
+        ) = wait.takeFallback(address, session, reader, state, visible, busy, scanner)
+        assertFalse(attempt())
+        wait.defer("A", session, 1)
+        assertFalse(attempt("B"))
+        assertTrue(attempt())
+        assertFalse(attempt())
+        assertFalse(session.requestAudio(now, false))
+        val blocked = listOf<() -> Boolean>(
+            { attempt(reader = 2) }, { attempt(visible = false) }, { attempt(busy = true) },
+            { attempt(scanner = true) }, { attempt(state = target.copy(aacpConnected = true)) },
+            { attempt(state = target.copy(links = BluetoothLinks(caseDismissed = true))) },
+            { attempt(state = target.copy(links = BluetoothLinks(requestingMusic = true))) },
+        )
+        for (run in blocked) {
+            wait.defer("A", session, 1)
+            assertFalse(run())
+            assertFalse(attempt())
+        }
+        wait.defer("A", session, 1)
+        wait.clear()
+        assertFalse(attempt())
+        wait.defer("A", session, 1)
+        session.begin("A")
+        assertFalse(attempt())
+        wait.defer("A", session, 1)
+        session.invalidate(stopAutomatic = true)
+        assertFalse(attempt())
     }
 
     @Test fun aConfirmedHeadsetHasNoEarbudCaseEvenIfTheRawLidBitChanges() {

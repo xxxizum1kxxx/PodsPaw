@@ -107,6 +107,7 @@ class PodsService : Service() {
     private lateinit var bluetoothCoordinator: BluetoothEventCoordinator
     private val pendingDevicesByAddress = HashMap<String, BluetoothDevice>()
     private val session = BluetoothSession()
+    private val foregroundScan = ForegroundScanWait()
     private var audioJob: Job? = null
     private var idleJob: Job? = null
     private var readRetryJob: Job? = null
@@ -415,6 +416,8 @@ class PodsService : Service() {
         val status = scan.atDelivery(now) ?: return trace("expiredAtDelivery")
         val before = PodsRepository.state.value
         if (session.target != null && session.target != status.address) return trace("otherDevice")
+        // The deferred foreground check has received an actual scan. Normal read budgets now apply.
+        foregroundScan.clear()
         if (status.delayed && before.deviceAddress == status.address && before.links.caseDismissed) {
             return trace("afterClose")
         }
@@ -752,6 +755,20 @@ class PodsService : Service() {
                 PodsRepository.onLidUnknown(address)
                 if (address == session.target) releaseIfIdle()
             },
+            onScanUnavailable = { address ->
+                serviceScope.launch(Dispatchers.Main) {
+                    if (foregroundScan.takeFallback(
+                            address, session, aacpClient.readGeneration, PodsRepository.state.value,
+                            visible = PodsPawApplication.hasVisibleActivity && enabled() && hasBluetoothPermissions(this@PodsService),
+                            busy = aacpClient.activeDeviceAddress != null,
+                            scannerAvailable = aacpClient.canRecognizeNearby(address),
+                        )
+                    ) {
+                        DiagnosticsLog.log("BLE", "Foreground scan unavailable, using the deferred data check")
+                        resolveDevice(address)?.let { readDevice(it, silent = true) }
+                    }
+                }
+            },
             onAnswered = { address ->
                 onCurrentRead(address) {
                     session.reads.answered()
@@ -861,7 +878,7 @@ class PodsService : Service() {
 
         serviceScope.launch {
             PodsPawApplication.activityVisibility.collect { visible ->
-                if (visible) headGestureCallController.start()
+                if (visible) headGestureCallController.start() else foregroundScan.clear()
                 aacpClient.onScanVisibilityChanged(visible)
                 val address = session.target ?: return@collect
                 if (visible && !session.suppressed && hasBluetoothPermissions(this@PodsService)) {
@@ -986,14 +1003,17 @@ class PodsService : Service() {
                 if (enabled()) {
                     queryConnectedProfiles()
                     if (!startedFromBackground && intent != null && aacpClient.activeDeviceAddress == null) {
+                        foregroundScan.clear()
                         aacpClient.findPairedAirPods()?.let { device ->
                             val model = PodsRepository.timingModelFor(device.address)
-                            val probe = session.mayProbeOnReturn(
-                                device.address, PodsRepository.state.value, model?.id,
-                                aacpClient.canRecognizeNearby(device.address),
-                            )
-                            if (probe) readDevice(device, silent = true)
-                            else DiagnosticsLog.log("Service", "Foreground scan or profile query, no speculative read")
+                            val state = PodsRepository.state.value
+                            val canRecognize = aacpClient.canRecognizeNearby(device.address)
+                            if (session.mayProbeOnReturn(device.address, state, model?.id, canRecognize)) {
+                                readDevice(device, silent = true)
+                            } else if (canRecognize && session.mayProbeOnReturn(device.address, state, model?.id, false)) {
+                                foregroundScan.defer(device.address, session, aacpClient.readGeneration)
+                                DiagnosticsLog.log("Service", "Awaiting a recognized foreground scan or profile")
+                            }
                         }
                     }
                 }

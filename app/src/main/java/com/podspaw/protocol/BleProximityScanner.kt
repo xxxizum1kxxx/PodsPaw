@@ -169,6 +169,7 @@ internal fun BleProximityStatus.atDelivery(now: Long): BleProximityStatus? {
 class BleProximityScanner(
     private val context: Context,
     private val onLidUnknown: (String) -> Unit = {},
+    private val onUnavailable: (String) -> Unit = {},
     private val onStatus: (BleProximityStatus) -> Unit,
 ) {
     private var scanner: BluetoothLeScanner? = null
@@ -342,11 +343,15 @@ class BleProximityScanner(
             }
 
             override fun onScanFailed(errorCode: Int) {
-                synchronized(this@BleProximityScanner) {
+                val target = synchronized(this@BleProximityScanner) {
                     if (callback !== this) return
                     DiagnosticsLog.log("BLE", "Scan failed: error=$errorCode")
-                    failedRegistration(errorCode == SCAN_FAILED_FEATURE_UNSUPPORTED && (passive || fast))
+                    if (failedRegistration(errorCode == SCAN_FAILED_FEATURE_UNSUPPORTED && (passive || fast))) return
+                    owner
                 }
+                // Only terminal asynchronous failures matter. A synchronous failure is visible
+                // to the original caller, and a successful compatibility registration still owns the scan.
+                target?.let(onUnavailable)
             }
         }
         callback = cb
