@@ -3,6 +3,7 @@ package com.podspaw.data
 import androidx.compose.runtime.Immutable
 import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.Capability
+import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.ListeningMode
 
 @Immutable
@@ -13,6 +14,7 @@ data class ListeningSync(
     val pendingOneBud: Boolean? = null,
     val modeIssue: ListeningIssue? = null,
     val oneBudIssue: ListeningIssue? = null,
+    val previousStereoMode: ListeningMode? = null,
 )
 
 enum class ListeningIssue { FAILED, UNCONFIRMED }
@@ -27,20 +29,41 @@ enum class AncRestriction {
 }
 
 /** An earbud outside its case may still be lying on a table. Only direct wear reports count. */
+private val EarDetectionState.wearingLeft get() = leftKnown && leftInEar && !leftInCase
+private val EarDetectionState.wearingRight get() = rightKnown && rightInEar && !rightInCase
+internal val PodsUiState.wearingBoth get() = earDetection.wearingLeft && earDetection.wearingRight
+
 val PodsUiState.ancRestriction: AncRestriction?
     get() {
         if (model.formFactor == AirPodsFormFactor.MAX) return null
         val ear = earDetection
-        val left = ear.leftKnown && ear.leftInEar && !ear.leftInCase
-        val right = ear.rightKnown && ear.rightInEar && !ear.rightInCase
         return when {
-            left && right -> null
-            !left && !right -> AncRestriction.WEAR_REQUIRED
+            wearingBoth -> null
+            !ear.wearingLeft && !ear.wearingRight -> AncRestriction.WEAR_REQUIRED
             listeningSync.pendingOneBud != null || !listeningSync.oneBudKnown -> AncRestriction.CHECKING
             controls.ancWithOneBud -> null
             else -> AncRestriction.ONE_BUD_DISABLED
         }
     }
+
+/** Presentation only. A previous mode never confirms a command or enables a control. */
+internal val PodsUiState.dashboardMode: ListeningMode?
+    get() {
+        if (Capability.LISTENING_MODE !in model.capabilities) return null
+        val awaitingAudio = aacpConnected && links.position == BudPosition.OUTSIDE && wearingBoth && !caseAtRest
+        if (!isConnected && !awaitingAudio) return null
+        visibleMode?.let { return it }
+        if (wearingBoth || model.formFactor == AirPodsFormFactor.MAX) {
+            listeningSync.previousStereoMode?.takeIf { supportsMode(it) }?.let { return it }
+        }
+        return ListeningMode.TRANSPARENCY
+    }
+
+private fun PodsUiState.supportsMode(mode: ListeningMode): Boolean = when (mode) {
+    ListeningMode.ADAPTIVE -> Capability.ADAPTIVE_AUDIO in model.capabilities
+    ListeningMode.OFF -> controls.allowOffListeningMode
+    ListeningMode.ANC, ListeningMode.TRANSPARENCY -> true
+}
 
 /** The device can echo its two-ear mode for seconds after removal. Keep that report intact. */
 internal val PodsUiState.visibleMode: ListeningMode?
@@ -51,14 +74,9 @@ internal val PodsUiState.visibleMode: ListeningMode?
         return listeningMode.takeUnless { restriction?.blocks(it) == true }
     }
 
-internal fun PodsUiState.canRequestMode(mode: ListeningMode): Boolean {
-    if (!isConnected || Capability.LISTENING_MODE !in model.capabilities || ancRestriction?.blocks(mode) == true) return false
-    return when (mode) {
-        ListeningMode.ADAPTIVE -> Capability.ADAPTIVE_AUDIO in model.capabilities
-        ListeningMode.OFF -> controls.allowOffListeningMode
-        ListeningMode.ANC, ListeningMode.TRANSPARENCY -> true
-    }
-}
+internal fun PodsUiState.canRequestMode(mode: ListeningMode): Boolean =
+    isConnected && Capability.LISTENING_MODE in model.capabilities &&
+        ancRestriction?.blocks(mode) != true && supportsMode(mode)
 
 /** Use the original mask order, even when the current mode has just become unavailable. */
 internal fun PodsUiState.nextListeningMode(from: ListeningMode): ListeningMode? {

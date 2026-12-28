@@ -703,6 +703,16 @@ private fun DashboardModeChangePreview() {
     ), dark = false)
 }
 
+@Preview(name = "Both worn before reply", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardBeforeModeReplyPreview() {
+    PreviewShell(sampleConnectedState().copy(
+        deviceName = "AirPods Pro 3",
+        model = AirPodsModels.AirPodsPro3,
+        listeningSync = ListeningSync(previousStereoMode = ListeningMode.ADAPTIVE),
+    ), dark = true)
+}
+
 @Preview(name = "Unconfirmed setting", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun ControlsUnconfirmedPreview() {

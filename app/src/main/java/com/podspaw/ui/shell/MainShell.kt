@@ -89,7 +89,8 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
-import com.podspaw.data.visibleMode
+import com.podspaw.data.dashboardMode
+import com.podspaw.protocol.ListeningMode
 import com.podspaw.feature.controls.CallsAndMicScreen
 import com.podspaw.feature.controls.ControlsScreen
 import com.podspaw.feature.controls.HeadTrackingScreen
@@ -297,7 +298,7 @@ fun MainShell(
     val toastScope = rememberCoroutineScope()
     val onboardingCompleted by AppSettings.onboardingCompleted.state.collectAsState()
     val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
-    val modeAuraState = rememberPodsSlice { (it.isConnected && it.visibleMode != null) to (it.visibleMode ?: it.listeningMode) }
+    val modeAuraState = rememberPodsSlice { if (it.isConnected) it.dashboardMode else null }
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val baseBackdrop = LocalPageBackdrop.current ?: PageBackdrop(
@@ -309,8 +310,7 @@ fun MainShell(
     )
     val tintedBackdrop = remember(
         baseBackdrop,
-        modeAuraState.first,
-        modeAuraState.second,
+        modeAuraState,
         ancAuraTint,
         scheme.outline,
         scheme.outlineVariant,
@@ -318,8 +318,8 @@ fun MainShell(
     ) {
         modeTintedBackdrop(
             baseBackdrop = baseBackdrop,
-            listeningMode = modeAuraState.second,
-            connected = modeAuraState.first,
+            listeningMode = modeAuraState ?: ListeningMode.OFF,
+            connected = modeAuraState != null,
             ancAuraTint = ancAuraTint,
             scheme = scheme,
         )

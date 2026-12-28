@@ -98,6 +98,7 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.AncRestriction
 import com.podspaw.data.ancRestriction
+import com.podspaw.data.dashboardMode
 import com.podspaw.data.visibleMode
 import com.podspaw.ui.theme.explanation
 import com.podspaw.data.SliderWriteCoalescer
@@ -153,7 +154,7 @@ internal data class HeroStageSlice(
     val previewDemoMode: Boolean,
     val listeningMode: ListeningMode,
     val restriction: AncRestriction?,
-    val known: Boolean,
+    val hasMode: Boolean,
     val model: AirPodsModelSpec,
     val allowOffListeningMode: Boolean,
     val deviceName: String,
@@ -164,7 +165,7 @@ internal data class ListeningModeSlice(
     val isConnected: Boolean,
     val listeningMode: ListeningMode,
     val restriction: AncRestriction?,
-    val known: Boolean,
+    val confirmed: Boolean,
     val adaptiveStrength: Int,
     val capabilities: Set<Capability>,
     val allowOffListeningMode: Boolean,
@@ -222,6 +223,7 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
         else -> DashboardStatus.DISCONNECTED
     }
     val outside = links.position == BudPosition.OUTSIDE || model.formFactor == AirPodsFormFactor.MAX
+    val mode = dashboardMode
     return HeroStageSlice(
         status = status,
         retryAudio = status == DashboardStatus.DATA_CONNECTED && outside &&
@@ -234,9 +236,9 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
             else -> disconnectReason
         },
         previewDemoMode = previewDemoMode,
-        listeningMode = if (isConnected) visibleMode ?: listeningMode else ListeningMode.OFF,
+        listeningMode = mode ?: ListeningMode.OFF,
         restriction = if (isConnected) ancRestriction else null,
-        known = isConnected && visibleMode != null,
+        hasMode = mode != null,
         modeFailed = isConnected && listeningSync.modeIssue != null,
         model = model,
         allowOffListeningMode = isConnected && controls.allowOffListeningMode,
@@ -246,9 +248,9 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
 
 internal fun PodsUiState.toListeningModeSlice(): ListeningModeSlice = ListeningModeSlice(
     isConnected = isConnected,
-    listeningMode = visibleMode ?: listeningMode,
+    listeningMode = dashboardMode ?: ListeningMode.OFF,
     restriction = if (isConnected) ancRestriction else null,
-    known = isConnected && visibleMode != null,
+    confirmed = isConnected && visibleMode != null,
     adaptiveStrength = adaptiveStrength,
     capabilities = model.capabilities,
     allowOffListeningMode = controls.allowOffListeningMode,
@@ -578,7 +580,7 @@ private fun CalmModeStageSection(compact: Boolean, onOpenControls: () -> Unit) {
     )
     var explainAnc by remember(connected, slice.restriction) { mutableStateOf(false) }
     val stageLabel = when {
-        !slice.known || supportedModes.isEmpty() -> stringResource(slice.status.label)
+        !slice.hasMode || supportedModes.isEmpty() -> stringResource(slice.status.label)
         else -> when (slice.listeningMode) {
             ListeningMode.OFF -> stringResource(R.string.mode_off)
             ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
@@ -627,7 +629,7 @@ private fun CalmModeStageSection(compact: Boolean, onOpenControls: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 BreathingModeStage(
-                    mode = if (slice.known) slice.listeningMode else ListeningMode.OFF,
+                    mode = slice.listeningMode,
                     modeLabel = stageLabel,
                     swipeFrom = slice.listeningMode,
                     connected = connected,
@@ -767,7 +769,7 @@ private fun ModeControlStack(compact: Boolean, onExplain: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(GroupedRowGap, Alignment.CenterVertically),
     ) {
         supportedModes.forEachIndexed { index, mode ->
-            val checked = slice.known && slice.listeningMode == mode
+            val checked = slice.isConnected && slice.listeningMode == mode
             val label = when (mode) {
                 ListeningMode.OFF -> stringResource(R.string.mode_off)
                 ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
@@ -828,7 +830,7 @@ private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
     // Critically damped effects spring + symmetric top padding keeps spacing optically balanced
     // between the floating mode stage above and the battery card below without any outer box border.
     AnimatedVisibility(
-        visible = slice.known && supportsAdaptiveStrengthSlider(slice.capabilities, slice.listeningMode),
+        visible = slice.confirmed && supportsAdaptiveStrengthSlider(slice.capabilities, slice.listeningMode),
         enter = expandVertically(
             animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
             expandFrom = Alignment.Top,

@@ -91,9 +91,12 @@ class ListeningPolicyTest {
         }
     }
 
-    @Test fun dashboardKeepsTheLastModeWhileSwitchingAndDoesNotInventAnInitialMode() {
+    @Test fun dashboardKeepsTheLastModeWhileSwitchingAndOnlyPreviewsTheInitialMode() {
         val start = base.copy(earDetection = both)
-        assertFalse(start.toHeroStageSlice().known)
+        assertTrue(start.toHeroStageSlice().hasMode)
+        assertEquals(ListeningMode.TRANSPARENCY, start.toHeroStageSlice().listeningMode)
+        assertFalse(start.toListeningModeSlice().confirmed)
+        assertNull(start.visibleMode)
         assertFalse(start.toHeroStageSlice().modeFailed)
         assertEquals(R.string.status_connected, start.modeStatusLabel)
         val known = start.copy(listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true))
@@ -105,7 +108,7 @@ class ListeningPolicyTest {
             val locked = known.copy(earDetection = right, listeningMode = mode)
             assertEquals(ListeningMode.TRANSPARENCY, locked.toHeroStageSlice().listeningMode)
             assertEquals(ListeningMode.TRANSPARENCY, locked.toListeningModeSlice().listeningMode)
-            assertTrue(locked.toHeroStageSlice().known)
+            assertTrue(locked.toHeroStageSlice().hasMode)
             assertNull(locked.modeStatusLabel)
         }
     }

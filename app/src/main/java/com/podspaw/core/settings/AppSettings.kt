@@ -65,6 +65,7 @@ object AppSettings {
     val lastDeviceAddress: Key<String> = register("last_device_address", "")
     val lastDeviceModel: Key<String> = register("last_device_model", "")
     val deviceModelsByAddress: Key<String> = register("device_models_by_address", "")
+    val stereoModesByAddress: Key<String> = register("stereo_modes_by_address", "")
     val widgetMobileBatteryEnabled: Key<Boolean> = register("widget_mobile_battery", false)
 
     // Diagnostics

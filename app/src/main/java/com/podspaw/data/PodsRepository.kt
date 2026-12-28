@@ -16,6 +16,7 @@ import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.DeviceModelCache
+import com.podspaw.protocol.DeviceValueCache
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.HeadGesture
@@ -65,6 +66,7 @@ object PodsRepository {
     internal var onListeningWrite: ((ByteArray, Long, () -> Unit, () -> Boolean) -> Boolean)? = null
     private var readGeneration = 0L
     @Volatile private var modeRequest: ListeningRequest<ListeningMode>? = null
+    private var stereoReport = false
     @Volatile private var settingRequest: ListeningRequest<Boolean>? = null
 
     internal var expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -126,6 +128,7 @@ object PodsRepository {
         if (before != _state.value) notifyObserver()
     }
     private fun resetListening() {
+        stereoReport = false
         modeRequest?.cancel()
         settingRequest?.cancel()
         modeRequest = null
@@ -147,6 +150,7 @@ object PodsRepository {
         val current = state.value
         if (fromRemote) {
             DiagnosticsLog.log("Listening", "Reported $mode pending=${current.listeningSync.pendingMode}")
+            stereoReport = current.wearingBoth || current.model.formFactor == AirPodsFormFactor.MAX
             val request = modeRequest
             if (request != null) {
                 request.report(mode)
@@ -154,6 +158,8 @@ object PodsRepository {
                 publishMode(mode, null)
             } else if (mode != current.listeningMode || current.listeningSync.modeIssue != null) {
                 modeRequest = ListeningRequest<ListeningMode>(null, listeningScope, ::settleMode).also { it.report(mode) }
+            } else {
+                rememberStereoMode(current, mode)
             }
             return
         }
@@ -207,8 +213,21 @@ object PodsRepository {
                 ),
             )
         }
+        if (report != null && issue == null) rememberStereoMode(state.value, report)
         DiagnosticsLog.log("Listening", "Settled mode=$report issue=$issue")
         notifyObserver()
+    }
+
+    private fun rememberStereoMode(current: PodsUiState, mode: ListeningMode) {
+        if (!stereoReport || !current.aacpConnected || current.previewDemoMode ||
+            !current.wearingBoth && current.model.formFactor != AirPodsFormFactor.MAX ||
+            Capability.LISTENING_MODE !in current.model.capabilities
+        ) return
+        val address = current.deviceAddress ?: return
+        val key = AppSettings.stereoModesByAddress
+        if (current.listeningSync.previousStereoMode == mode) return
+        AppSettings.set(key, DeviceValueCache.upsert(key.value, address, mode.code.toString()))
+        _state.update { it.copy(listeningSync = it.listeningSync.copy(previousStereoMode = mode)) }
     }
 
     private fun cancelRestrictedMode() {
@@ -672,6 +691,8 @@ object PodsRepository {
         }
         resetListening()
         readGeneration = generation
+        val previousMode = DeviceValueCache.lookup(AppSettings.stereoModesByAddress.value, address)
+            ?.toByteOrNull()?.let(ListeningMode::fromCodeOrNull)
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTED,
@@ -679,7 +700,7 @@ object PodsRepository {
                     reading = false,
                     position = initialEar?.position() ?: BudPosition.UNKNOWN,
                 ),
-                listeningSync = ListeningSync(),
+                listeningSync = ListeningSync(previousStereoMode = previousMode),
                 controls = it.controls.copy(ancWithOneBud = false),
                 earDetection = initialEar ?: EarDetectionState(leftKnown = false, rightKnown = false),
                 caseStandbyUntil = null,
