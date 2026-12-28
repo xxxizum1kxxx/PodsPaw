@@ -15,9 +15,16 @@ data class ListeningSync(
     val oneBudIssue: ListeningIssue? = null,
 )
 
-enum class ListeningIssue { FAILED, UNCONFIRMED, CHECKING }
+enum class ListeningIssue { FAILED, UNCONFIRMED }
 
-enum class AncRestriction { WEAR_REQUIRED, CHECKING, ONE_BUD_DISABLED }
+enum class AncRestriction {
+    WEAR_REQUIRED, CHECKING, ONE_BUD_DISABLED;
+
+    fun blocks(mode: ListeningMode): Boolean = when (this) {
+        WEAR_REQUIRED -> mode == ListeningMode.ANC
+        CHECKING, ONE_BUD_DISABLED -> mode != ListeningMode.TRANSPARENCY
+    }
+}
 
 /** An earbud outside its case may still be lying on a table. Only direct wear reports count. */
 val PodsUiState.ancRestriction: AncRestriction?
@@ -28,26 +35,30 @@ val PodsUiState.ancRestriction: AncRestriction?
         val right = ear.rightKnown && ear.rightInEar && !ear.rightInCase
         return when {
             left && right -> null
-            !left && !right -> if (ear.leftKnown && ear.rightKnown) AncRestriction.WEAR_REQUIRED else AncRestriction.CHECKING
+            !left && !right -> AncRestriction.WEAR_REQUIRED
             listeningSync.pendingOneBud != null || !listeningSync.oneBudKnown -> AncRestriction.CHECKING
             controls.ancWithOneBud -> null
             else -> AncRestriction.ONE_BUD_DISABLED
         }
     }
 
-/** Never present an initial default, or incompatible ANC, as an established mode. */
+/** The device can echo its two-ear mode for seconds after removal. Keep that report intact. */
 internal val PodsUiState.visibleMode: ListeningMode?
-    get() = listeningMode.takeIf {
-        listeningSync.modeKnown && (it != ListeningMode.ANC || ancRestriction == null)
+    get() {
+        if (!listeningSync.modeKnown) return null
+        val restriction = ancRestriction
+        if (restriction == AncRestriction.ONE_BUD_DISABLED) return ListeningMode.TRANSPARENCY
+        return listeningMode.takeUnless { restriction?.blocks(it) == true }
     }
 
-internal fun PodsUiState.canRequestMode(mode: ListeningMode): Boolean =
-    isConnected && Capability.LISTENING_MODE in model.capabilities && when (mode) {
-        ListeningMode.ANC -> ancRestriction == null
+internal fun PodsUiState.canRequestMode(mode: ListeningMode): Boolean {
+    if (!isConnected || Capability.LISTENING_MODE !in model.capabilities || ancRestriction?.blocks(mode) == true) return false
+    return when (mode) {
         ListeningMode.ADAPTIVE -> Capability.ADAPTIVE_AUDIO in model.capabilities
         ListeningMode.OFF -> controls.allowOffListeningMode
-        ListeningMode.TRANSPARENCY -> true
+        ListeningMode.ANC, ListeningMode.TRANSPARENCY -> true
     }
+}
 
 /** Use the original mask order, even when the current mode has just become unavailable. */
 internal fun PodsUiState.nextListeningMode(from: ListeningMode): ListeningMode? {

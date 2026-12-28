@@ -19,6 +19,7 @@ import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsUiState
 import com.podspaw.ui.theme.modeStatusLabel
+import com.podspaw.data.visibleMode
 import com.podspaw.data.PodsRepository
 import com.podspaw.service.PodsService
 import com.podspaw.protocol.BatteryComponent
@@ -185,7 +186,7 @@ class PodsNotificationManager(private val context: Context) {
         val key = if (state.isConnected) {
             formatLiveStatus(
                 deviceName = state.deviceName,
-                listeningMode = state.listeningMode,
+                listeningMode = state.visibleMode ?: state.listeningMode,
                 modeStatus = state.modeStatusLabel,
                 leftBattery = state.leftBattery,
                 rightBattery = state.rightBattery,
@@ -255,7 +256,7 @@ class PodsNotificationManager(private val context: Context) {
     ) {
         lastLiveKey = formatLiveStatus(
             deviceName = state.deviceName,
-            listeningMode = state.listeningMode,
+            listeningMode = state.visibleMode ?: state.listeningMode,
             modeStatus = state.modeStatusLabel,
             leftBattery = state.leftBattery,
             rightBattery = state.rightBattery,

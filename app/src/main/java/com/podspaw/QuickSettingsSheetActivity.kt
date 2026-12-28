@@ -330,7 +330,7 @@ internal fun QuickListeningModes(state: PodsUiState) {
     val supportedModes = supportedListeningModes(
         capabilities = state.model.capabilities,
         allowOff = state.controls.allowOffListeningMode,
-        currentMode = state.listeningMode,
+        currentMode = state.visibleMode ?: state.listeningMode,
     )
     if (supportedModes.isNotEmpty()) {
         val modes = supportedModes.map { mode ->
@@ -378,7 +378,7 @@ internal fun QuickListeningModes(state: PodsUiState) {
             }
         }
     }
-    val hint = state.modeStatusLabel ?: state.ancRestriction?.explanation
+    val hint = state.ancRestriction?.explanation ?: state.modeStatusLabel
     if (supportedModes.isNotEmpty() && hint != null) {
         Text(stringResource(hint), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }

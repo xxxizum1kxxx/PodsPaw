@@ -140,7 +140,7 @@ object PodsWidgetUpdater {
 
             setViewVisibility(
                 R.id.widget_mode_off,
-                if (state.controls.allowOffListeningMode || state.listeningMode == ListeningMode.OFF) {
+                if (state.controls.allowOffListeningMode || state.visibleMode == ListeningMode.OFF) {
                     View.VISIBLE
                 } else {
                     View.GONE

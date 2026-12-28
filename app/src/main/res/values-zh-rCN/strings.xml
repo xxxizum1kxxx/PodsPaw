@@ -48,15 +48,11 @@
     <string name="mode_adaptive">自适应</string>
     <string name="mode_anc">降噪</string>
     <string name="anc_wear_required">请先戴上耳机，再开启降噪。</string>
-    <string name="anc_one_bud_disabled">请佩戴双耳，或在设备控制中开启单耳降噪。</string>
+    <string name="anc_one_bud_disabled">单耳降噪已关闭，戴一只耳机时只能使用通透。戴上另一只耳机或开启单耳降噪即可切换。</string>
     <string name="anc_checking">请佩戴双耳，或前往设备控制确认单耳降噪设置。</string>
     <string name="anc_open_controls">前往设置</string>
-    <string name="listening_switching">切换中</string>
-    <string name="listening_syncing">确认中</string>
-    <string name="listening_no_reply">未确认</string>
     <string name="listening_failed">未切换</string>
     <string name="listening_failure_hint">模式切换未成功，请确认佩戴状态后重试。</string>
-    <string name="listening_unconfirmed_hint">耳机尚未确认当前模式。</string>
     <string name="anc_setting_pending">正在等待耳机确认设置。</string>
     <string name="anc_setting_unconfirmed">单耳降噪设置尚未确认，请佩戴双耳使用降噪。</string>
     <string name="anc_setting_failed">设置未成功，请重试。</string>

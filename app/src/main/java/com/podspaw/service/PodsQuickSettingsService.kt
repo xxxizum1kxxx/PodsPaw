@@ -90,8 +90,9 @@ class PodsQuickSettingsService : TileService() {
             tile.state = Tile.STATE_INACTIVE
             tile.subtitle = getString(state.connectionLabel)
         } else {
-            tile.state = if (state.visibleMode == null || state.visibleMode == ListeningMode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-            tile.subtitle = state.modeStatusLabel?.let { getString(it) } ?: state.listeningMode.localizedLabel(this)
+            val mode = state.visibleMode
+            tile.state = if (mode == null || mode == ListeningMode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
+            tile.subtitle = state.modeStatusLabel?.let { getString(it) } ?: mode?.localizedLabel(this)
         }
         tile.updateTile()
     }

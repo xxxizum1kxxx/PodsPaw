@@ -4,6 +4,7 @@ import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
 import com.podspaw.ui.theme.modeStatusLabel
+import com.podspaw.data.visibleMode
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
@@ -74,7 +75,7 @@ class NotificationStateMachine {
         } else if (isConnected) {
             NotificationActionEffect.ShowLiveStatus(
                 deviceName = state.deviceName,
-                listeningMode = state.listeningMode,
+                listeningMode = state.visibleMode ?: state.listeningMode,
                 modeStatus = state.modeStatusLabel,
                 leftBattery = state.leftBattery,
                 rightBattery = state.rightBattery,

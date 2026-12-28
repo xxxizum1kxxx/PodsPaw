@@ -3,6 +3,7 @@ package com.podspaw
 import com.podspaw.data.ListeningIssue
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.ancRestriction
+import com.podspaw.data.visibleMode
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.EarDetectionState
@@ -66,6 +67,7 @@ class ListeningConfirmationTest {
     }
 
     @Test fun pixelLidSequenceAcceptsFirmwareCorrectionWithoutWritingTransparency() = trial {
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
         repo.setListeningMode(ANC)
         advanceTimeBy(705)
         report(ANC)
@@ -73,19 +75,66 @@ class ListeningConfirmationTest {
         assertEquals(ANC, state.listeningMode)
         advanceTimeBy(9_889)
         repo.updateEarDetection(single)
-        assertEquals(ListeningIssue.CHECKING, sync.modeIssue)
+        assertNull(sync.modeIssue)
+        assertEquals(TRANSPARENCY, state.visibleMode)
         report(ANC)
         advanceTimeBy(5)
         report(ANC)
         advanceTimeBy(104)
         report(ANC)
         advanceTimeBy(206)
+        assertEquals(ANC, state.listeningMode)
+        assertEquals(TRANSPARENCY, state.visibleMode)
         report(TRANSPARENCY)
         advanceTimeBy(151)
         assertEquals(TRANSPARENCY, state.listeningMode)
         assertNull(sync.modeIssue)
         repo.updateEarDetection(both)
         assertEquals(1, failures.size)
+    }
+
+    @Test fun pixelSingleEarAdaptiveEchoCannotUnlockOrBounceTheControls() = trial {
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
+        repo.updateEarDetection(single.copy(leftKnown = false))
+        repo.setListeningMode(ADAPTIVE)
+        assertTrue(checks.isEmpty())
+        report(ADAPTIVE)
+        advanceTimeBy(151)
+        assertEquals(ADAPTIVE, state.listeningMode)
+        assertEquals(TRANSPARENCY, state.visibleMode)
+        repo.cycleListeningMode()
+        repo.setListeningMode(TRANSPARENCY)
+        advanceTimeBy(4113)
+        assertEquals(TRANSPARENCY, state.visibleMode)
+        assertNull(sync.modeIssue)
+        report(TRANSPARENCY)
+        advanceTimeBy(151)
+        assertEquals(TRANSPARENCY, state.listeningMode)
+        assertTrue(checks.isEmpty())
+        repo.updateEarDetection(both)
+        repo.setListeningMode(ADAPTIVE)
+        assertTrue(checks.single()())
+    }
+
+    @Test fun removingAnEarCancelsAdaptiveAndBothOffPacketsWithoutAnErrorOrRetry() = trial {
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
+        repo.hydrateLocalControls(headGestures = true, allowOffListeningMode = true)
+        for (mode in listOf(ADAPTIVE, OFF)) {
+            repo.updateEarDetection(both)
+            val start = checks.size
+            repo.setListeningMode(mode)
+            val writes = checks.drop(start)
+            assertEquals(if (mode == OFF) 2 else 1, writes.size)
+            assertTrue(writes.all { it() })
+            repo.updateEarDetection(single)
+            assertTrue(writes.none { it() })
+            failures.drop(start).forEach { it() }
+            advanceTimeBy(2100)
+            assertNull(sync.pendingMode)
+            assertNull(sync.modeIssue)
+            assertEquals(TRANSPARENCY, state.visibleMode)
+            assertEquals(start + writes.size, checks.size)
+        }
     }
 
     @Test fun oneEarlyConflictIsRetainedAndNoReplyCannotClaimSuccess() = trial {

@@ -297,7 +297,7 @@ fun MainShell(
     val toastScope = rememberCoroutineScope()
     val onboardingCompleted by AppSettings.onboardingCompleted.state.collectAsState()
     val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
-    val modeAuraState = rememberPodsSlice { (it.isConnected && it.visibleMode != null) to it.listeningMode }
+    val modeAuraState = rememberPodsSlice { (it.isConnected && it.visibleMode != null) to (it.visibleMode ?: it.listeningMode) }
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val baseBackdrop = LocalPageBackdrop.current ?: PageBackdrop(

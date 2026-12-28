@@ -10,6 +10,9 @@ import com.podspaw.data.ancRestriction
 import com.podspaw.data.canRequestMode
 import com.podspaw.data.nextListeningMode
 import com.podspaw.data.visibleMode
+import com.podspaw.feature.dashboard.toHeroStageSlice
+import com.podspaw.feature.dashboard.toListeningModeSlice
+import com.podspaw.ui.theme.modeStatusLabel
 import com.podspaw.ui.components.nextSwipeMode
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.ControlCommandId
@@ -54,16 +57,57 @@ class ListeningPolicyTest {
 
     @Test fun swipesAndDisplayedSelectionRespectWearAndKnownMode() {
         val modes = listOf(ListeningMode.OFF, ListeningMode.TRANSPARENCY, ListeningMode.ADAPTIVE, ListeningMode.ANC)
-        assertNull(nextSwipeMode(modes, ListeningMode.ADAPTIVE, 1, ListeningMode.ANC))
-        assertEquals(ListeningMode.ADAPTIVE, nextSwipeMode(modes, ListeningMode.ANC, -1, ListeningMode.ANC))
-        assertEquals(ListeningMode.ANC, nextSwipeMode(modes, ListeningMode.ADAPTIVE, 1, null))
+        val disabled = setOf(ListeningMode.ANC)
+        assertNull(nextSwipeMode(modes, ListeningMode.ADAPTIVE, 1, disabled))
+        assertEquals(ListeningMode.ADAPTIVE, nextSwipeMode(modes, ListeningMode.ANC, -1, disabled))
+        assertEquals(ListeningMode.ANC, nextSwipeMode(modes, ListeningMode.ADAPTIVE, 1, emptySet()))
         val unknown = base.copy(earDetection = both)
         assertNull(unknown.visibleMode)
         val known = unknown.copy(listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true))
         assertEquals(ListeningMode.ANC, known.visibleMode)
-        assertNull(known.copy(earDetection = right).visibleMode)
+        assertEquals(ListeningMode.TRANSPARENCY, known.copy(earDetection = right).visibleMode)
         assertEquals(ListeningMode.TRANSPARENCY, known.copy(earDetection = right,
             listeningMode = ListeningMode.TRANSPARENCY).visibleMode)
+    }
+
+    @Test fun oneBudOnlyAllowsTransparencyUntilEnabledIncludingWhenOffIsAvailable() {
+        val modes = ListeningMode.entries
+        for (ear in listOf(right, right.copy(leftKnown = false), EarDetectionState(leftInEar = true))) {
+            val single = base.copy(earDetection = ear, controls = ControlsConfig(listeningCycleMask = 15))
+            val enabled = single.copy(controls = single.controls.copy(ancWithOneBud = true))
+            for (limited in listOf(single, enabled.copy(listeningSync = ListeningSync()),
+                enabled.copy(listeningSync = ListeningSync(oneBudKnown = true, pendingOneBud = false)))) {
+                assertEquals(listOf(ListeningMode.TRANSPARENCY), modes.filter(limited::canRequestMode))
+                assertNull(limited.nextListeningMode(ListeningMode.TRANSPARENCY))
+                val disabled = modes.filter { limited.ancRestriction!!.blocks(it) }.toSet()
+                for (delta in listOf(-1, 1)) {
+                    assertNull(nextSwipeMode(modes, ListeningMode.TRANSPARENCY, delta, disabled))
+                }
+            }
+            assertTrue(modes.all(enabled::canRequestMode))
+            assertTrue(modes.all(single.copy(earDetection = both)::canRequestMode))
+            assertFalse(enabled.copy(controls = enabled.controls.copy(allowOffListeningMode = false))
+                .canRequestMode(ListeningMode.OFF))
+        }
+    }
+
+    @Test fun dashboardKeepsTheLastModeWhileSwitchingAndDoesNotInventAnInitialMode() {
+        val start = base.copy(earDetection = both)
+        assertFalse(start.toHeroStageSlice().known)
+        assertFalse(start.toHeroStageSlice().modeFailed)
+        assertEquals(R.string.status_connected, start.modeStatusLabel)
+        val known = start.copy(listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true))
+        val waiting = known.copy(listeningSync = known.listeningSync.copy(pendingMode = ListeningMode.ADAPTIVE))
+        assertEquals(known.toHeroStageSlice(), waiting.toHeroStageSlice())
+        assertEquals(known.toListeningModeSlice(), waiting.toListeningModeSlice())
+        assertNull(waiting.modeStatusLabel)
+        for (mode in ListeningMode.entries) {
+            val locked = known.copy(earDetection = right, listeningMode = mode)
+            assertEquals(ListeningMode.TRANSPARENCY, locked.toHeroStageSlice().listeningMode)
+            assertEquals(ListeningMode.TRANSPARENCY, locked.toListeningModeSlice().listeningMode)
+            assertTrue(locked.toHeroStageSlice().known)
+            assertNull(locked.modeStatusLabel)
+        }
     }
 
     @Test fun cyclingNeverFallsBackToAnUnavailableMode() {
@@ -84,8 +128,10 @@ class ListeningPolicyTest {
             repo.onSendAacpPacket = { sent.add(it) }
             repo.setListeningMode(ListeningMode.TRANSPARENCY, fromRemote = true)
             repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
-            repo.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE_CONFIGS, byteArrayOf(6))
+            repo.applyRemoteControlCommand(ControlCommandId.LISTENING_MODE_CONFIGS, byteArrayOf(15))
             repo.setListeningMode(ListeningMode.ANC)
+            repo.setListeningMode(ListeningMode.ADAPTIVE)
+            repo.setListeningMode(ListeningMode.OFF)
             repo.cycleListeningMode()
             repo.onStemPress(StemPressType.LONG_PRESS, StemPressBudType.LEFT)
             assertTrue(sent.isEmpty())

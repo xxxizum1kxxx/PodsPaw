@@ -161,6 +161,7 @@ object PodsRepository {
             DiagnosticsLog.log("Listening", "Blocked $mode restriction=${current.ancRestriction}")
             return
         }
+        if (current.ancRestriction == AncRestriction.ONE_BUD_DISABLED && current.visibleMode == mode) return
         if (current.previewDemoMode) return publishMode(mode, null)
         if (current.listeningSync.pendingMode == mode) return
         modeRequest?.cancel()
@@ -210,19 +211,12 @@ object PodsRepository {
         notifyObserver()
     }
 
-    private fun checkWearChange() {
-        val s = state.value
-        val sync = s.listeningSync
-        if (s.ancRestriction == null) return
-        if (sync.pendingMode == ListeningMode.ANC) {
-            modeRequest?.let(::failMode)
-        } else if (sync.modeKnown && s.listeningMode == ListeningMode.ANC && modeRequest == null &&
-            sync.modeIssue == null
-        ) {
-            // The firmware may select a different mode. Never force transparency on removal.
-            modeRequest = ListeningRequest(null, listeningScope, ::settleMode)
-            _state.update { it.copy(listeningSync = it.listeningSync.copy(modeIssue = ListeningIssue.CHECKING)) }
-            notifyObserver()
+    private fun cancelRestrictedMode() {
+        val request = modeRequest ?: return
+        val target = request.target ?: return // Unsolicited device reports still settle normally.
+        if (state.value.ancRestriction?.blocks(target) == true) {
+            DiagnosticsLog.log("Listening", "Cancelled $target after wear or setting change")
+            publishMode(request.lastReport, null)
         }
     }
 
@@ -233,7 +227,7 @@ object PodsRepository {
         _state.update {
             it.copy(listeningSync = it.listeningSync.copy(pendingOneBud = enabled, oneBudIssue = null))
         }
-        checkWearChange()
+        cancelRestrictedMode()
         DiagnosticsLog.log("Listening", "Request single-bud setting=$enabled")
         writeListening(
             AacpPacketCodec.encodeOneBudAnc(enabled),
@@ -283,14 +277,15 @@ object PodsRepository {
                 ),
             )
         }
-        checkWearChange()
+        cancelRestrictedMode()
         notifyObserver()
     }
 
     @Synchronized
     fun cycleListeningMode() {
         val current = state.value
-        val next = current.nextListeningMode(current.listeningSync.pendingMode ?: current.listeningMode) ?: return
+        val from = current.listeningSync.pendingMode ?: current.visibleMode ?: current.listeningMode
+        val next = current.nextListeningMode(from) ?: return
         setListeningMode(next)
     }
 
@@ -758,9 +753,6 @@ object PodsRepository {
         val links = current.links
         val now = elapsedMs()
         val known = status.lidReliable && !status.delayed
-        // A fresh opening can precede an ear and mode burst. Only reconcile existing
-        // inconsistent ANC state. There is no reliable per-setting read command.
-        if (current.aacpConnected && known && status.lidOpen && !current.bleLidOpen) checkWearChange()
         val worn = !status.delayed && (status.leftInEar || status.rightInEar)
         val dismiss = when {
             (known && status.lidOpen) || worn || links.position == BudPosition.OUTSIDE -> false
@@ -927,7 +919,7 @@ object PodsRepository {
             }
             old.copy(earDetection = ear, caseStandbyUntil = until).withLinkState(old.links.copy(position = position))
         }
-        if (before.ancRestriction != state.value.ancRestriction) checkWearChange()
+        if (before.ancRestriction != state.value.ancRestriction) cancelRestrictedMode()
         if (suggestStandby) {
             DiagnosticsLog.log("Pods", "Temporary in-case standby from paired position reports")
             refreshReadings()

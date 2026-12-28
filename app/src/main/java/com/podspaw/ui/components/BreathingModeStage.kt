@@ -74,7 +74,7 @@ fun BreathingModeStage(
     modifier: Modifier = Modifier,
     connecting: Boolean = false,
     size: Dp = 232.dp,
-    disabledMode: ListeningMode? = null,
+    disabledModes: Set<ListeningMode> = emptySet(),
     swipeFrom: ListeningMode = mode,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -184,9 +184,9 @@ fun BreathingModeStage(
         }
     }
 
-    val swipeModifier = if (connected && availableModes.size > 1) {
+    val swipeModifier = if (connected && availableModes.count { it !in disabledModes } > 1) {
         var accumulatedDrag by remember { mutableFloatStateOf(0f) }
-        Modifier.pointerInput(swipeFrom, availableModes, disabledMode) {
+        Modifier.pointerInput(swipeFrom, availableModes, disabledModes) {
             detectHorizontalDragGestures(
                 onDragStart = { accumulatedDrag = 0f },
                 onDragCancel = { accumulatedDrag = 0f },
@@ -194,7 +194,7 @@ fun BreathingModeStage(
                     val thresholdPx = 36.dp.toPx()
                     if (accumulatedDrag > thresholdPx || accumulatedDrag < -thresholdPx) {
                         val delta = if (accumulatedDrag > 0f) 1 else -1
-                        nextSwipeMode(availableModes, swipeFrom, delta, disabledMode)?.let { next ->
+                        nextSwipeMode(availableModes, swipeFrom, delta, disabledModes)?.let { next ->
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                             onSelectMode(next)
                         }
@@ -290,11 +290,11 @@ internal fun nextSwipeMode(
     modes: List<ListeningMode>,
     from: ListeningMode,
     delta: Int,
-    disabled: ListeningMode?,
+    disabled: Set<ListeningMode>,
 ): ListeningMode? {
     val index = modes.indexOf(from)
     if (index < 0 || delta !in listOf(-1, 1)) return null
     var next = index + delta
-    while (next in modes.indices && modes[next] == disabled) next += delta
+    while (next in modes.indices && modes[next] in disabled) next += delta
     return modes.getOrNull(next)
 }
