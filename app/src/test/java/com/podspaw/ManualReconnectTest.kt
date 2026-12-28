@@ -2,13 +2,18 @@ package com.podspaw
 
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
+import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
+import com.podspaw.feature.dashboard.toHeroStageSlice
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.service.AudioAttempt
+import com.podspaw.service.ReconnectRequest
+import com.podspaw.service.ReconnectTarget
 import com.podspaw.service.beginFromButton
 import com.podspaw.service.mayRequestAudio
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,6 +22,61 @@ class ManualReconnectTest {
         deviceAddress = "A", aacpConnected = true,
         links = BluetoothLinks(sessionId = 17L, position = BudPosition.OUTSIDE),
     )
+
+    @Test fun aFailedProbeNameOutlivesTheSelectedSessionButStillOwnsItsButton() {
+        val displayed = PodsUiState(deviceAddress = "A", deviceName = "AirPods")
+        val target = requireNotNull(displayed.toHeroStageSlice().reconnectTarget)
+        assertEquals(ReconnectTarget(displayed), target)
+        val session = BluetoothSession()
+        session.begin("A")
+        session.invalidate()
+        val button = ReconnectRequest(target, 100)
+        assertTrue(button.current(session, displayed, 150))
+        val preferred = { BluetoothSession.select(listOf("A", "B"), "B") }
+        assertEquals("A", target.resolve({ it }, preferred))
+        assertNull(target.resolve({ null }, preferred))
+        session.begin("B")
+        assertFalse(button.current(session, displayed, 151))
+    }
+
+    @Test fun aTrulyUnboundStartupCanResolveOnlyTheUsualPreferredOrUniquePair() {
+        val empty = PodsUiState()
+        val target = ReconnectTarget(empty)
+        val session = BluetoothSession()
+        val button = ReconnectRequest(target, 100)
+        assertTrue(button.current(session, empty, 102))
+        fun select(names: List<String>, last: String?) = target.resolve(
+            { error("no displayed device") }, { BluetoothSession.select(names, last) },
+        )
+        assertEquals("B", select(listOf("A", "B"), "B"))
+        assertEquals("A", select(listOf("A"), null))
+        assertNull(select(listOf("A", "B"), null))
+        assertFalse(button.current(session, live, 103))
+        session.begin("B")
+        assertFalse(button.current(session, empty, 104))
+    }
+
+    @Test fun aQueuedTapCannotReachAnotherPairReaderOrInCaseSession() {
+        val session = BluetoothSession()
+        session.begin("A")
+        assertNull(live.toHeroStageSlice().reconnectTarget)
+        val retry = live.copy(links = live.links.copy(musicReleased = true))
+        val button = ReconnectRequest(requireNotNull(retry.toHeroStageSlice().reconnectTarget), 100)
+        assertTrue(button.current(session, live, 101))
+        for (changed in listOf(
+            live.copy(deviceAddress = null), live.copy(deviceAddress = "B"),
+            live.copy(links = live.links.copy(sessionId = 18)),
+            live.copy(links = live.links.copy(position = BudPosition.INSIDE)),
+            live.copy(links = live.links.copy(requestingMusic = true)),
+            live.copy(links = live.links.copy(caseDismissed = true)),
+            live.copy(connectionState = ConnectionState.CONNECTED), live.copy(previewDemoMode = true),
+        )) assertFalse(button.current(session, changed, 102))
+        assertFalse(button.current(session, live, 10_100))
+        session.suppressAutomatic(110)
+        assertFalse(button.current(session, live, 111))
+        assertTrue(ReconnectRequest(button.target, 112).current(session, live, 120))
+        assertTrue(session.suppressed)
+    }
 
     @Test fun buttonAuthorityEndsAtTenSecondsEvenIfTheServiceTimerHasNotRun() {
         val session = BluetoothSession()

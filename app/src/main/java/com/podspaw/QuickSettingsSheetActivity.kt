@@ -63,6 +63,7 @@ import com.podspaw.feature.dashboard.listeningModeButtonWeight
 import com.podspaw.feature.dashboard.supportedListeningModes
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
+import com.podspaw.service.ReconnectTarget
 import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.PodsTheme
 import com.podspaw.ui.theme.YoinMotion
@@ -175,6 +176,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                         ) {
                             val displayName = state.deviceName.ifBlank { stringResource(R.string.app_name) }
                             if (!state.isConnected) {
+                                val reconnectTarget = ReconnectTarget(state)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -211,7 +213,9 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     if (!readOnly) FilledTonalButton(
-                                        onClick = { PodsService.requestReconnect(this@QuickSettingsSheetActivity) },
+                                        onClick = {
+                                            PodsService.requestReconnect(this@QuickSettingsSheetActivity, reconnectTarget)
+                                        },
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(

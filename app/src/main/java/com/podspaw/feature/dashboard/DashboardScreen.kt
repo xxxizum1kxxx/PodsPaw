@@ -110,6 +110,7 @@ import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
+import com.podspaw.service.ReconnectTarget
 import com.podspaw.ui.components.BreathingModeStage
 import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.GroupedRowGap
@@ -159,6 +160,7 @@ internal data class HeroStageSlice(
     val model: AirPodsModelSpec,
     val allowOffListeningMode: Boolean,
     val deviceName: String,
+    val reconnectTarget: ReconnectTarget?,
 )
 
 @Immutable
@@ -225,12 +227,14 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
     }
     val outside = links.position == BudPosition.OUTSIDE || model.formFactor == AirPodsFormFactor.MAX
     val mode = dashboardMode
+    val retryAudio = status == DashboardStatus.DATA_CONNECTED && outside &&
+        (links.musicUnavailable || dataOnly && links.musicReleased) && !links.requestingMusic && !links.music
+    val reconnect = status == DashboardStatus.DISCONNECTED && !caseAtRest &&
+        connectionState != ConnectionState.CONNECTING && !links.requestingMusic
     return HeroStageSlice(
         status = status,
-        retryAudio = status == DashboardStatus.DATA_CONNECTED && outside &&
-            (links.musicUnavailable || dataOnly && links.musicReleased) && !links.requestingMusic && !links.music,
-        reconnectEnabled = status == DashboardStatus.DISCONNECTED && !caseAtRest &&
-            connectionState != ConnectionState.CONNECTING && !links.requestingMusic,
+        retryAudio = retryAudio,
+        reconnectEnabled = reconnect,
         disconnectReason = when {
             status != DashboardStatus.DISCONNECTED -> DisconnectReason.NONE
             disconnectReason == DisconnectReason.CONNECTION_FAILED -> DisconnectReason.NONE
@@ -244,6 +248,7 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
         model = model,
         allowOffListeningMode = isConnected && controls.allowOffListeningMode,
         deviceName = deviceName,
+        reconnectTarget = if (retryAudio || reconnect) ReconnectTarget(this) else null,
     )
 }
 
@@ -683,7 +688,10 @@ private fun CalmModeStageSection(compact: Boolean, hint: ModeHintState, onOpenCo
                             DisconnectReason.NONE,
                             -> stringResource(
                                 if (slice.retryAudio) R.string.action_connect_audio else R.string.action_reconnect,
-                            ) to { PodsService.requestReconnect(context) }
+                            ) to {
+                                val target = slice.reconnectTarget
+                                if (target != null) PodsService.requestReconnect(context, target)
+                            }
                         }
                         FilledTonalButton(
                             onClick = {

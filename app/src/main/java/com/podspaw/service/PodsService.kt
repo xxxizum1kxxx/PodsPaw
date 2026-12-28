@@ -314,18 +314,22 @@ class PodsService : Service() {
         !PodsRepository.state.value.previewDemoMode
 
     @SuppressLint("MissingPermission")
-    private fun prepare(device: BluetoothDevice, pressedAt: Long? = null, musicConfirmed: Boolean = false): Boolean {
+    private fun prepare(
+        device: BluetoothDevice, button: ReconnectRequest? = null, musicConfirmed: Boolean = false,
+    ): Boolean {
         if (serviceDestroyed || PodsRepository.state.value.previewDemoMode || !hasBluetoothPermissions(this)) return false
         val address = device.address
         val links = PodsRepository.state.value.links
-        val manual = pressedAt != null
+        val manual = button != null
         if (!manual && !enabled()) return false
         if (!manual && session.target != null && session.target != address &&
             !session.canReplaceProbe(musicConfirmed, links.music || links.calls)
         ) return false
         if (!device.stillPaired()) return false
-        if (pressedAt != null) {
-            if (!session.acceptsButton(pressedAt, SystemClock.elapsedRealtime())) return false
+        if (button != null) {
+            if (button.target.address != null && address != button.target.address ||
+                !button.current(session, PodsRepository.state.value, SystemClock.elapsedRealtime())
+            ) return false
             cancelManualReconnectTimeout()
         }
         if (session.target != address || manual) {
@@ -338,8 +342,8 @@ class PodsService : Service() {
                 mediaController.reset()
             }
             val renew = profileQueries.beforeSelection(session, SystemClock.elapsedRealtime())
-            if (pressedAt != null) {
-                session.beginFromButton(address, aacpClient.activeDeviceAddress, PodsRepository.state.value, pressedAt)
+            if (button != null) {
+                session.beginFromButton(address, aacpClient.activeDeviceAddress, PodsRepository.state.value, button.pressedAt)
             } else session.begin(address)
             PodsRepository.selectTarget(address, runCatching { device.name }.getOrNull())
             PodsRepository.updateLinks {
@@ -736,15 +740,15 @@ class PodsService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun handleManualReconnect(pressedAt: Long) {
-        val state = PodsRepository.state.value
-        if (state.previewDemoMode || state.links.caseDismissed || state.links.position == BudPosition.INSIDE) return
-        if (!session.acceptsButton(pressedAt, SystemClock.elapsedRealtime())) return
-        val device = session.target?.let(::resolveDevice) ?: aacpClient.findPairedAirPods()
-        if (device == null || !BluetoothAacpClient.isAirPodsDevice(device) || !prepare(device, pressedAt)) {
+    private fun handleManualReconnect(button: ReconnectRequest) {
+        if (!button.current(session, PodsRepository.state.value, SystemClock.elapsedRealtime())) return
+        val pressedAt = button.pressedAt
+        val device = button.target.resolve(::resolveDevice, aacpClient::findPairedAirPods)
+        if (device == null || !BluetoothAacpClient.isAirPodsDevice(device)) {
             aacpClient.evaluateInitialConnectionState(session)
             return
         }
+        if (!prepare(device, button)) return
         val ticket = session.generation
         manualReconnectTimeoutJob = serviceScope.launch {
             delay((pressedAt + BluetoothSession.MANUAL_TIMEOUT_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
@@ -1133,11 +1137,15 @@ class PodsService : Service() {
             temporaryForeground = isForeground && !PodsRepository.state.value.isConnected
         }
         val first = !::aacpClient.isInitialized
-        val pressedAt = intent?.getLongExtra(EXTRA_PRESSED_AT, -1L) ?: -1L
-        val button = intent?.action == ACTION_RECONNECT && session.acceptsButton(pressedAt, SystemClock.elapsedRealtime())
+        val button = if (intent?.action == ACTION_RECONNECT) {
+            ReconnectRequest(
+                ReconnectTarget(intent.getStringExtra(EXTRA_RECONNECT_ADDRESS), intent.getLongExtra(EXTRA_SESSION, -1L)),
+                intent.getLongExtra(EXTRA_PRESSED_AT, -1L),
+            ).takeIf { it.current(session, PodsRepository.state.value, SystemClock.elapsedRealtime()) }
+        } else null
         val eligible = start.mayInitialize(
             isForeground, widget, PodsRepository.state.value.previewDemoMode,
-            automatic = AppSettings.autoConnectEnabled.value, button = button,
+            automatic = AppSettings.autoConnectEnabled.value, button = button != null,
         )
         if (!hasBluetoothPermissions(this) || first && !eligible) {
             // A cold widget action has no owning reader. Never turn a stale tap into discovery.
@@ -1160,7 +1168,7 @@ class PodsService : Service() {
                 }
             }
             ACTION_RECONNECT -> {
-                if (button) handleManualReconnect(pressedAt)
+                if (button != null) handleManualReconnect(button)
             }
             ACTION_CHECK_ACTIVE_PROFILES,
             null,
@@ -1362,6 +1370,7 @@ class PodsService : Service() {
         const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
         private const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
         private const val EXTRA_PRESSED_AT = "reconnect_pressed_at"
+        private const val EXTRA_RECONNECT_ADDRESS = "reconnect_address"
         const val EXTRA_SESSION = "bluetooth_session"
         const val EXTRA_MODE_CODE = "mode_code"
         const val ACTION_CHECK_ACTIVE_PROFILES = "com.podspaw.action.CHECK_ACTIVE_PROFILES"
@@ -1419,9 +1428,9 @@ class PodsService : Service() {
         }
 
         /** Only the dashboard and quick sheet's explicit connection buttons grant manual intent. */
-        fun requestReconnect(context: Context) {
+        internal fun requestReconnect(context: Context, target: ReconnectTarget) {
             val pressedAt = SystemClock.elapsedRealtime()
-            if (PodsRepository.state.value.previewDemoMode) return
+            if (!target.matches(PodsRepository.state.value)) return
             if (!hasBluetoothPermissions(context)) {
                 PodsRepository.onDisconnected(DisconnectReason.MISSING_PERMISSION)
                 return
@@ -1429,6 +1438,8 @@ class PodsService : Service() {
             runCatching {
                 context.startService(
                     Intent(context, PodsService::class.java).setAction(ACTION_RECONNECT)
+                        .putExtra(EXTRA_RECONNECT_ADDRESS, target.address)
+                        .putExtra(EXTRA_SESSION, target.sessionId)
                         .putExtra(EXTRA_PRESSED_AT, pressedAt),
                 )
             }.onFailure { t ->
