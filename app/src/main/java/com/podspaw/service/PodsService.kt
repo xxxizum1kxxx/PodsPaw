@@ -318,8 +318,10 @@ class PodsService : Service() {
         fun trace(reason: String) = traceDelivery(session.generation, reason)
         if (session.generation != ticket) return trace("oldSession")
         val status = scan.atDelivery(SystemClock.elapsedRealtime()) ?: return trace("expiredAtDelivery")
-        if (status.delayed && (!session.current(status.address, ticket) ||
-                !PodsPawApplication.hasVisibleActivity || PodsRepository.state.value.aacpConnected)
+        if (status.delayed && !session.acceptHint(
+                status.address, ticket, status.sampleMs ?: return trace("undatedHint"),
+                PodsPawApplication.hasVisibleActivity, PodsRepository.state.value.aacpConnected,
+            )
         ) return trace("ignoredLateHint")
         if (session.target != null && session.target != status.address) return trace("otherDevice")
         val device = resolveDevice(status.address) ?: return trace("unresolved")
@@ -350,7 +352,7 @@ class PodsService : Service() {
             else -> "unchangedOrLowerPrecision"
         })
         if (status.delayed && session.retryFromHint(
-                status.address, ticket, PodsPawApplication.hasVisibleActivity, aacpClient.activeDeviceAddress != null,
+                status.address, session.generation, PodsPawApplication.hasVisibleActivity, aacpClient.activeDeviceAddress != null,
             )
         ) {
             trace("silentHintRetry")
@@ -643,6 +645,7 @@ class PodsService : Service() {
                 cancelManualReconnectTimeout()
                 audioJob?.cancel()
                 idleJob?.cancel()
+                session.markDisconnected(SystemClock.elapsedRealtime())
                 if (!session.suppressed || address == null) session.invalidate()
                 uncertainProbe = false
                 DiagnosticsLog.log("Service", "Bluetooth disconnected/off (${address ?: "adapter"})")

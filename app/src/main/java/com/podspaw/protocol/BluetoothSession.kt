@@ -17,6 +17,8 @@ internal class BluetoothSession {
     private var consumedOpen = false
     private var sawClose = false
     private var retriedHint = false
+    private var lastHint: Pair<String, Long>? = null
+    private var disconnectedAt = -1L
 
     fun begin(address: String, user: Boolean = false) {
         if (target == address && !user) return
@@ -29,7 +31,6 @@ internal class BluetoothSession {
 
     fun invalidate(stopAutomatic: Boolean = false) {
         generation++
-        retriedHint = false
         suppressed = stopAutomatic
         if (stopAutomatic) sawClose = false
         manual = false
@@ -82,7 +83,25 @@ internal class BluetoothSession {
         }
     }
 
-    /** One extra silent read after an unanswered attempt, never start a session from old data. */
+    fun markDisconnected(now: Long) {
+        disconnectedAt = now
+    }
+
+    /** The scanner already checked identity. A timed-out foreground probe may have released its target. */
+    fun acceptHint(address: String, ticket: Long, sample: Long, visible: Boolean, connected: Boolean): Boolean {
+        if (ticket != generation || suppressed || !visible || connected || sample <= disconnectedAt) return false
+        if (target != null && target != address) return false
+        val previous = lastHint
+        if (previous == null || previous.first != address || sample - previous.second > 12_000L) {
+            retriedHint = false
+        } else if (sample <= previous.second) {
+            return false
+        }
+        lastHint = address to sample
+        return true
+    }
+
+    /** Called after the selected device is prepared, which can advance the generation. */
     fun retryFromHint(address: String, ticket: Long, visible: Boolean, busy: Boolean): Boolean {
         if (!visible || busy || retriedHint || manual || outside || !current(address, ticket)) return false
         retriedHint = true

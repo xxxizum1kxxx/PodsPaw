@@ -41,6 +41,39 @@ class BluetoothSessionTest {
         assertFalse(s.requestAudio(17010, false, retry = true))
     }
 
+    @Test fun idlePixelOpeningCanStartOneSilentReadAfterTheStartupProbeReleasedItsTarget() {
+        val s = BluetoothSession()
+        s.begin("A")
+        assertTrue(s.releaseIdle(s.generation, false, false))
+        val callback = s.generation
+        assertNull(s.target)
+        // Session 2, measured age 5016 ms, battery 100/100/83, no prior physical connection.
+        val sample = 84_250L - 5_016L
+        assertFalse(s.acceptHint("A", callback, sample, false, false))
+        assertTrue(s.acceptHint("A", callback, sample, true, false))
+        s.begin("A")
+        assertFalse(s.retryFromHint("A", callback, true, false))
+        assertTrue(s.retryFromHint("A", s.generation, true, false))
+        assertFalse(s.requestAudio(84_250L, false))
+        assertFalse(s.acceptHint("B", s.generation, sample + 1, true, false))
+        assertFalse(s.acceptHint("A", callback, sample + 2, true, false))
+        assertFalse(s.acceptHint("A", s.generation, sample + 3, true, true))
+        assertTrue(s.acceptHint("A", s.generation, sample + 200, true, false))
+        assertFalse(s.retryFromHint("A", s.generation, true, false))
+        assertTrue(s.releaseIdle(s.generation, false, false))
+        assertTrue(s.acceptHint("A", s.generation, sample + 11_000, true, false))
+        s.begin("A")
+        assertFalse(s.retryFromHint("A", s.generation, true, false))
+        s.markDisconnected(sample + 17_000)
+        s.invalidate()
+        assertFalse(s.acceptHint("A", s.generation, sample + 16_999, true, false))
+        assertTrue(s.acceptHint("A", s.generation, sample + 40_000, true, false))
+        s.begin("A")
+        assertTrue(s.retryFromHint("A", s.generation, true, false))
+        s.invalidate(stopAutomatic = true)
+        assertFalse(s.acceptHint("A", s.generation, sample + 55_000, true, false))
+    }
+
     @Test fun losingPositionStopsPendingAudioRetryEvenIfSystemKeepsTheLink() {
         val session = BluetoothSession()
         session.begin("a")
