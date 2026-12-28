@@ -83,7 +83,7 @@ class BluetoothAacpClient(
     @Volatile private var currentDevice: BluetoothDevice? = null
     @Volatile private var requestedSilentProbe: Boolean = false
     private val stashedReadings = SilentBatterySamples()
-    private var publication = ReadPublication()
+    @Volatile private var publication = ReadPublication()
 
     fun onScanVisibilityChanged(visible: Boolean) = bleScanner.onVisibilityChanged(visible)
 
@@ -106,6 +106,9 @@ class BluetoothAacpClient(
 
     // Queued callbacks and idle timers must not affect a newer socket to the same address.
     internal val readGeneration: Long get() = activeSessionToken
+
+    internal fun confirmsBothInside(address: String?): Boolean =
+        address != null && currentDevice?.address == address && publication.bothInside
 
     companion object {
         val APPLE_AAP_UUID: UUID = UUID.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a")
@@ -566,6 +569,7 @@ class BluetoothAacpClient(
                 AacpPacketCodec.decodeEarDetection(payload)?.let { ear ->
                     val outside = AacpPacketCodec.hasBudOutOfCaseOrInEar(payload)
                     val inside = ear.leftInCase && ear.rightInCase
+                    publication.position(outside, inside)
                     val resolved = resolvePosition(ear)
                     DiagnosticsLog.log("AACP", "position=$resolved outside=$outside")
                     if (outside) requestedSilentProbe = false

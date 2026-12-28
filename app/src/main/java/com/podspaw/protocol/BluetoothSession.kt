@@ -219,6 +219,11 @@ internal class BluetoothSession {
 
 /** A reply ends the transport deadline even when its display must wait for user intent. */
 internal class ReadPublication {
+    // A silent reader can know both buds are in the case while the UI still shows UNKNOWN.
+    // The reader updates this before posting main-thread work, including music proxy callbacks.
+    @Volatile var bothInside = false
+        private set
+    private var outside = false
     var answered = false
         private set
     var published = false
@@ -226,8 +231,14 @@ internal class ReadPublication {
 
     fun answer() { answered = true }
 
+    fun position(out: Boolean, inside: Boolean) {
+        if (!out && !inside) return
+        bothInside = inside
+        outside = out && !inside
+    }
+
     fun publish(foreground: Boolean, trustedIntent: Boolean): Boolean {
-        if (published || !answered || !(foreground || trustedIntent)) return false
+        if (published || !answered || !(foreground || trustedIntent || outside)) return false
         published = true
         return true
     }

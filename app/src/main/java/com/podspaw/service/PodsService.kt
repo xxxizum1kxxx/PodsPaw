@@ -78,8 +78,10 @@ internal fun BluetoothSession.mayProbeOnReturn(
 }
 
 /** A proximity report only bridges the gap until a direct position is available. */
-internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long): Boolean {
-    if (suppressed || target == null || target != state.deviceAddress || state.previewDemoMode || state.links.caseDismissed) return false
+internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long, readerInside: Boolean = false): Boolean {
+    if (readerInside || suppressed || target == null || target != state.deviceAddress ||
+        state.previewDemoMode || state.links.caseDismissed
+    ) return false
     return when (state.links.position) {
         BudPosition.INSIDE -> false
         // The reader can publish OUTSIDE just before its main-thread position callback.
@@ -453,7 +455,9 @@ class PodsService : Service() {
         // request window, never publish a position, enable controls or start playback.
         var wearBegan = false
         if (current.links.position == BudPosition.UNKNOWN && !status.delayed) {
-            if (current.links.caseDismissed || (status.leftCharging && status.rightCharging)) {
+            if (current.links.caseDismissed || aacpClient.confirmsBothInside(status.address) ||
+                (status.leftCharging && status.rightCharging)
+            ) {
                 if (!session.manual) {
                     session.onPosition(out = false, bothInside = true)
                     if (current.links.requestingMusic) {
@@ -546,8 +550,9 @@ class PodsService : Service() {
         }
     }
 
-    private fun mayRequestAudio() =
-        session.mayRequestAudio(PodsRepository.state.value, SystemClock.elapsedRealtime())
+    private fun mayRequestAudio() = session.mayRequestAudio(
+        PodsRepository.state.value, SystemClock.elapsedRealtime(), aacpClient.confirmsBothInside(session.target),
+    )
 
     private fun ensureAudio(device: BluetoothDevice) {
         if (!mayRequestAudio()) return

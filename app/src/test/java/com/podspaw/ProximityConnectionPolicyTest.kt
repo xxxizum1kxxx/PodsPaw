@@ -6,6 +6,7 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.ModelEvidence
 import com.podspaw.protocol.ProximityReads
+import com.podspaw.protocol.ReadPublication
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.atDelivery
@@ -27,6 +28,28 @@ class ProximityConnectionPolicyTest {
         leftInEar = true, rightInEar = true, lidOpen = false, exactPrecision = true,
         lidReliable = false, sampleMs = time,
     )
+
+    @Test fun silentDirectInCaseReportVetoesQueuedAudioEvenBeforeTheMainThreadPublishesIt() {
+        val reader = ReadPublication()
+        assertTrue(session.observeWear(wearing(1_000), 1_005))
+        assertTrue(session.requestAudio(1_005, false))
+        reader.position(out = false, inside = true)
+        reader.answer()
+        assertFalse(reader.publish(false, false))
+        assertFalse(session.mayRequestAudio(pending, 1_006, reader.bothInside))
+        session.onPosition(out = false, bothInside = true)
+        reader.position(out = false, inside = false)
+        assertTrue(reader.bothInside)
+        // Even if an old wear sample reached the proxy before the position callback.
+        assertTrue(session.observeWear(wearing(1_050), 1_150))
+        assertFalse(session.mayRequestAudio(pending, 1_150, reader.bothInside))
+        session.begin("A", user = true)
+        assertFalse(session.mayRequestAudio(pending, 1_155, reader.bothInside))
+        reader.position(out = true, inside = false)
+        assertTrue(reader.publish(false, false))
+        assertTrue(session.mayRequestAudio(pending, 1_159, reader.bothInside))
+        assertFalse(ReadPublication().bothInside)
+    }
 
     @Test fun bothEarsCanRequestMusicBeforeAReplyWithoutUnlockingControls() {
         val start = 42_984L
