@@ -820,11 +820,9 @@ class PodsService : Service() {
             PodsRepository.autoEq.onPlaybackStateChanged(activity.playing, activity.yieldEq)
             mediaOutput.invalidate()
             if (activity.automationAllowed) mediaController.onPlaybackChanged(activity.playing)
-            else mediaController.reset()
+            else mediaController.interruptForCall()
         }
-        mediaController = EarDetectionMediaController(this) { address ->
-            sessionTracker.allowsMedia() && mediaOutput.selected(address)
-        }
+        mediaController = EarDetectionMediaController(this, sessionTracker::allowsMedia, mediaOutput::selected)
 
         aacpClient = BluetoothAacpClient(
             context = this,

@@ -111,11 +111,13 @@ fun calculateConversationDuckTarget(
 class EarDetectionMediaController internal constructor(
     private val playback: MediaPlayback?,
     private val currentState: () -> PodsUiState,
+    private val allowsMedia: () -> Boolean,
     private val isTargetMediaOutput: (String?) -> Boolean,
 ) {
-    constructor(context: Context, isTargetMediaOutput: (String?) -> Boolean) : this(
+    constructor(context: Context, allowsMedia: () -> Boolean, isTargetMediaOutput: (String?) -> Boolean) : this(
         context.getSystemService(AudioManager::class.java)?.let(::AndroidMediaPlayback),
         { PodsRepository.state.value },
+        allowsMedia,
         isTargetMediaOutput,
     )
 
@@ -124,13 +126,32 @@ class EarDetectionMediaController internal constructor(
 
     private var conversationTarget: MediaTarget? = null
     private var volumeRamp: ConversationVolumeRamp? = null
+    private var interruptedVolume: ConversationVolumeRamp? = null
     private var pausedByCa: Boolean = false
     private var activeRampRunnable: Runnable? = null
 
     @Synchronized
     internal fun onPlaybackChanged(playing: Boolean) {
-        transitionEngine.onManualPlaybackChanged(playing, playback?.now() ?: return)
+        val am = playback ?: return
+        if (!allowsMedia()) return interruptForCall()
+        interruptedVolume?.let { ramp ->
+            interruptedVolume = null
+            // The first step rechecks the route, session and last volume before writing.
+            rampVolume(am, ramp, restoring = true)
+        }
+        transitionEngine.onManualPlaybackChanged(playing, am.now())
         if (playing) pausedByCa = false
+    }
+
+    /** Discard all playback actions. Only our outstanding volume reduction can survive a call. */
+    @Synchronized
+    internal fun interruptForCall() {
+        resetEarDetection()
+        conversationTarget = null
+        pausedByCa = false
+        val ramp = volumeRamp ?: return
+        cancelRamp()
+        interruptedVolume = ramp.takeIf { it.changed && it.owner.accepts(currentState()) }
     }
 
     @Synchronized
@@ -165,7 +186,7 @@ class EarDetectionMediaController internal constructor(
         if (action == EarMediaAction.NONE) return
         val pause = action == EarMediaAction.PAUSE
         val target = MediaTarget.from(currentState(), finalPause = pause)
-        if (target != owner || !isTargetMediaOutput(owner.address) ||
+        if (target != owner || !isTargetMediaOutput(owner.address) || !allowsMedia() ||
             !owner.accepts(currentState(), state)
         ) return resetEarDetection()
         val key = if (pause) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY
@@ -186,6 +207,7 @@ class EarDetectionMediaController internal constructor(
         val am = playback ?: return
         val current = currentState()
         if (!owner.accepts(current)) return
+        if (!allowsMedia()) return interruptForCall()
         when (status.toInt() and 0xFF) {
             1, 2 -> {
                 // A second start report must not undo a manual volume change or restart a pause.
@@ -199,7 +221,9 @@ class EarDetectionMediaController internal constructor(
                 }
                 val volume = am.volume() ?: return
                 // If speech resumes during recovery, keep the original pre-conversation level.
-                val ramp = volumeRamp?.takeIf { it.matches(owner, volume) } ?: run {
+                val previous = volumeRamp ?: interruptedVolume
+                interruptedVolume = null
+                val ramp = previous?.takeIf { it.matches(owner, volume) } ?: run {
                     val target = calculateConversationDuckTarget(
                         currentVolume = volume,
                         maxVolume = am.maxVolume() ?: return,
@@ -234,13 +258,14 @@ class EarDetectionMediaController internal constructor(
     fun dispatchStemMediaKey(keyCode: Int) {
         val am = playback ?: return
         val owner = MediaTarget.from(currentState()) ?: return
-        if (isTargetMediaOutput(owner.address) && am.dispatch(keyCode)) {
+        if (isTargetMediaOutput(owner.address) && allowsMedia() && owner.accepts(currentState()) && am.dispatch(keyCode)) {
             DiagnosticsLog.log("Stem", "Dispatched media key $keyCode")
         }
     }
 
     @Synchronized
     internal fun reset(owner: MediaTarget? = null) {
+        if (owner == null || owner == interruptedVolume?.owner) interruptedVolume = null
         if (owner == null || owner == earOwner) resetEarDetection()
         if (owner == null || owner == conversationTarget) {
             pausedByCa = false
@@ -251,14 +276,14 @@ class EarDetectionMediaController internal constructor(
         cancelRamp()
         val am = playback ?: return
         if (ramp == null) return
+        val current = am.volume() ?: return
+        if (!isTargetMediaOutput(ramp.owner.address) || !allowsMedia()) return
         val state = currentState()
         if (state.previewDemoMode || state.deviceAddress != ramp.owner.address ||
             (state.links.sessionId != 0L && state.links.sessionId != ramp.owner.session)
         ) return
         // STREAM_MUSIC follows Android's current output. Never restore to the new route.
-        val sameOutput = isTargetMediaOutput(ramp.owner.address)
-        val current = am.volume() ?: return
-        ramp.restoreOnReset(current, sameOutput)?.let(am::setVolume)
+        ramp.restoreOnReset(current, originalOutputSelected = true)?.let(am::setVolume)
     }
 
     private fun cancelRamp() {
@@ -274,12 +299,15 @@ class EarDetectionMediaController internal constructor(
             override fun run(): Unit = synchronized(this@EarDetectionMediaController) {
                 // removeCallbacks cannot cancel a callback that the main loop already dequeued.
                 if (activeRampRunnable !== this) return@synchronized
-                val owner = MediaTarget.from(currentState())
+                if (!allowsMedia()) return@synchronized interruptForCall()
                 val current = am.volume()
-                if (current == null || !ramp.matches(owner, current) || !isTargetMediaOutput(ramp.owner.address)) {
+                if (current == null || !isTargetMediaOutput(ramp.owner.address)) {
                     cancelRamp()
                     return@synchronized
                 }
+                if (!allowsMedia()) return@synchronized interruptForCall()
+                val owner = MediaTarget.from(currentState())
+                if (!ramp.matches(owner, current)) return@synchronized cancelRamp()
                 val next = ramp.next(owner, current, restoring)
                 if (next == null) {
                     activeRampRunnable = null

@@ -32,8 +32,9 @@ class MediaControllerTest {
         earDetection = both,
     )
     private var selected = true
+    private var allowed = true
     private val audio = FakePlayback()
-    private val controller = EarDetectionMediaController(audio, { state }) { selected && it == owner.address }
+    private val controller = EarDetectionMediaController(audio, { state }, { allowed }) { selected && it == owner.address }
 
     @Before fun start() {
         AppSettings.set(AppSettings.caPauseMusic, false)
@@ -127,6 +128,97 @@ class MediaControllerTest {
         audio.next()
         selected = false
         controller.reset()
+        audio.drain()
+        assertEquals(5, audio.level)
+        assertTrue(audio.keys.isEmpty())
+    }
+
+    private fun call(active: Boolean) {
+        allowed = !active
+        if (active) controller.interruptForCall() else controller.onPlaybackChanged(audio.active)
+    }
+
+    @Test fun interruptedMusicLevelRecoversOnTheOriginalOutputEvenWhenModeBeatsItsCallback() {
+        for (stage in listOf("lowering", "quiet", "restoring", "earlyMode")) {
+            speech(true)
+            if (stage == "quiet" || stage == "restoring") audio.drain() else audio.next()
+            if (stage == "restoring") {
+                speech(false)
+                audio.next()
+            }
+            val level = audio.level
+            assertTrue(level < 10)
+            if (stage == "earlyMode") {
+                allowed = false
+                audio.next()
+            }
+            call(true)
+            call(true)
+            audio.drain()
+            assertEquals(level, audio.level)
+            call(false)
+            audio.drain()
+            assertEquals(stage, 10, audio.level)
+            assertTrue(audio.keys.isEmpty())
+            speech(false)
+        }
+    }
+
+    @Test fun aCallDropsPlaybackOwnershipAndNeverRestoresAcrossManualChangesOrOtherOutputs() {
+        for (change in listOf("volume", "route", "session", "target", "disconnect", "demo")) {
+            val previous = state
+            audio.level = 10
+            speech(true)
+            audio.drain()
+            wear(one)
+            assertEquals(5, audio.level)
+            call(true)
+            when (change) {
+                "volume" -> audio.level = 3
+                "route" -> selected = false
+                "session" -> state = state.copy(links = state.links.copy(sessionId = 2))
+                "target" -> state = state.copy(deviceAddress = "B")
+                "disconnect" -> state = state.copy(aacpConnected = false)
+                "demo" -> state = state.copy(previewDemoMode = true)
+            }
+            call(false)
+            audio.drain()
+            assertEquals(change, if (change == "volume") 3 else 5, audio.level)
+            state = previous
+            selected = true
+            wear(both)
+            speech(false)
+            assertTrue(KEYCODE_MEDIA_PLAY !in audio.keys)
+            audio.active = true
+        }
+    }
+
+    @Test fun aNewConversationOrSecondCallCanInterruptTheRecoveryWithoutLosingTheOriginalLevel() {
+        speech(true)
+        audio.drain()
+        call(true)
+        call(false)
+        audio.next()
+        assertEquals(6, audio.level)
+        call(true)
+        call(false)
+        speech(true)
+        audio.drain()
+        assertEquals(5, audio.level)
+        speech(false)
+        audio.drain()
+        assertEquals(10, audio.level)
+        assertTrue(audio.keys.isEmpty())
+    }
+
+    @Test fun aRouteLossDuringTheCallRetiresRestorationEvenIfTheOutputReturns() {
+        speech(true)
+        audio.drain()
+        call(true)
+        selected = false
+        controller.reset(owner)
+        selected = true
+        call(false)
         audio.drain()
         assertEquals(5, audio.level)
         assertTrue(audio.keys.isEmpty())

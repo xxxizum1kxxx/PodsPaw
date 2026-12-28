@@ -38,6 +38,7 @@ internal class ConversationVolumeRamp(
     private val reduced: Int,
 ) {
     private var expected = original
+    val changed: Boolean get() = expected != original
 
     fun matches(target: MediaTarget?, volume: Int): Boolean = owner == target && expected == volume
 
