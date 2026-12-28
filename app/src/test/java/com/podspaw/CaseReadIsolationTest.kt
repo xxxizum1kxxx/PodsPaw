@@ -1,6 +1,7 @@
 package com.podspaw
 
 import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.AirPodsDeviceInfo
@@ -244,6 +245,55 @@ class CaseReadIsolationTest {
         session.reads.observe(scan(), now, opening = false, worn = false, visible = true)
         assertNull(session.reads.delayMs(now))
         assertFalse(session.reads.allowsHint(now - 1, now))
+    }
+
+    @Test fun conflictingWearBitsWithBothChargingCannotLiftAClosureForAStartupProbe() {
+        enterCase(standby = false)
+        session.observeLid(false)
+        repo.onBleProximityUpdate(scan(reliable = true))
+        assertTrue(session.closeReadIfDismissed(data))
+        endReader()
+        for (reliable in listOf(false, true)) for (mask in 1..3) {
+            now += 120
+            val conflict = scan(reliable).copy(leftInEar = mask and 1 != 0, rightInEar = mask and 2 != 0)
+            repo.onBleProximityUpdate(conflict, discover = true)
+            assertFalse(session.mayProbeOnReturn("A", data, model.id, canRecognize = false))
+            assertTrue(session.closeReadIfDismissed(data))
+            assertTrue(data.caseAtRest)
+            assertFalse(data.links.discovered || session.mayRequestAudio(data, now))
+        }
+        now += 120
+        assertTrue(session.observeLid(true))
+        repo.onBleProximityUpdate(scan(true, true).copy(leftInEar = true), discover = true)
+        assertTrue(repo.hasFreshOpen("A"))
+        assertFalse(data.caseAtRest)
+        assertTrue(session.mayProbeOnReturn("A", data, model.id, canRecognize = false))
+        assertFalse(session.mayRequestAudio(data, now))
+    }
+
+    @Test fun aSingleChargingSideCanDisagreeWithWearWithoutAuthorizingMusic() {
+        // Pixel clip: two opening reports 74 ms apart flagged the charging left side as worn.
+        // The direct position 362 ms after the first scan put the right side in the ear.
+        session.begin("A")
+        repo.selectTarget("A", model.name)
+        val start = now
+        for (offset in listOf(0L, 74L)) {
+            now = start + offset
+            val report = scan(true, true).copy(
+                rightBattery = 100, caseBattery = 78, rightCharging = false, leftInEar = true,
+            )
+            repo.onBleProximityUpdate(report, discover = true)
+            assertTrue(repo.hasFreshOpen("A"))
+            assertFalse(session.observeWear(report, now))
+            assertFalse(session.mayRequestAudio(data, now))
+            assertEquals(BudPosition.UNKNOWN, data.links.position)
+        }
+        now = start + 362
+        val rightWorn = EarDetectionState(leftInCase = true, rightInEar = true)
+        repo.onConnected(model.name, "A", model, confirmedData = true, initialEar = rightWorn, initialEarAt = now)
+        session.onPosition(out = true, bothInside = false)
+        assertEquals(rightWorn, data.earDetection)
+        assertTrue(session.mayRequestAudio(data, now))
     }
 
     @Test fun aLateBatteryHintCanRecoverOnceUntilARealClose() {

@@ -1010,9 +1010,13 @@ object PodsRepository {
         val now = elapsedMs()
         val known = status.lidReliable && !status.delayed && !current.isConfirmedMax
         observedLidAt = status.sampleMs?.takeIf { known }
-        val worn = !status.delayed && (status.leftInEar || status.rightInEar)
+        // Single-side flags can disagree with charging side on a worn pair. Both charging
+        // leaves no plausible worn side. That contradiction can neither dismiss nor reopen
+        // a case by itself. A reliable open and a direct removal still take precedence.
+        val possibleWear = !status.delayed && (status.leftInEar || status.rightInEar) &&
+            !(status.leftCharging && status.rightCharging)
         val dismiss = when {
-            (known && status.lidOpen) || worn || links.position == BudPosition.OUTSIDE -> false
+            (known && status.lidOpen) || possibleWear || links.position == BudPosition.OUTSIDE -> false
             !current.isConfirmedMax && status.closedWithBudsInside(links.position) -> true
             else -> links.caseDismissed
         }
@@ -1020,14 +1024,14 @@ object PodsRepository {
         // Bridge that gap only for presentation, without changing service or audio intent.
         val discovered = !dismiss && (discover || links.discovered)
         openHintUntilMs = when {
-            !discovered || worn || current.model.formFactor == AirPodsFormFactor.MAX -> null
+            !discovered || possibleWear || current.model.formFactor == AirPodsFormFactor.MAX -> null
             known && status.lidOpen -> status.sampleMs?.plus(LID_CLOSE_TIMEOUT_MS)?.takeIf { it > now }
             known -> null
             else -> openHintUntilMs?.takeIf { it > now }
         }
-        if (worn || dismiss) standbyEvidence.reset() else if (known) standbyEvidence.cancelPair()
+        if (possibleWear || dismiss) standbyEvidence.reset() else if (known) standbyEvidence.cancelPair()
         _state.update { it.copy(
-            caseStandbyUntil = if (known || worn) null else it.caseStandbyUntil,
+            caseStandbyUntil = if (known || possibleWear) null else it.caseStandbyUntil,
             bleLidOpen = known && status.lidOpen,
             bleExactPrecision = status.exactPrecision,
             links = it.links.copy(

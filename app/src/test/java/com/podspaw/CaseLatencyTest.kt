@@ -466,7 +466,12 @@ class CaseLatencyTest {
         assertFalse(data.mediaAvailable)
         repo.onBleProximityUpdate(report(false))
         assertTrue(data.links.caseDismissed)
-        repo.onBleProximityUpdate(report(false).copy(lidReliable = false, leftInEar = true))
+        val ambiguous = report(false).copy(lidReliable = false, leftInEar = true)
+        repo.onBleProximityUpdate(ambiguous)
+        assertTrue(data.caseAtRest)
+        // A noncharging bud can be in use, even when the advertised side disagrees.
+        now += 100
+        repo.onBleProximityUpdate(ambiguous.copy(rightCharging = false, sampleMs = now))
         assertFalse(data.caseAtRest)
         assertFalse(data.mediaAvailable)
     }
