@@ -127,6 +127,8 @@ data class EarDetectionState(
     val rightInEar: Boolean = false,
     val leftInCase: Boolean = false,
     val rightInCase: Boolean = false,
+    val leftKnown: Boolean = true,
+    val rightKnown: Boolean = true,
 )
 
 data class AirPodsDeviceInfo(
@@ -512,6 +514,8 @@ object AacpPacketCodec {
             rightInEar = rightByte == 0x00,
             leftInCase = leftByte == 0x02,
             rightInCase = rightByte == 0x02,
+            leftKnown = leftByte in 0..2,
+            rightKnown = rightByte in 0..2,
         )
     }
 

@@ -54,8 +54,23 @@ data class ControlsConfig(
     val lastHeadGesture: HeadGesture? = null,
 )
 
+/** Independent from the availability of interactive controls. */
+@Immutable
+data class BluetoothLinks(
+    val discovered: Boolean = false,
+    val reading: Boolean = false,
+    val music: Boolean = false,
+    val calls: Boolean = false,
+    val requestingMusic: Boolean = false,
+    val musicUnavailable: Boolean = false,
+    val routed: Boolean = false,
+    val lidKnown: Boolean = false,
+    val sessionId: Long = 0,
+)
+
 @Immutable
 data class PodsUiState(
+    val links: BluetoothLinks = BluetoothLinks(),
     val connectionState: ConnectionState = ConnectionState.DISCONNECTED,
     val disconnectReason: DisconnectReason = DisconnectReason.NONE,
     val aacpConnected: Boolean = false,
