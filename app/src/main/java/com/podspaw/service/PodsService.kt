@@ -719,7 +719,7 @@ class PodsService : Service() {
         serviceDestroyed = false
         notificationManager = PodsNotificationManager(this)
         audioManager = getSystemService(AudioManager::class.java)
-        mediaController = EarDetectionMediaController(this)
+        mediaController = EarDetectionMediaController(this, ::isTargetMediaOutput)
         sessionTracker = ActiveMediaSessionTracker(audioManager) { playing, inCall ->
             PodsRepository.autoEq.onPlaybackStateChanged(playing, inCall)
         }
@@ -872,6 +872,10 @@ class PodsService : Service() {
                     queryConnectedProfiles()
                 }
             }
+        }
+
+        serviceScope.launch {
+            AppSettings.earDetectionAutoPlayPause.state.drop(1).collect { mediaController.resetEarDetection() }
         }
 
         serviceScope.launch {
@@ -1028,8 +1032,9 @@ class PodsService : Service() {
         PodsWidgetUpdater.updateAll(this, state)
     }
 
-    private fun evaluateAudioRoute() {
-        val connectedMac = PodsRepository.state.value.deviceAddress
+    /** STREAM_MUSIC can move between two already connected outputs without a disconnect. */
+    private fun isTargetMediaOutput(connectedMac: String?): Boolean {
+        if (connectedMac.isNullOrBlank()) return false
         val mediaDevices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -1046,16 +1051,20 @@ class PodsService : Service() {
                     .singleOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP })
             }.getOrElse { emptyList() }
         }
-        val routedToBt = mediaDevices.any { info ->
+        return mediaDevices.any { info ->
             val isBtType = info.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                 info.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
                 info.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
             if (!isBtType) return@any false
             val devAddr = runCatching { info.address }.getOrNull()
-            !connectedMac.isNullOrBlank() && devAddr.equals(connectedMac, ignoreCase = true)
+            devAddr.equals(connectedMac, ignoreCase = true)
         }
-        val links = PodsRepository.state.value.links
-        val active = routedToBt && links.music
+    }
+
+    private fun evaluateAudioRoute() {
+        val before = PodsRepository.state.value
+        val links = before.links
+        val active = links.music && isTargetMediaOutput(before.deviceAddress)
         if (links.routed != active) {
             DiagnosticsLog.log("Service", "Target media output=$active")
             mediaController.reset()

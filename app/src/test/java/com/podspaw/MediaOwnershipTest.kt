@@ -1,0 +1,94 @@
+package com.podspaw
+
+import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.BudPosition
+import com.podspaw.data.ConnectionState
+import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.EarDetectionState
+import com.podspaw.service.ConversationVolumeRamp
+import com.podspaw.service.EarDetectionTransitionEngine
+import com.podspaw.service.EarMediaAction
+import com.podspaw.service.MediaTarget
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class MediaOwnershipTest {
+    private val both = EarDetectionState(leftInEar = true, rightInEar = true)
+    private val one = EarDetectionState(leftInEar = true)
+    private val none = EarDetectionState()
+    private val state = PodsUiState(
+        connectionState = ConnectionState.CONNECTED,
+        aacpConnected = true,
+        deviceAddress = "A",
+        links = BluetoothLinks(music = true, routed = true, position = BudPosition.OUTSIDE, sessionId = 1),
+    )
+    private val owner = MediaTarget("A", 1)
+
+    @Test fun anAlreadyPlayingInsertionConsumesThePreviousPause() {
+        val engine = EarDetectionTransitionEngine()
+        engine.onEarStateChanged(one, true, 0)
+        assertEquals(EarMediaAction.PAUSE, engine.onEarStateChanged(none, true, 1000))
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(one, true, 1050))
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(both, false, 2000))
+    }
+
+    @Test fun skippedWearStepsDoNotLeaveAResumePending() {
+        val engine = EarDetectionTransitionEngine()
+        engine.onEarStateChanged(both, true, 0)
+        assertEquals(EarMediaAction.PAUSE, engine.onEarStateChanged(none, true, 1000))
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(both, false, 2000))
+        engine.onEarStateChanged(one, false, 3000)
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(both, false, 4000))
+    }
+
+    @Test fun uncertainReportsLeaveTheBaselineIntactAndManualPlaybackCancelsResume() {
+        val engine = EarDetectionTransitionEngine()
+        engine.onEarStateChanged(both, true, 0)
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(one.copy(rightKnown = false), true, 500))
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(one.copy(leftInCase = true), true, 600))
+        assertEquals(EarMediaAction.PAUSE, engine.onEarStateChanged(one, true, 1000))
+        engine.onManualPlaybackChanged(true, 1900)
+        assertEquals(EarMediaAction.NONE, engine.onEarStateChanged(both, false, 2000))
+    }
+
+    @Test fun routingAndLiveSessionAreRequiredEvenForAFinalPause() {
+        assertEquals(owner, MediaTarget.from(state))
+        val final = state.copy(
+            connectionState = ConnectionState.DISCONNECTED,
+            links = state.links.copy(position = BudPosition.INSIDE),
+        )
+        assertNull(MediaTarget.from(final))
+        assertEquals(owner, MediaTarget.from(final, finalPause = true))
+        assertNull(MediaTarget.from(final.copy(previewDemoMode = true), finalPause = true))
+        assertNull(MediaTarget.from(final.copy(links = final.links.copy(routed = false)), finalPause = true))
+        assertNull(MediaTarget.from(state.copy(links = state.links.copy(sessionId = 0))))
+    }
+
+    @Test fun neverRestoreOrContinueAfterManualAdjustmentOrOutputChange() {
+        val ramp = ConversationVolumeRamp(owner, original = 10, reduced = 5)
+        assertEquals(9, ramp.next(owner, 10, restoring = false))
+        assertNull(ramp.next(owner, 7, restoring = false))
+        assertNull(ramp.next(owner, 7, restoring = true))
+        assertNull(ramp.restoreOnReset(7, originalOutputSelected = true))
+        assertNull(ramp.restoreOnReset(9, originalOutputSelected = false))
+        assertNull(ramp.next(null, 9, restoring = true))
+        assertNull(ramp.next(owner.copy(session = 2), 9, restoring = true))
+        assertNull(ramp.next(owner.copy(address = "B"), 9, restoring = true))
+    }
+
+    @Test fun repeatedSpeechDuringRecoveryKeepsTheOriginalVolume() {
+        val ramp = ConversationVolumeRamp(owner, original = 10, reduced = 8)
+        assertEquals(9, ramp.next(owner, 10, restoring = false))
+        assertEquals(8, ramp.next(owner, 9, restoring = false))
+        assertNull(ramp.next(owner, 8, restoring = false))
+        assertEquals(9, ramp.next(owner, 8, restoring = true))
+        assertNull(ramp.next(owner, 7, restoring = true))
+        assertEquals(8, ramp.next(owner, 9, restoring = false))
+        assertEquals(10, ramp.restoreOnReset(8, originalOutputSelected = true))
+        assertEquals(9, ramp.next(owner, 8, restoring = true))
+        assertEquals(10, ramp.next(owner, 9, restoring = true))
+        assertNull(ramp.next(owner, 10, restoring = true))
+        assertNull(ramp.restoreOnReset(10, originalOutputSelected = true))
+    }
+}
