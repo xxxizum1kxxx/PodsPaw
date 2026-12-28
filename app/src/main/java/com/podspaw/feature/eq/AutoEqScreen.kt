@@ -94,7 +94,7 @@ import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
-import com.podspaw.data.SliderWriteCoalescer
+import com.podspaw.ui.components.HardwareSliderScope
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.GroupedActionRow
@@ -1956,21 +1956,15 @@ private fun ParametricBandsSection(
 @Composable
 private fun HardwareEqCard(
     modifier: Modifier = Modifier,
-) {
+) = HardwareSliderScope<HardwareCustomEq>({ PodsRepository.updateHardwareEq(it) }) { hwCoalescer ->
     val hwSlice = rememberPodsSlice(PodsUiState::toHardwareEqSlice)
     val eqActive = rememberAutoEqSlice { it.isEffectivelyActive }
-    val scope = rememberCoroutineScope()
     val connected = hwSlice.isConnected
     var localHw by remember { mutableStateOf(hwSlice.hardwareEq) }
     var isDraggingHw by remember { mutableStateOf(false) }
-    LaunchedEffect(hwSlice.hardwareEq) {
+    LaunchedEffect(hwSlice.hardwareEq, isDraggingHw) {
         if (!isDraggingHw) {
             localHw = hwSlice.hardwareEq
-        }
-    }
-    val hwCoalescer = remember(scope) {
-        SliderWriteCoalescer<HardwareCustomEq>(scope = scope) { eq ->
-            PodsRepository.updateHardwareEq(eq)
         }
     }
     val isStackedWarning = eqActive && connected && localHw.enabled &&

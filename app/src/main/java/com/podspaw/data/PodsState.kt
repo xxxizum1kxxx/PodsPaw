@@ -59,6 +59,9 @@ data class ControlsConfig(
 /** Independent from the availability of interactive controls. */
 enum class BudPosition { UNKNOWN, INSIDE, OUTSIDE }
 
+/** Immutable owner of a gesture that may outlive the current Compose frame. */
+internal data class ControlTarget(val address: String?, val session: Long, val demoModel: String? = null)
+
 @Immutable
 data class BluetoothLinks(
     val position: BudPosition = BudPosition.UNKNOWN,
@@ -164,6 +167,13 @@ data class PodsUiState(
 
     fun acceptsControl(session: Long): Boolean =
         isConnected && aacpConnected && !previewDemoMode && links.sessionId != 0L && links.sessionId == session
+
+    internal val controlTarget: ControlTarget?
+        get() = when {
+            previewDemoMode -> ControlTarget(null, 0L, model.id)
+            acceptsControl(links.sessionId) && !deviceAddress.isNullOrBlank() -> ControlTarget(deviceAddress, links.sessionId)
+            else -> null
+        }
 
     fun formatBatterySummary(
         leftLabel: String,

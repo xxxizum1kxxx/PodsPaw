@@ -407,6 +407,14 @@ object PodsRepository {
 
     fun setChimeVolume(level: Int) = editSetting(HardwareSettings.chime, level.coerceIn(0, 100), false)
 
+    /** Check and apply under the same lock used to replace a reader. */
+    @Synchronized
+    internal fun editIfCurrent(target: ControlTarget?, edit: () -> Unit): Boolean {
+        if (target == null || state.value.controlTarget != target) return false
+        edit()
+        return true
+    }
+
     @Synchronized
     fun updateControls(transform: (ControlsConfig) -> ControlsConfig) {
         if (!_state.value.isConnected) return
@@ -720,7 +728,12 @@ object PodsRepository {
                 modelNumber = null,
                 listeningSync = ListeningSync(),
                 connectionState = ConnectionState.DISCONNECTED,
-                links = old.links.copy(reading = false, position = BudPosition.UNKNOWN),
+                // The Bluetooth profiles may remain up. An old slider, notification or widget
+                // action must not regain control after the data channel alone reconnects.
+                links = old.links.copy(
+                    reading = false, position = BudPosition.UNKNOWN,
+                    sessionId = if (old.aacpConnected && old.links.sessionId != 0L) System.nanoTime() else old.links.sessionId,
+                ),
                 controls = old.controls.withoutTracking(),
                 earDetection = EarDetectionState(leftKnown = false, rightKnown = false),
                 disconnectReason = if (failed) DisconnectReason.CONNECTION_FAILED else DisconnectReason.NONE,

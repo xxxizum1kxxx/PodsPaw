@@ -7,6 +7,7 @@ import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.AacpPacketWriter
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BluetoothAacpClient
+import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.ListeningMode
 import kotlinx.coroutines.CoroutineScope
@@ -355,6 +356,40 @@ class AacpWriterAndCoalescingTest {
         PodsRepository.setConversationalAwareness(false)
         PodsRepository.updateHardwareEq(expectedEq.copy(low = 70))
         assertEquals(3, sentPackets.size)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anOldDragCannotReachAReplacementReaderOrANewDeviceWithTheSameName() = runTest {
+        val repo = PodsRepository
+        val address = requireNotNull(repo.state.value.deviceAddress)
+        repo.updateLinks { it.copy(music = true, sessionId = 7) }
+        val owner = requireNotNull(repo.state.value.controlTarget)
+        val slider = SliderWriteCoalescer<Int>(this) { value ->
+            repo.editIfCurrent(owner) { repo.setChimeVolume(value) }
+        }
+        slider.onValueChanged(52)
+        slider.onValueChanged(28)
+        assertEquals(1, sentPackets.size)
+        repo.finishReading(address, failed = false)
+        repo.onConnected(
+            "AirPods Pro 2", address, AirPodsModels.AirPodsPro2USBC, confirmedData = true,
+            initialEar = EarDetectionState(leftInEar = true, rightInEar = true),
+        )
+        assertTrue(repo.state.value.isConnected)
+        assertFalse(repo.state.value.acceptsControl(7))
+        assertNotEquals(owner, repo.state.value.controlTarget)
+        advanceTimeBy(100)
+        slider.onValueChangeFinished(22)
+        assertEquals(1, sentPackets.size)
+        repo.selectTarget("other", "AirPods Pro 2")
+        repo.onConnected("AirPods Pro 2", "other", AirPodsModels.AirPodsPro2USBC,
+            initialEar = EarDetectionState(leftInEar = true, rightInEar = true))
+        repo.updateLinks { it.copy(music = true, sessionId = 7) }
+        slider.commitNow(11)
+        assertEquals(1, sentPackets.size)
+        assertTrue(repo.editIfCurrent(repo.state.value.controlTarget) { repo.setChimeVolume(35) })
+        assertEquals(2, sentPackets.size)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -50,7 +49,8 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.data.HardwareSettings
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.ListeningIssue
-import com.podspaw.data.SliderWriteCoalescer
+import com.podspaw.ui.components.HardwareSliderScope
+import com.podspaw.ui.components.rememberControlTarget
 import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.AirPodsModelSpec
 import com.podspaw.protocol.Capability
@@ -500,16 +500,12 @@ private fun NoiseControlAndHearingGroup(highlight: State<Float>?) {
 @Composable
 private fun CallsAndTonesGroup(
     onOpenCallsAndMic: () -> Unit,
-) {
+) = HardwareSliderScope<Int>(PodsRepository::setChimeVolume) { chimeCoalescer ->
     val stems = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
-    val scope = rememberCoroutineScope()
     var localChime by remember { mutableIntStateOf(stems.chimeVolume) }
     var isDraggingChime by remember { mutableStateOf(false) }
-    LaunchedEffect(stems.chimeVolume) {
+    LaunchedEffect(stems.chimeVolume, isDraggingChime) {
         if (!isDraggingChime) localChime = stems.chimeVolume
-    }
-    val chimeCoalescer = remember(scope) {
-        SliderWriteCoalescer<Int>(scope = scope) { level -> PodsRepository.setChimeVolume(level) }
     }
     val micLabel = when (stems.micMode.coerceIn(0, 2)) {
         1 -> stringResource(R.string.mic_right)
@@ -554,8 +550,9 @@ private fun DeviceAndBatteryGroup() {
     val deviceName = rememberPodsSlice(PodsUiState::toDeviceNameSlice).deviceName
     val visibility = controlsVisibilityFor(switches.model)
     val scheme = MaterialTheme.colorScheme
-    var showRenameSheet by remember { mutableStateOf(false) }
-    var showDisconnectSheet by remember { mutableStateOf(false) }
+    val target = rememberControlTarget()
+    var showRenameSheet by remember(target) { mutableStateOf(false) }
+    var showDisconnectSheet by remember(target) { mutableStateOf(false) }
     val toast = rememberToast()
     val savedLabel = stringResource(R.string.controls_saved)
     val disconnectedToast = stringResource(R.string.controls_disconnected_toast)
@@ -657,8 +654,9 @@ private fun DeviceAndBatteryGroup() {
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         ),
                         onClick = {
-                            PodsRepository.renameDevice(draft)
-                            finisher.finish("rename", savedLabel)
+                            if (PodsRepository.editIfCurrent(target) { PodsRepository.renameDevice(draft) }) {
+                                finisher.finish("rename", savedLabel)
+                            }
                         },
                     ) {
                         SheetButtonLabel(
@@ -712,9 +710,11 @@ private fun DeviceAndBatteryGroup() {
                             contentColor = scheme.onErrorContainer,
                         ),
                         onClick = {
-                            PodsRepository.requestDisconnect()
+                            if (target != null && target == PodsRepository.state.value.controlTarget) {
+                                PodsRepository.requestDisconnect()
+                                toast(disconnectedToast)
+                            }
                             finisher.close()
-                            toast(disconnectedToast)
                         },
                     ) {
                         Text(stringResource(R.string.controls_disconnect_confirm_action))

@@ -101,6 +101,7 @@ import com.podspaw.data.ancRestriction
 import com.podspaw.data.dashboardMode
 import com.podspaw.data.visibleMode
 import com.podspaw.ui.theme.explanation
+import com.podspaw.ui.components.HardwareSliderScope
 import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.feature.eq.FrCurveCanvas
 import com.podspaw.protocol.AirPodsFormFactor
@@ -819,7 +820,18 @@ private fun ModeControlStack(compact: Boolean, onExplain: (AncRestriction) -> Un
 
 /** Inline borderless Adaptive strength slider isolated in its own slice below the mode hero. */
 @Composable
-private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
+private fun AdaptiveStrengthSliderStrip(compact: Boolean) =
+    HardwareSliderScope<Int>({ strength ->
+        val current = PodsRepository.state.value.toListeningModeSlice()
+        if (current.confirmed && current.listeningMode == ListeningMode.ADAPTIVE) {
+            PodsRepository.setAdaptiveStrength(strength)
+        }
+    }) { coalescer ->
+        AdaptiveStrengthContent(compact, coalescer)
+    }
+
+@Composable
+private fun AdaptiveStrengthContent(compact: Boolean, coalescer: SliderWriteCoalescer<Int>) {
     val slice = rememberPodsSlice(PodsUiState::toListeningModeSlice)
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
@@ -836,17 +848,11 @@ private fun AdaptiveStrengthSliderStrip(compact: Boolean) {
             shrinkTowards = Alignment.Top,
         ) + fadeOut(YoinMotion.fastEffectsSpec()),
     ) {
-        val scope = rememberCoroutineScope()
         val haptic = LocalHapticFeedback.current
         var localStrength by remember { mutableIntStateOf(slice.adaptiveStrength) }
         var isDragging by remember { mutableStateOf(false) }
-        LaunchedEffect(slice.adaptiveStrength) {
+        LaunchedEffect(slice.adaptiveStrength, isDragging) {
             if (!isDragging) localStrength = slice.adaptiveStrength
-        }
-        val coalescer = remember(scope) {
-            SliderWriteCoalescer<Int>(scope = scope) { strength ->
-                PodsRepository.setAdaptiveStrength(strength)
-            }
         }
         Row(
             modifier = Modifier
