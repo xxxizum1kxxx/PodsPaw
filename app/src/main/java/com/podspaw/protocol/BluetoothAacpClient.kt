@@ -37,15 +37,16 @@ import java.util.concurrent.atomic.AtomicLong
 class BluetoothAacpClient(
     private val context: Context,
     private val onConversationAwareness: ((Byte) -> Unit)? = null,
-    private val onInEarWhileAudioDisconnected: ((BluetoothDevice) -> Unit)? = null,
+    private val onPosition: (BluetoothDevice, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    private val onProximity: (BleProximityStatus) -> Unit = PodsRepository::onBleProximityUpdate,
+    private val onEnded: () -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val framer = AacpStreamFramer()
     private val headEngine = HeadGestureEngine(
         isGestureDetectionEnabled = { PodsRepository.state.value.controls.headGesturesEnabled },
         onGesture = { gesture -> PodsRepository.onHeadGesture(gesture) },
     )
-    private val bleScanner = BleProximityScanner(context, PodsRepository::onLidUnknown) { status -> PodsRepository.onBleProximityUpdate(status) }
+    private val bleScanner = BleProximityScanner(context, PodsRepository::onLidUnknown, onProximity)
 
     private val connectLock = Any()
     private val sessionCounter = AtomicLong(0L)
@@ -76,7 +77,9 @@ class BluetoothAacpClient(
     @Volatile private var sessionVisible: Boolean = true
     @Volatile private var currentDevice: BluetoothDevice? = null
     @Volatile private var requestedSilentProbe: Boolean = false
-    private var stashedReadings: List<BatteryReading>? = null
+    private val stashedReadings = mutableMapOf<BatteryComponent, Pair<BatteryReading, Long>>()
+    private var hasReply = false
+    private var watchdog: Job? = null
     private var stashedEar: EarDetectionState? = null
     private var stashedDeviceInfo: AirPodsDeviceInfo? = null
     private val stashedControlCommands = LinkedHashMap<ControlCommandId, ByteArray>()
@@ -134,47 +137,60 @@ class BluetoothAacpClient(
 
         val address = device.address ?: return false
         bleScanner.select(address)
-        // If switching to a different AirPods address, abort the previous blocking socket first
-        // so the superseded session cannot clobber the new socket or overwrite state on exit.
         val normalized = BoundedConnectionRunner.normalizeAddress(address)
         synchronized(connectLock) {
-            val existingAddr = connectionRunner.currentAddress
-            if (existingAddr != null && existingAddr != normalized) {
-                activeSessionToken = sessionCounter.incrementAndGet()
-                initJob?.cancel()
-                initJob = null
-                resetHeadTrackingState()
-                closeAacp()
-            } else if (!silentProbe && existingAddr == normalized) {
-                requestedSilentProbe = false
-                if (aacpSocket?.isConnected == true && !sessionVisible) {
-                    sessionVisible = true
-                    val model = PodsRepository.resolveInitialModel(device.address, device.name)
-                    PodsRepository.onConnected(device.name ?: model.shortName, device.address, model)
-                    replaySilentStashLocked()
-                    DiagnosticsLog.log("AACP", "Promoted silent AACP probe to visible Connected ($address)")
-                    send(AacpPacketCodec.requestNotificationsPacket())
-                    return true
+            val current = connectionRunner.currentAddress
+            if (current == normalized && currentDevice != null) {
+                if (!silentProbe) {
+                    requestedSilentProbe = false
+                    publishIfReady()
+                }
+                return false
+            }
+            if (current != null) cancel(current)
+            val token = sessionCounter.incrementAndGet()
+            activeSessionToken = token
+            currentDevice = device
+            sessionVisible = false
+            hasReply = false
+            primaryPodIsRight = false
+            clearSilentStashLocked()
+            requestedSilentProbe = silentProbe
+            watchdog?.cancel()
+            watchdog = scope.launch {
+                delay(8_000)
+                synchronized(connectLock) {
+                    if (token == activeSessionToken && !sessionVisible) {
+                        DiagnosticsLog.log("AACP", "session=$token read deadline, reply=$hasReply")
+                        cancel(address)
+                        PodsRepository.finishReading(address, !requestedSilentProbe)
+                        onEnded()
+                    }
                 }
             }
-        }
-        requestedSilentProbe = silentProbe
-        val started = connectionRunner.triggerConnect(address) { attempt ->
-            val silentAttempt = requestedSilentProbe
-            if (silentAttempt && attempt > 1) {
-                // Silent background ACL probes do not retry if the brief ACL already dropped.
-                return@triggerConnect true
+            return connectionRunner.triggerConnect(address) {
+                DiagnosticsLog.log("AACP", "session=$token read $address silent=$silentProbe")
+                tryConnectAndPump(adapter, device, token)
+                // The service owns retries. Do not compound its deadline with a second retry loop.
+                true
             }
-            DiagnosticsLog.log(
-                "AACP",
-                "Connect attempt $attempt/$MAX_CONNECT_ATTEMPTS ($address, silent=$silentAttempt)",
-            )
-            tryConnectAndPump(adapter, device, initiallySilent = silentAttempt)
         }
-        if (!started) {
-            DiagnosticsLog.log("AACP", "Deduplicated concurrent connect trigger for $address")
-        }
-        return started
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun publishIfReady() {
+        val device = currentDevice ?: return
+        if (requestedSilentProbe || sessionVisible || !hasReply) return
+        val model = PodsRepository.resolveInitialModel(device.address, device.name)
+        sessionVisible = true
+        watchdog?.cancel()
+        PodsRepository.onConnected(device.name ?: model.shortName, device.address, model, confirmedData = true)
+        replaySilentStashLocked()
+    }
+
+    private fun confirmReply() {
+        hasReply = true
+        publishIfReady()
     }
 
     /**
@@ -197,7 +213,7 @@ class BluetoothAacpClient(
         val paired = findPairedAirPods(adapter)
         bleScanner.select(activeDeviceAddress ?: paired?.address)
         bleScanner.start()
-        if (paired == null) {
+        if (paired == null && activeDeviceAddress == null) {
             reportDisconnectedIfNotDemo(DisconnectReason.NO_PAIRED_DEVICE)
         }
     }
@@ -215,6 +231,8 @@ class BluetoothAacpClient(
         if (matchesScope) {
             synchronized(connectLock) {
                 activeSessionToken = sessionCounter.incrementAndGet()
+                currentDevice = null
+                watchdog?.cancel()
                 initJob?.cancel()
                 initJob = null
                 resetHeadTrackingState()
@@ -222,28 +240,6 @@ class BluetoothAacpClient(
             }
             if (stopBle) bleScanner.stop()
         }
-    }
-
-    /**
-     * Reconnects AACP L2CAP only to a [device] that already has an active A2DP/HFP audio profile.
-     * Never scans bonded devices to open an orphan L2CAP link while audio stays on the speaker.
-     */
-    @SuppressLint("MissingPermission")
-    fun reconnectDevice(device: BluetoothDevice) {
-        if (!PodsService.hasBluetoothPermissions(context)) {
-            bleScanner.stop()
-            reportDisconnectedIfNotDemo(DisconnectReason.MISSING_PERMISSION)
-            return
-        }
-        val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter
-        if (adapter == null || !adapter.isEnabled) {
-            bleScanner.stop()
-            reportDisconnectedIfNotDemo(DisconnectReason.BLUETOOTH_OFF)
-            return
-        }
-        cancel(deviceAddress = null, stopBle = false)
-        bleScanner.restart()
-        connect(device)
     }
 
     fun onBluetoothOff() {
@@ -356,19 +352,9 @@ class BluetoothAacpClient(
     private suspend fun tryConnectAndPump(
         adapter: BluetoothAdapter,
         device: BluetoothDevice,
-        initiallySilent: Boolean = false,
+        sessionToken: Long,
     ): Boolean {
-        val sessionToken = sessionCounter.incrementAndGet()
-        activeSessionToken = sessionToken
-        synchronized(connectLock) {
-            clearSilentStashLocked()
-            sessionVisible = !initiallySilent
-            currentDevice = device
-        }
-        val initialModel = PodsRepository.resolveInitialModel(device.address, device.name)
-        if (sessionVisible) {
-            PodsRepository.onConnecting(device.name ?: initialModel.shortName, device.address, initialModel)
-        }
+        if (sessionToken != activeSessionToken) return false
         var localSock: BluetoothSocket? = null
         var established = false
 
@@ -399,25 +385,16 @@ class BluetoothAacpClient(
                 aacpOut = out
                 packetWriter.attach(out)
             }
-            framer.reset()
+            if (sessionToken != activeSessionToken) return false
             headEngine.reset()
             hasReceivedProximityKeys = false
-
-            if (!requestedSilentProbe) {
-                sessionVisible = true
-            }
-            if (sessionVisible) {
-                PodsRepository.onConnected(device.name ?: initialModel.shortName, device.address, initialModel)
-            }
             bleScanner.start()
 
             // Paced Apple AAP initialization sequence (matches LibrePods AirPodsService).
             // Sending feature flags / notifications / proximity keys immediately after handshake
             // without spacing causes AirPods (especially Pro 3) to drop them silently.
             Log.d("PodsPawAACP", "TX handshake (session=$sessionToken)")
-            send(AacpPacketCodec.handshakePacket())
-            initJob?.cancel()
-            initJob = scope.launch {
+            val initialization = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
                     delay(200L)
                     if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
@@ -435,24 +412,7 @@ class BluetoothAacpClient(
                     if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
                     Log.d("PodsPawAACP", "TX requestProximityKeys")
                     send(AacpPacketCodec.requestProximityKeysPacket())
-                    delay(150L)
-                    if (activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
-                        val c = PodsRepository.state.value.controls
-                        if (c.allowOffListeningMode) {
-                            Log.d("PodsPawAACP", "TX allowOffOption (0x34 = 0x01)")
-                            send(AacpPacketCodec.encodeAllowOffOption(true))
-                            delay(100L)
-                        }
-                        if (activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
-                            // Ensure press-and-hold stays on native noise-control cycling rather than
-                            // leaving buds stuck on a previously customized assistant override.
-                            send(AacpPacketCodec.encodeClickHoldMode(rightMode = 0x01, leftMode = 0x01))
-                            delay(100L)
-                            if (activeSessionToken == sessionToken && aacpSocket?.isConnected == true) {
-                                send(AacpPacketCodec.encodeStemConfig(longCustomized = false))
-                            }
-                        }
-                    }
+                    // A status subscription must never rewrite personal controls.
 
                     // Follow-up pass so SET_FEATURE_FLAGS (0x4D) and notifications stick reliably
                     // (needed for Adaptive mode & Conversation Awareness).
@@ -475,7 +435,16 @@ class BluetoothAacpClient(
                 }
             }
 
-            readLoop(sock.inputStream)
+            synchronized(connectLock) {
+                if (sessionToken != activeSessionToken) {
+                    initialization.cancel()
+                    return false
+                }
+                send(AacpPacketCodec.handshakePacket())
+                initJob = initialization
+                initialization.start()
+            }
+            readLoop(sock.inputStream, sessionToken)
             true
         } catch (ce: CancellationException) {
             throw ce
@@ -483,38 +452,26 @@ class BluetoothAacpClient(
             DiagnosticsLog.log("AACP", "Session $sessionToken dropped: ${t.message}")
             established
         } finally {
-            var wasVisible = false
-            val isCurrentSession = synchronized(connectLock) {
+            synchronized(connectLock) {
                 if (activeSessionToken == sessionToken) {
-                    wasVisible = sessionVisible
-                    sessionVisible = true
+                    watchdog?.cancel()
                     currentDevice = null
                     clearSilentStashLocked()
                     initJob?.cancel()
                     initJob = null
                     resetHeadTrackingState()
                     closeAacp(expectedSocket = localSock)
-                    true
+                    PodsRepository.finishReading(device.address, !sessionVisible && !requestedSilentProbe)
+                    onEnded()
                 } else {
                     runCatching { localSock?.close() }
-                    false
-                }
-            }
-            if (isCurrentSession && wasVisible) {
-                if (!PodsRepository.state.value.previewDemoMode) {
-                    val reason = when {
-                        !PodsService.hasBluetoothPermissions(context) -> DisconnectReason.MISSING_PERMISSION
-                        !adapter.isEnabled -> DisconnectReason.BLUETOOTH_OFF
-                        established -> DisconnectReason.NONE
-                        else -> DisconnectReason.CONNECTION_FAILED
-                    }
-                    PodsRepository.onDisconnected(reason)
                 }
             }
         }
     }
 
-    private fun readLoop(input: InputStream) {
+    private fun readLoop(input: InputStream, token: Long) {
+        val framer = AacpStreamFramer()
         val chunk = ByteArray(1024)
         while (aacpSocket?.isConnected == true) {
             val read = input.read(chunk)
@@ -533,7 +490,10 @@ class BluetoothAacpClient(
                 }
             }
             for (frame in frames) {
-                handleIncomingFrame(frame)
+                synchronized(connectLock) {
+                    if (token != activeSessionToken) return
+                    handleIncomingFrame(frame)
+                }
             }
         }
     }
@@ -549,10 +509,12 @@ class BluetoothAacpClient(
                 val readings = AacpPacketCodec.decodeBattery(payload)
                 DiagnosticsLog.log("AACP", "session=$activeSessionToken RX BATTERY_INFO (${frame.size}B) -> $readings")
                 if (readings.isNotEmpty()) {
+                    if (readings.any { it.isAvailable }) confirmReply()
                     if (sessionVisible) {
                         PodsRepository.updateBatteries(readings)
                     } else {
-                        synchronized(connectLock) { stashedReadings = readings }
+                        val time = PodsRepository.elapsedMs()
+                        readings.forEach { stashedReadings[it.component] = it to time }
                     }
                 }
             }
@@ -561,27 +523,19 @@ class BluetoothAacpClient(
                 val payload = frame.copyOfRange(6, frame.size)
                 DiagnosticsLog.log("AACP", "session=$activeSessionToken RX EAR_DETECTION (${frame.size}B, primaryRight=$primaryPodIsRight)")
                 AacpPacketCodec.decodeEarDetection(payload, primaryIsRight = primaryPodIsRight)?.let { ear ->
-                    DiagnosticsLog.log("AACP", "position=$ear visible=$sessionVisible")
-                    if (sessionVisible) {
-                        PodsRepository.updateEarDetection(ear)
-                    } else {
-                        synchronized(connectLock) { stashedEar = ear }
-                        if (AacpPacketCodec.hasBudOutOfCaseOrInEar(payload)) {
-                            val dev = currentDevice
-                            if (dev != null) {
-                                DiagnosticsLog.log(
-                                    "AACP",
-                                    "Bud out-of-case/in-ear detected on silent ACL link (${dev.address}); requesting A2DP audio connect",
-                                )
-                                onInEarWhileAudioDisconnected?.invoke(dev)
-                            }
-                        }
-                    }
+                    val outside = AacpPacketCodec.hasBudOutOfCaseOrInEar(payload)
+                    val inside = ear.leftInCase && ear.rightInCase
+                    DiagnosticsLog.log("AACP", "position=$ear outside=$outside")
+                    if (outside) requestedSilentProbe = false
+                    if (ear.leftKnown || ear.rightKnown) confirmReply()
+                    if (sessionVisible) PodsRepository.updateEarDetection(ear) else stashedEar = ear
+                    currentDevice?.let { onPosition(it, outside, inside) }
                 }
             }
 
             AacpOpcodes.CONTROL_COMMAND -> {
                 val cmd = AacpPacketCodec.decodeControlCommand(frame) ?: return
+                confirmReply()
                 Log.d(
                     "PodsPawAACP",
                     "RX CONTROL_COMMAND ${cmd.identifier} (0x${(cmd.rawId.toInt() and 0xFF).toString(16)})",
@@ -596,6 +550,7 @@ class BluetoothAacpClient(
             AacpOpcodes.INFORMATION -> {
                 Log.d("PodsPawAACP", "RX INFORMATION (${frame.size}B)")
                 AacpPacketCodec.decodeInformationPacket(frame)?.let { info ->
+                    if (info.modelNumber.isNotBlank()) confirmReply()
                     if (sessionVisible) {
                         PodsRepository.onDeviceInfoReceived(info)
                     } else {
@@ -654,7 +609,7 @@ class BluetoothAacpClient(
             AacpOpcodes.CONVERSATION_AWARENESS -> {
                 val status = AacpPacketCodec.decodeConversationAwareness(frame) ?: return
                 Log.d("PodsPawAACP", "RX CONVERSATION_AWARENESS (${frame.size}B) status=$status")
-                if (sessionVisible) {
+                if (sessionVisible && PodsRepository.state.value.links.routed) {
                     DiagnosticsLog.log("CA", "Conversation awareness status=$status")
                     onConversationAwareness?.invoke(status)
                 }
@@ -662,7 +617,7 @@ class BluetoothAacpClient(
 
             AacpOpcodes.STEM_PRESS -> {
                 Log.d("PodsPawAACP", "RX STEM_PRESS (${frame.size}B)")
-                if (!sessionVisible) return
+                if (!sessionVisible || !PodsRepository.state.value.links.routed) return
                 val parsed = AacpPacketCodec.decodeStemPress(frame) ?: return
                 DiagnosticsLog.log("Stem", "Stem press ${parsed.first} on ${parsed.second}")
                 PodsRepository.onStemPress(parsed.first, parsed.second)
@@ -687,7 +642,7 @@ class BluetoothAacpClient(
     }
 
     private fun clearSilentStashLocked() {
-        stashedReadings = null
+        stashedReadings.clear()
         stashedEar = null
         stashedDeviceInfo = null
         stashedControlCommands.clear()
@@ -696,7 +651,7 @@ class BluetoothAacpClient(
 
     private fun replaySilentStashLocked() {
         stashedDeviceInfo?.let { PodsRepository.onDeviceInfoReceived(it) }
-        stashedReadings?.let { if (it.isNotEmpty()) PodsRepository.updateBatteries(it) }
+        stashedReadings.values.forEach { (reading, time) -> PodsRepository.updateBatteries(listOf(reading), time) }
         stashedControlCommands.forEach { (id, value) ->
             PodsRepository.applyRemoteControlCommand(id, value)
         }

@@ -42,6 +42,29 @@ class ConnectionLifecycleTest {
     }
 
     @Test
+    fun confirmedDataDoesNotEnableControlsUntilMusicAndSurvivesProfileLoss() {
+        val address = "AA:33:33:44:55:66"
+        PodsRepository.selectTarget(address, "Pro 3")
+        PodsRepository.onConnected("Pro 3", address, AirPodsModels.AirPodsPro3, confirmedData = true)
+        assertTrue(PodsRepository.state.value.aacpConnected)
+        assertFalse(PodsRepository.state.value.isConnected)
+        PodsRepository.updateLinks { it.copy(calls = true) }
+        assertFalse(PodsRepository.state.value.isConnected)
+        PodsRepository.updateLinks { it.copy(music = true) }
+        assertTrue(PodsRepository.state.value.isConnected)
+        PodsRepository.updateLinks { it.copy(music = false) }
+        assertFalse(PodsRepository.state.value.isConnected)
+        assertTrue(PodsRepository.state.value.aacpConnected)
+        PodsRepository.updateLinks { it.copy(music = true) }
+        PodsRepository.finishReading(address, failed = false)
+        assertFalse(PodsRepository.state.value.aacpConnected)
+        assertTrue(PodsRepository.state.value.links.music)
+        PodsRepository.selectTarget("other", "Other")
+        PodsRepository.onConnected("Pro 3", address, AirPodsModels.AirPodsPro3, confirmedData = true)
+        assertFalse(PodsRepository.state.value.aacpConnected)
+    }
+
+    @Test
     fun defaultUiStateHasNoHardcodedDeviceName() {
         val fresh = PodsUiState()
         assertEquals(ConnectionState.DISCONNECTED, fresh.connectionState)

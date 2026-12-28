@@ -24,6 +24,7 @@ class BluetoothEventCoordinator(
     private val onSilentProbeDevice: (address: String) -> Unit = {},
     private val onDisconnectDevice: (address: String?) -> Unit,
     private val onQueryActiveProfiles: () -> Unit,
+    private val onProfilesChanged: ((String, Set<Int>) -> Unit)? = null,
 ) {
     private val connectedProfilesByAddress = HashMap<String, MutableSet<Int>>()
 
@@ -61,6 +62,7 @@ class BluetoothEventCoordinator(
                 if (!isAutoConnectEnabled()) return false
                 if (!isAirPodsCandidate(candidate.name, candidate.uuids)) return false
                 connectedProfilesByAddress.getOrPut(norm) { mutableSetOf() }.add(profile)
+                onProfilesChanged?.invoke(candidate.address, connectedProfilesByAddress[norm].orEmpty().toSet())
                 onConnectDevice(candidate.address)
                 true
             }
@@ -69,6 +71,10 @@ class BluetoothEventCoordinator(
                 profiles?.remove(profile)
                 if (profiles != null && profiles.isEmpty()) {
                     connectedProfilesByAddress.remove(norm)
+                }
+                if (onProfilesChanged != null) {
+                    onProfilesChanged.invoke(candidate.address, profiles.orEmpty().toSet())
+                    return true
                 }
                 if (connectedProfilesByAddress[norm].isNullOrEmpty()) {
                     val matchesConnected = connectedAddress != null &&
@@ -137,6 +143,7 @@ class BluetoothEventCoordinator(
         if (!isAutoConnectEnabled()) return false
         val match = candidates.firstOrNull { isAirPodsCandidate(it.name, it.uuids) } ?: return false
         connectedProfilesByAddress.getOrPut(normalize(match.address)) { mutableSetOf() }.add(profile)
+        onProfilesChanged?.invoke(match.address, connectedProfilesByAddress[normalize(match.address)].orEmpty().toSet())
         onConnectDevice(match.address)
         return true
     }

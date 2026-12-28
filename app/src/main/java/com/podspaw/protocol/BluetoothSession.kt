@@ -4,7 +4,7 @@ package com.podspaw.protocol
 internal class BluetoothSession {
     var target: String? = null
         private set
-    var generation = 0L
+    @Volatile var generation = 0L
         private set
     var manual = false
         private set

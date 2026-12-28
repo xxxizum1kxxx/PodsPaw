@@ -431,6 +431,59 @@ object PodsRepository {
         return AirPodsModels.guessByName(name)
     }
 
+    @Synchronized
+    fun selectTarget(address: String, name: String?) {
+        val previous = state.value
+        if (previous.previewDemoMode || previous.deviceAddress == address) return
+        clearReadings()
+        val model = resolveInitialModel(address, name)
+        _state.update {
+            PodsUiState(
+                deviceAddress = address, deviceName = name ?: model.shortName, model = model,
+                phoneBatteryLevel = it.phoneBatteryLevel, phoneBatteryCharging = it.phoneBatteryCharging,
+                rootlessSupported = it.rootlessSupported, hiddenApiExempted = it.hiddenApiExempted,
+                controls = ControlsConfig(headGesturesEnabled = it.controls.headGesturesEnabled),
+            )
+        }
+        autoEq.onAirPodsConnectionChanged(false, null)
+    }
+
+    @Synchronized
+    fun updateLinks(transform: (BluetoothLinks) -> BluetoothLinks) {
+        val before = state.value
+        if (before.previewDemoMode) return
+        _state.update { old ->
+            val links = transform(old.links)
+            val next = when {
+                old.aacpConnected && links.music -> ConnectionState.CONNECTED
+                old.aacpConnected -> ConnectionState.DISCONNECTED
+                else -> old.connectionState
+            }
+            old.copy(links = links, connectionState = next)
+        }
+        if (before != state.value) {
+            val links = state.value.links
+            if (links.music != before.links.music || links.routed != before.links.routed) {
+                autoEq.onAirPodsConnectionChanged(links.music && links.routed, state.value.model.eqModelKey)
+            }
+            notifyObserver()
+        }
+    }
+
+    @Synchronized
+    fun finishReading(address: String, failed: Boolean) {
+        if (state.value.deviceAddress != address || state.value.previewDemoMode) return
+        _state.update { old ->
+            old.copy(
+                aacpConnected = false,
+                connectionState = ConnectionState.DISCONNECTED,
+                links = old.links.copy(reading = false),
+                disconnectReason = if (failed) DisconnectReason.CONNECTION_FAILED else DisconnectReason.NONE,
+            )
+        }
+        notifyObserver()
+    }
+
     fun onConnecting(name: String, address: String?, model: AirPodsModelSpec) {
         if (_state.value.previewDemoMode) return
         _state.update {
@@ -446,13 +499,16 @@ object PodsRepository {
         notifyObserver()
     }
 
-    fun onConnected(name: String, address: String?, model: AirPodsModelSpec) {
-        clearReadings()
+    @Synchronized
+    fun onConnected(name: String, address: String?, model: AirPodsModelSpec, confirmedData: Boolean = false) {
+        if (confirmedData && (state.value.deviceAddress != address || state.value.previewDemoMode)) return
+        if (!confirmedData) clearReadings()
         pendingLocalListeningMode = null
         pendingLocalListeningModeUntilMs = 0L
         _state.update {
             it.copy(
-                connectionState = ConnectionState.CONNECTED,
+                connectionState = if (!confirmedData || it.links.music) ConnectionState.CONNECTED else ConnectionState.DISCONNECTED,
+                links = it.links.copy(reading = false),
                 disconnectReason = DisconnectReason.NONE,
                 aacpConnected = true,
                 deviceName = name.ifBlank { model.shortName },
@@ -464,8 +520,10 @@ object PodsRepository {
         AppSettings.set(AppSettings.lastDeviceName, name)
         if (address != null) AppSettings.set(AppSettings.lastDeviceAddress, address)
         AppSettings.set(AppSettings.lastDeviceModel, model.id)
-        autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = model.eqModelKey)
-        DiagnosticsLog.log("Pods", "Connected: $name (${model.name})")
+        if (!confirmedData || state.value.links.routed && state.value.links.music) {
+            autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = model.eqModelKey)
+        }
+        DiagnosticsLog.log("Pods", "Data connected: $address (${model.name})")
         notifyObserver()
     }
 
@@ -497,7 +555,9 @@ object PodsRepository {
             )
         }
         cacheConfirmedModel(_state.value.deviceAddress, info.modelNumber)
-        autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = matched.eqModelKey)
+        if (state.value.links.music && state.value.links.routed) {
+            autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = matched.eqModelKey)
+        }
         DiagnosticsLog.log("Pods", "Info: ${info.modelNumber} fw=${info.version1} → ${matched.shortName}")
         notifyObserver()
     }
@@ -568,6 +628,7 @@ object PodsRepository {
         }
     }
 
+    @Synchronized
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {
         clearReadings()
         pendingLocalListeningMode = null
@@ -577,6 +638,9 @@ object PodsRepository {
             it.copy(
                 connectionState = ConnectionState.DISCONNECTED,
                 disconnectReason = reason,
+                links = BluetoothLinks(),
+                bleLidOpen = false,
+                bleExactPrecision = false,
                 aacpConnected = false,
                 deviceName = if (clearUnpairedIdentity) "" else it.deviceName,
                 deviceAddress = if (clearUnpairedIdentity) null else it.deviceAddress,

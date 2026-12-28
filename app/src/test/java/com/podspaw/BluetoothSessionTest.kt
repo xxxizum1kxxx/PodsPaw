@@ -41,6 +41,25 @@ class BluetoothSessionTest {
         assertFalse(s.requestAudio(17010, false, retry = true))
     }
 
+    @Test fun callsCanArriveFirstAndAudioDisconnectIsNotDataLoss() {
+        val snapshots = mutableListOf<Set<Int>>()
+        val coordinator = com.podspaw.protocol.BluetoothEventCoordinator(
+            isAutoConnectEnabled = { true }, onConnectDevice = {}, onQueryActiveProfiles = {},
+            onDisconnectDevice = { fail("Profile loss must not close a healthy data channel") },
+            onProfilesChanged = { _, links -> snapshots.add(links) },
+        )
+        val target = com.podspaw.protocol.BluetoothDeviceCandidate("A", "AirPods", null)
+        run {
+            val call = android.bluetooth.BluetoothProfile.HEADSET
+            val music = android.bluetooth.BluetoothProfile.A2DP
+            for (i in listOf(call, music)) coordinator.onProfileConnectedDevices(listOf(target), i)
+            for (i in listOf(call, music)) coordinator.onAudioProfileConnectionStateChanged(
+                i, android.bluetooth.BluetoothProfile.STATE_DISCONNECTED, target, connectedAddress = "A",
+            )
+            assertEquals(listOf(setOf(call), setOf(call, music), setOf(music), emptySet()), snapshots)
+        }
+    }
+
     @Test fun missingEarDoesNotMeanOutOfCase() {
         val payload = byteArrayOf(3, 2)
         val ear = requireNotNull(AacpPacketCodec.decodeEarDetection(payload))
