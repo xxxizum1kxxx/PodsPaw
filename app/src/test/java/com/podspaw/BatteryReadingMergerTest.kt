@@ -12,6 +12,33 @@ class BatteryReadingMergerTest {
     private val merger = BatteryReadingMerger()
     private val box = BatteryReading(CASE, 72, CHARGING)
 
+    @Test fun sameMillisecondPrecisionDoesNotDependOnArrivalOrderOrExpiry() {
+        for (order in listOf(listOf(DIRECT, PRECISE, COARSE), listOf(COARSE, PRECISE, DIRECT))) {
+            val history = BatteryReadingMerger()
+            for (source in order) {
+                history.record(box.copy(level = if (source == DIRECT) 72 else 70), source, 100)
+            }
+            assertEquals(box, history.reading(CASE, 100))
+            history.endDirect(disconnected = true)
+            val old = history.reading(CASE, 300_099)
+            assertTrue(old.historical)
+            assertFalse(old.approximate || old.isCharging)
+            assertEquals(72, old.level)
+            assertFalse(history.reading(CASE, 300_100).isAvailable)
+        }
+    }
+
+    @Test fun invalidPercentagesDoNotEraseValuesOrAdvanceTheSourceClock() {
+        merger.record(box, DIRECT, 100)
+        assertFalse(merger.reading(CASE, 99).isAvailable)
+        merger.record(box.copy(level = 255), DIRECT, 200)
+        assertEquals(box, merger.reading(CASE, 200))
+        merger.record(box.copy(level = 0), DIRECT, 150)
+        assertEquals(0, merger.reading(CASE, 200).level)
+        assertTrue(merger.reading(CASE, 30_150).historical)
+        assertFalse(merger.reading(CASE, 300_150).isAvailable)
+    }
+
     @Test fun independentDeadlinesAndRealSameValueRefresh() {
         merger.record(box, DIRECT, 0)
         assertTrue(merger.reading(CASE, 29999).isCharging)

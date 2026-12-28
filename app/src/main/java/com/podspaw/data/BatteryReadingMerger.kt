@@ -31,7 +31,7 @@ internal class BatteryReadingMerger {
     }
 
     fun restoreCase(level: Int, time: Long) {
-        if (level in 0..100 && lastCase == null) lastCase = Sample(
+        if (level in 0..100 && time >= 0 && lastCase == null) lastCase = Sample(
             BatteryReading(CASE, level, BatteryStatus.NOT_CHARGING, historical = true), time, Source.COARSE,
         )
     }
@@ -39,7 +39,8 @@ internal class BatteryReadingMerger {
     fun record(reading: BatteryReading, source: Source, time: Long) {
         val part = reading.component
         val key = slot(part, source)
-        if (reading.historical || time < observed[key]) return
+        if (reading.historical || time < 0 || time < observed[key]) return
+        if (reading.status != BatteryStatus.DISCONNECTED && !reading.isAvailable) return
         observed[key] = time
         if (!reading.isAvailable) {
             samples[key] = null
@@ -47,14 +48,17 @@ internal class BatteryReadingMerger {
         }
         val sample = Sample(reading.copy(approximate = source == Source.COARSE), time, source)
         samples[key] = sample
-        if (part == CASE && time >= (lastCase?.time ?: Long.MIN_VALUE)) {
+        val previous = lastCase
+        if (part == CASE && (previous == null || time > previous.time ||
+                time == previous.time && source >= previous.source)
+        ) {
             lastCase = sample
         }
     }
 
     private fun choose(part: BatteryComponent, now: Long): Sample? {
         fun fresh(source: Source) = samples[slot(part, source)]?.takeIf {
-            now - it.time < lifetime(part)
+            now - it.time in 0 until lifetime(part)
         }
         val direct = fresh(Source.DIRECT)
         val precise = fresh(Source.PRECISE)
@@ -66,7 +70,7 @@ internal class BatteryReadingMerger {
         val best = choose(part, now)
         if (best != null) return best.reading
         val old = lastCase
-        if (part == CASE && old != null && now - old.time < HIDE_MS) {
+        if (part == CASE && old != null && now - old.time in 0 until HIDE_MS) {
             return old.reading.copy(status = BatteryStatus.NOT_CHARGING, historical = true)
         }
         return BatteryReading(part, 0, BatteryStatus.DISCONNECTED)
