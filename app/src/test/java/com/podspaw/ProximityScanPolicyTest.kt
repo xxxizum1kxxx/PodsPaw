@@ -1,6 +1,8 @@
 package com.podspaw
 
 import android.os.Build
+import com.podspaw.protocol.ProximityScanDemand
+import com.podspaw.protocol.ProximityScanDemand.Change
 import com.podspaw.protocol.ProximityScanHistory
 import com.podspaw.protocol.ProximityScanIdentity
 import com.podspaw.protocol.ProximityScanType
@@ -13,6 +15,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProximityScanPolicyTest {
+    @Test fun automaticOffDoesNotScanForAColdButtonOrAnExistingReader() {
+        val demand = ProximityScanDemand()
+        assertEquals(Change.KEEP, demand.update("A", automatic = false, refresh = true))
+        assertEquals(Change.KEEP, demand.update("A", automatic = false))
+        assertEquals(Change.CHECK, demand.update("A", automatic = true))
+        assertEquals(Change.STOP, demand.update("A", automatic = false))
+        assertEquals(Change.KEEP, demand.update("B", automatic = false))
+        assertEquals(Change.CHECK, demand.update("B", automatic = true))
+    }
+
+    @Test fun aLateSelectedProfileStartsObservationOnceUntilAnExplicitRefresh() {
+        val demand = ProximityScanDemand()
+        assertEquals(Change.KEEP, demand.update(null, automatic = true, refresh = true))
+        assertEquals(Change.CHECK, demand.update("A", automatic = true))
+        repeat(20) { assertEquals(Change.KEEP, demand.update("A", automatic = true)) }
+        assertEquals(Change.CHECK, demand.update("A", automatic = true, refresh = true))
+        assertEquals(Change.CHECK, demand.update("B", automatic = true))
+        assertEquals(Change.STOP, demand.update(null, automatic = true))
+        assertEquals(Change.KEEP, demand.update(null, automatic = true))
+    }
+
     class Builder {
         var scan = 2
         fun setScanType(type: Int) = apply { scan = type }

@@ -429,6 +429,7 @@ class PodsService : Service() {
     }
 
     private fun proximity(scan: BleProximityStatus, ticket: Long) {
+        if (!AppSettings.autoConnectEnabled.value || serviceDestroyed) return
         fun trace(reason: String) = traceDelivery(session.generation, reason)
         val sample = scan.sampleMs ?: return trace("undated")
         if (!session.isCurrentSample(ticket, sample)) return trace("oldSession")
@@ -984,12 +985,18 @@ class PodsService : Service() {
 
         serviceScope.launch {
             AppSettings.autoConnectEnabled.state.drop(1).collect { auto ->
+                if (!auto) {
+                    // A live or manual reader may remain. Its existence does not authorize scanning.
+                    foregroundScan.clear()
+                    aacpClient.stopObservation()
+                    session.target?.let(PodsRepository::onLidUnknown)
+                }
                 if (!auto && !session.manual) {
                     audioJob?.cancel()
                     idleJob?.cancel()
                     readRetryJob?.cancel()
                     if (!PodsRepository.state.value.isConnected) {
-                        aacpClient.cancel(stopBle = true)
+                        aacpClient.cancel()
                         session.endAutomatic()
                         if (!PodsRepository.state.value.previewDemoMode) PodsRepository.onDisconnected()
                     }

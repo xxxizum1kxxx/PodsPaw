@@ -5,6 +5,23 @@ import android.os.Build
 internal const val LID_CLOSE_TIMEOUT_MS = 3_500L
 internal const val BATTERY_HINT_MS = 10_000L
 
+/** Selection follows the paired device. Observation follows the user's automatic connection setting. */
+internal class ProximityScanDemand {
+    enum class Change { CHECK, STOP, KEEP }
+
+    private var requested: String? = null
+
+    fun update(address: String?, automatic: Boolean, refresh: Boolean = false): Change {
+        val previous = requested
+        requested = address?.takeIf { automatic && it.isNotBlank() }
+        return when {
+            requested == null -> if (previous == null) Change.KEEP else Change.STOP
+            refresh || requested != previous -> Change.CHECK
+            else -> Change.KEEP
+        }
+    }
+}
+
 /**
  * Compare clocks for diagnostics only. A delayed scan can appear fresh on the
  * uptime clock by coincidence when the phone slept during the delay.

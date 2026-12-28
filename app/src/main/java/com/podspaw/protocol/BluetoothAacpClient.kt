@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.os.ParcelUuid
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
@@ -86,6 +87,8 @@ class BluetoothAacpClient(
     @Volatile private var publication = ReadPublication()
 
     fun onScanVisibilityChanged(visible: Boolean) = bleScanner.onVisibilityChanged(visible)
+
+    internal fun stopObservation() = bleScanner.stop()
 
     internal fun canRecognizeNearby(address: String): Boolean = bleScanner.canRecognize(address)
 
@@ -166,7 +169,8 @@ class BluetoothAacpClient(
         val address = device.address ?: return false
         val normalized = BoundedConnectionRunner.normalizeAddress(address)
         synchronized(connectLock) {
-            bleScanner.select(address)
+            // A profile may resolve an initially ambiguous pairing before the socket succeeds.
+            bleScanner.select(address, automatic = AppSettings.autoConnectEnabled.value)
             val current = connectionRunner.currentAddress
             if (showProgress) PodsRepository.markReading(address)
             if (current == normalized && currentDevice != null) {
@@ -266,9 +270,8 @@ class BluetoothAacpClient(
         val active = currentDevice
         val candidates = if (active == null) pairedCandidates(adapter) ?: return null else emptyList()
         val paired = active ?: selectPaired(candidates)
-        bleScanner.select(paired?.address)
-        if (paired != null) bleScanner.start()
-        else if (candidates.isEmpty()) {
+        bleScanner.select(paired?.address, automatic = AppSettings.autoConnectEnabled.value, refresh = true)
+        if (paired == null && candidates.isEmpty()) {
             reportDisconnectedIfNotDemo(DisconnectReason.NO_PAIRED_DEVICE)
         }
         return paired
@@ -309,7 +312,7 @@ class BluetoothAacpClient(
 
     private fun selectPaired(candidates: List<BluetoothDevice>): BluetoothDevice? {
         val address = BluetoothSession.select(candidates.map { it.address },
-            com.podspaw.core.settings.AppSettings.lastDeviceAddress.value) ?: return null
+            AppSettings.lastDeviceAddress.value) ?: return null
         return candidates.firstOrNull { it.address == address }
     }
 
@@ -317,7 +320,7 @@ class BluetoothAacpClient(
     private fun pairedCandidates(adapter: BluetoothAdapter): List<BluetoothDevice>? {
         if (!adapter.isEnabled) return null
         return runCatching {
-            val preferred = com.podspaw.core.settings.AppSettings.lastDeviceAddress.value
+            val preferred = AppSettings.lastDeviceAddress.value
             // A known bonded address may still receive scans while the system loads its name/UUIDs.
             // An active request separately checks AirPods identity before opening any connection.
             adapter.bondedDevices?.filter {
@@ -460,7 +463,6 @@ class BluetoothAacpClient(
                 packetWriter.attach(out, sessionToken) { sock.close() }
                 proximityKeys.clear()
                 headEngine.reset()
-                bleScanner.start()
                 if (!send(AacpPacketCodec.handshakePacket(), sessionToken)) return false
                 initJob = scope.launch {
                     initializeSubscriptions(

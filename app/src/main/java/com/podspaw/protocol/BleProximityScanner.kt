@@ -174,6 +174,7 @@ class BleProximityScanner(
 ) {
     private var scanner: BluetoothLeScanner? = null
     private var callback: ScanCallback? = null
+    private val demand = ProximityScanDemand()
     private val window = ProximityScanWindow()
     private val endBurst = Runnable { applyWindow() }
     private var fast = false
@@ -204,7 +205,7 @@ class BleProximityScanner(
 
     @Synchronized
     fun forget(address: String) {
-        if (owner == address) select(null)
+        if (owner == address) select(null, automatic = false)
         context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE).edit {
             remove("IRK:$address")
             remove("ENC_KEY:$address")
@@ -217,14 +218,22 @@ class BleProximityScanner(
         callback != null && checkScanPermission() && owner.equals(address, ignoreCase = true) && identity.irk != null
 
     @Synchronized
-    fun select(address: String?) {
+    fun select(address: String?, automatic: Boolean, refresh: Boolean = false) {
+        updateOwner(address)
+        when (demand.update(address, automatic, refresh)) {
+            ProximityScanDemand.Change.CHECK -> start()
+            ProximityScanDemand.Change.STOP -> stop()
+            ProximityScanDemand.Change.KEEP -> Unit
+        }
+    }
+
+    private fun updateOwner(address: String?) {
         if (owner == address) return
         report()
         outcomes.clear()
         total = 0
         scanRound++
         owner = address
-        if (address == null) stopRegistration()
         lastLogged = null
         history.reset(SystemClock.elapsedRealtimeNanos())
         lastClockLog = -1L
@@ -289,7 +298,7 @@ class BleProximityScanner(
     }
 
     @Synchronized
-    fun start(): Boolean {
+    private fun start(): Boolean {
         if (owner == null) return false
         if (callback != null) return checkScanPermission()
         val now = SystemClock.elapsedRealtime()
@@ -379,6 +388,7 @@ class BleProximityScanner(
 
     @Synchronized
     fun stop() {
+        demand.update(null, automatic = false)
         report()
         handler.removeCallbacks(checkLid)
         history.reset(SystemClock.elapsedRealtimeNanos())
