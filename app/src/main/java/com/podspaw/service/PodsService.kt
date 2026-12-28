@@ -384,8 +384,14 @@ class PodsService : Service() {
         }
     }
 
+    private fun mayRequestAudio(): Boolean {
+        val state = PodsRepository.state.value
+        if (state.links.position == BudPosition.INSIDE) return false
+        return session.manual || (session.outside && state.aacpConnected && state.links.position == BudPosition.OUTSIDE)
+    }
+
     private fun ensureAudio(device: BluetoothDevice) {
-        if (PodsRepository.state.value.links.position == BudPosition.INSIDE) return
+        if (!mayRequestAudio()) return
         if (!enabled() || audioBlocked || !session.requestAudio(
                 SystemClock.elapsedRealtime(), PodsRepository.state.value.links.music,
             )
@@ -395,7 +401,7 @@ class PodsService : Service() {
         audioJob?.cancel()
         audioJob = serviceScope.launch {
             delay(BluetoothSession.RETRY_MS)
-            if (enabled() && !audioBlocked && session.current(device.address, ticket) &&
+            if (enabled() && !audioBlocked && session.current(device.address, ticket) && mayRequestAudio() &&
                 session.requestAudio(SystemClock.elapsedRealtime(), PodsRepository.state.value.links.music, retry = true)
             ) requestA2dpConnect(device, force = session.manual)
             delay(BluetoothSession.AUDIO_TIMEOUT_MS - BluetoothSession.RETRY_MS - BluetoothSession.QUERY_TIMEOUT_MS)
@@ -442,8 +448,7 @@ class PodsService : Service() {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 try {
                     if (!enabled() || !session.current(address, ticket) || audioBlocked ||
-                        PodsRepository.state.value.links.position == BudPosition.INSIDE ||
-                        (!session.manual && !session.outside) ||
+                        !mayRequestAudio() ||
                         SystemClock.elapsedRealtime() - queryStarted > BluetoothSession.QUERY_TIMEOUT_MS
                     ) return
                     val state = runCatching { proxy.getConnectionState(device) }.getOrNull() ?: return
@@ -597,10 +602,19 @@ class PodsService : Service() {
                     if (session.current(address, ticket) && idleJob?.isActive != true) releaseIfIdle()
                 }
             },
-            onEnded = { serviceScope.launch(Dispatchers.Main) {
-                if (!PodsRepository.state.value.bleLidOpen && idleJob?.isActive != true) releaseIfIdle()
-                syncSurface()
-            } },
+            onEnded = { address ->
+                val ticket = session.generation
+                serviceScope.launch(Dispatchers.Main) {
+                    if (!session.current(address, ticket) || PodsRepository.state.value.aacpConnected) return@launch
+                    session.endReading()
+                    if (!session.manual) {
+                        audioJob?.cancel()
+                        PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
+                    }
+                    if (!PodsRepository.state.value.bleLidOpen && idleJob?.isActive != true) releaseIfIdle()
+                    syncSurface()
+                }
+            },
         )
         headGestureCallController = HeadGestureCallController(
             context = this,

@@ -80,6 +80,11 @@ internal class BluetoothSession {
         }
     }
 
+    fun endReading() {
+        outside = false
+        if (!manual) resetAudio()
+    }
+
     fun finishManual() { manual = false }
 
     fun resetAudio() {

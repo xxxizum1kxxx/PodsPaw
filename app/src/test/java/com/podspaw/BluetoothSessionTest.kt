@@ -41,6 +41,19 @@ class BluetoothSessionTest {
         assertFalse(s.requestAudio(17010, false, retry = true))
     }
 
+    @Test fun losingPositionStopsPendingAudioRetryEvenIfSystemKeepsTheLink() {
+        val session = BluetoothSession()
+        session.begin("a")
+        session.onPosition(true, false)
+        assertTrue(session.requestAudio(10, false))
+        session.endReading()
+        assertFalse(session.requestAudio(4010, false, retry = true))
+        assertFalse(session.requestAudio(4011, false))
+        assertFalse(session.releaseIdle(session.generation, true, false))
+        session.onPosition(true, false)
+        assertTrue(session.requestAudio(4020, false))
+    }
+
     @Test fun callsCanArriveFirstAndAudioDisconnectIsNotDataLoss() {
         val snapshots = mutableListOf<Set<Int>>()
         val coordinator = com.podspaw.protocol.BluetoothEventCoordinator(

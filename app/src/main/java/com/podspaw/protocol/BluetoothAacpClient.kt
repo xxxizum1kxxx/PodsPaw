@@ -40,7 +40,7 @@ class BluetoothAacpClient(
     private val onPosition: (BluetoothDevice, Boolean, Boolean) -> Unit = { _, _, _ -> },
     private val onProximity: (BleProximityStatus) -> Unit = PodsRepository::onBleProximityUpdate,
     private val onAnswered: (String) -> Unit = {},
-    private val onEnded: () -> Unit = {},
+    private val onEnded: (String) -> Unit = {},
     onLidUnknown: (String) -> Unit = PodsRepository::onLidUnknown,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -176,7 +176,7 @@ class BluetoothAacpClient(
                         DiagnosticsLog.log("AACP", "session=$token read deadline without valid reply")
                         cancel(address)
                         PodsRepository.finishReading(address, !requestedSilentProbe)
-                        onEnded()
+                        onEnded(address)
                     }
                 }
             }
@@ -499,7 +499,7 @@ class BluetoothAacpClient(
                     resetHeadTrackingState()
                     closeAacp(expectedSocket = localSock)
                     PodsRepository.finishReading(device.address, !sessionVisible && !requestedSilentProbe)
-                    onEnded()
+                    onEnded(device.address)
                 } else {
                     runCatching { localSock?.close() }
                 }
