@@ -42,6 +42,7 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.closedWithBudsInside
 import com.podspaw.feature.widgets.PodsWidgetUpdater
+import com.podspaw.feature.widgets.WidgetSnapshot
 import com.podspaw.notification.PodsNotificationManager
 import com.podspaw.notification.StatusLifetime
 import com.podspaw.protocol.quirks.AirPodsPro3Quirks
@@ -59,6 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
@@ -118,6 +120,8 @@ class PodsService : Service() {
     private var audioBlocked = false
     private var manualReconnectTimeoutJob: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val surfaceRequests = Channel<Unit>(Channel.CONFLATED)
+    private var lastWidgets: WidgetSnapshot? = null
     private var isForeground = false
     private var temporaryForeground = false
     private var promotionDenied = false
@@ -922,7 +926,11 @@ class PodsService : Service() {
         PodsRepository.onHeadGestureDetected = { gesture -> headGestureCallController.onGestureDetected(gesture) }
         PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
-        PodsRepository.onStateUpdatedForNotification = { serviceScope.launch(Dispatchers.Main) { syncSurface() } }
+        // Repository updates may hold the reader lock. Coalesce a burst and render on the next main turn.
+        PodsRepository.onStateUpdatedForNotification = { surfaceRequests.trySend(Unit) }
+        serviceScope.launch(Dispatchers.Main) {
+            for (request in surfaceRequests) syncSurface()
+        }
 
         serviceScope.launch {
             PodsPawApplication.activityVisibility.collect { visible ->
@@ -966,7 +974,13 @@ class PodsService : Service() {
         serviceScope.launch(Dispatchers.Main) {
             var prevConnected = false
             var preview = false
+            var last = PodsRepository.state.value
             PodsRepository.state.collect { st ->
+                if (last.controls.allowOffListeningMode != st.controls.allowOffListeningMode ||
+                    last.controls.listeningCycleMask != st.controls.listeningCycleMask ||
+                    last.phoneBatteryLevel != st.phoneBatteryLevel && AppSettings.widgetMobileBatteryEnabled.value
+                ) surfaceRequests.trySend(Unit)
+                last = st
                 headGestureCallController.onPodsStateChanged(st)
                 if (preview != st.previewDemoMode) {
                     preview = st.previewDemoMode
@@ -1160,7 +1174,9 @@ class PodsService : Service() {
             fallbackLiveNotification = fallbackLiveNotification,
             activeEqCustomName = eqCustomName,
         )
-        PodsWidgetUpdater.updateAll(this, state)
+        val widgets = PodsWidgetUpdater.snapshot(observed)
+        PodsWidgetUpdater.updateChanged(this, widgets, lastWidgets)
+        lastWidgets = widgets
     }
 
     /** STREAM_MUSIC can move between two already connected outputs without a disconnect. */
@@ -1237,6 +1253,7 @@ class PodsService : Service() {
 
     override fun onDestroy() {
         serviceDestroyed = true
+        surfaceRequests.close()
         serviceScope.cancel()
         runCatching { unregisterReceiver(internalActionReceiver) }
         runCatching { unregisterReceiver(externalEventReceiver) }
@@ -1261,6 +1278,8 @@ class PodsService : Service() {
             if (!hasBluetoothPermissions(this)) PodsRepository.onDisconnected(DisconnectReason.MISSING_PERMISSION)
             else if (::aacpClient.isInitialized) PodsRepository.onDisconnected()
         }
+        // The notification observer has been detached. Retire widget buttons and values explicitly.
+        PodsWidgetUpdater.updateChanged(this, PodsWidgetUpdater.snapshot())
         PodsRepository.autoEq.releaseAllBackends()
         super.onDestroy()
     }

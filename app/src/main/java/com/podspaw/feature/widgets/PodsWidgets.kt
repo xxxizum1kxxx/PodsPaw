@@ -11,13 +11,9 @@ import android.widget.RemoteViews
 import com.podspaw.MainActivity
 import com.podspaw.QuickSettingsSheetActivity
 import com.podspaw.R
-import com.podspaw.ui.theme.connectionLabel
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
-import com.podspaw.data.canRequestMode
-import com.podspaw.data.visibleMode
-import com.podspaw.ui.theme.modeStatusLabel
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
@@ -25,14 +21,14 @@ import com.podspaw.service.PodsService
 class BatteryWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         PodsRepository.refreshReadings()
-        PodsWidgetUpdater.updateBatteryWidgets(context, manager, ids, PodsRepository.state.value.forSystemSurface())
+        PodsWidgetUpdater.updateBatteryWidgets(context, manager, ids, PodsWidgetUpdater.snapshot().battery)
     }
 }
 
 class NoiseControlWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         PodsRepository.refreshReadings()
-        PodsWidgetUpdater.updateNoiseWidgets(context, manager, ids, PodsRepository.state.value.forSystemSurface())
+        PodsWidgetUpdater.updateNoiseWidgets(context, manager, ids, PodsWidgetUpdater.snapshot().noise)
     }
 }
 
@@ -44,24 +40,32 @@ object PodsWidgetUpdater {
     private const val REQ_MODE_ANC = 14
     private const val REQ_OPEN_SHEET = 20
 
-    fun updateAll(context: Context, state: PodsUiState) {
+    internal fun snapshot(state: PodsUiState = PodsRepository.state.value): WidgetSnapshot =
+        WidgetSnapshot.of(state, AppSettings.widgetMobileBatteryEnabled.value)
+
+    internal fun updateChanged(context: Context, next: WidgetSnapshot, previous: WidgetSnapshot? = null) {
+        if (previous == next) return
         val manager = AppWidgetManager.getInstance(context)
-        val batIds = manager.getAppWidgetIds(ComponentName(context, BatteryWidget::class.java))
-        if (batIds.isNotEmpty()) updateBatteryWidgets(context, manager, batIds, state)
-        val ncIds = manager.getAppWidgetIds(ComponentName(context, NoiseControlWidget::class.java))
-        if (ncIds.isNotEmpty()) updateNoiseWidgets(context, manager, ncIds, state)
+        if (next.battery != previous?.battery) {
+            val ids = manager.getAppWidgetIds(ComponentName(context, BatteryWidget::class.java))
+            if (ids.isNotEmpty()) updateBatteryWidgets(context, manager, ids, next.battery)
+        }
+        if (next.noise != previous?.noise) {
+            val ids = manager.getAppWidgetIds(ComponentName(context, NoiseControlWidget::class.java))
+            if (ids.isNotEmpty()) updateNoiseWidgets(context, manager, ids, next.noise)
+        }
     }
 
-    fun updateBatteryWidgets(context: Context, manager: AppWidgetManager, ids: IntArray, state: PodsUiState) {
+    internal fun updateBatteryWidgets(context: Context, manager: AppWidgetManager, ids: IntArray, state: BatteryWidgetContent) {
         val openPending = PendingIntent.getActivity(
             context,
             REQ_OPEN_APP,
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val baseTitle = state.deviceName.ifBlank { context.getString(R.string.app_name) }
-        val widgetTitle = if (AppSettings.widgetMobileBatteryEnabled.value && state.phoneBatteryLevel != null) {
-            "$baseTitle  ${state.phoneBatteryLevel}%"
+        val baseTitle = state.name.ifBlank { context.getString(R.string.app_name) }
+        val widgetTitle = if (state.mobileLevel != null) {
+            "$baseTitle  ${state.mobileLevel}%"
         } else {
             baseTitle
         }
@@ -75,22 +79,22 @@ object PodsWidgetUpdater {
                 pctViewId = R.id.widget_left_pct,
                 chargingViewId = R.id.widget_left_charging,
                 barViewId = R.id.widget_left_bar,
-                reading = state.leftBattery,
+                reading = state.left,
             )
             bindBatterySlot(
                 pctViewId = R.id.widget_right_pct,
                 chargingViewId = R.id.widget_right_charging,
                 barViewId = R.id.widget_right_bar,
-                reading = state.rightBattery,
+                reading = state.right,
             )
             bindBatterySlot(
                 pctViewId = R.id.widget_case_pct,
                 chargingViewId = R.id.widget_case_charging,
                 barViewId = R.id.widget_case_bar,
-                reading = state.caseBattery,
+                reading = state.case,
             )
         }
-        ids.forEach { manager.updateAppWidget(it, rv) }
+        manager.updateAppWidget(ids, rv)
     }
 
     private fun RemoteViews.bindBatterySlot(
@@ -109,15 +113,16 @@ object PodsWidgetUpdater {
         setProgressBar(barViewId, 100, if (reading.isAvailable) reading.level else 0, false)
     }
 
-    fun updateNoiseWidgets(context: Context, manager: AppWidgetManager, ids: IntArray, state: PodsUiState) {
+    internal fun updateNoiseWidgets(context: Context, manager: AppWidgetManager, ids: IntArray, state: NoiseWidgetContent) {
+        val session = state.owner?.session ?: 0L
         fun modePending(mode: ListeningMode, req: Int): PendingIntent =
             PendingIntent.getForegroundService(
                 context,
                 req,
                 Intent(context, PodsService::class.java)
                     .setAction(PodsService.ACTION_SET_MODE)
-                    .setIdentifier(state.links.sessionId.toString())
-                    .putExtra(PodsService.EXTRA_SESSION, state.links.sessionId)
+                    .setIdentifier(session.toString())
+                    .putExtra(PodsService.EXTRA_SESSION, session)
                     .putExtra(PodsService.EXTRA_MODE_CODE, mode.code.toInt()),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -132,8 +137,8 @@ object PodsWidgetUpdater {
         )
 
         val rv = RemoteViews(context.packageName, R.layout.widget_noise_control).apply {
-            setTextViewText(R.id.widget_nc_title, state.deviceName.ifBlank { context.getString(R.string.app_name) })
-            val status = if (state.isConnected) state.modeStatusLabel else state.connectionLabel
+            setTextViewText(R.id.widget_nc_title, state.name.ifBlank { context.getString(R.string.app_name) })
+            val status = state.status
             setTextViewText(R.id.widget_nc_status, status?.let { context.getString(it) })
             setViewVisibility(R.id.widget_nc_status, if (status == null) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.widget_nc_header, sheetPending)
@@ -141,7 +146,7 @@ object PodsWidgetUpdater {
 
             setViewVisibility(
                 R.id.widget_mode_off,
-                if (state.controls.allowOffListeningMode || state.visibleMode == ListeningMode.OFF) {
+                if (state.showOff) {
                     View.VISIBLE
                 } else {
                     View.GONE
@@ -155,8 +160,8 @@ object PodsWidgetUpdater {
                 Triple(R.id.widget_mode_anc, ListeningMode.ANC, REQ_MODE_ANC),
             )
             for ((viewId, mode, req) in buttons) {
-                val allowed = state.canRequestMode(mode)
-                val active = state.isConnected && state.visibleMode == mode
+                val allowed = mode in state.allowed
+                val active = state.mode == mode
                 setInt(
                     viewId,
                     "setBackgroundResource",
@@ -173,6 +178,6 @@ object PodsWidgetUpdater {
                 setOnClickPendingIntent(viewId, if (allowed) modePending(mode, req) else sheetPending)
             }
         }
-        ids.forEach { manager.updateAppWidget(it, rv) }
+        manager.updateAppWidget(ids, rv)
     }
 }
