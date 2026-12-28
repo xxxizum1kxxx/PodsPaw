@@ -16,6 +16,7 @@ internal class BluetoothSession {
     private var startedAt: Long? = null
     private var consumedOpen = false
     private var sawClose = false
+    private var retriedHint = false
 
     fun begin(address: String, user: Boolean = false) {
         if (target == address && !user) return
@@ -28,6 +29,7 @@ internal class BluetoothSession {
 
     fun invalidate(stopAutomatic: Boolean = false) {
         generation++
+        retriedHint = false
         suppressed = stopAutomatic
         if (stopAutomatic) sawClose = false
         manual = false
@@ -78,6 +80,13 @@ internal class BluetoothSession {
         } else if (out) {
             outside = true
         }
+    }
+
+    /** One extra silent read after an unanswered attempt, never start a session from old data. */
+    fun retryFromHint(address: String, ticket: Long, visible: Boolean, busy: Boolean): Boolean {
+        if (!visible || busy || retriedHint || manual || outside || !current(address, ticket)) return false
+        retriedHint = true
+        return true
     }
 
     fun endReading() {

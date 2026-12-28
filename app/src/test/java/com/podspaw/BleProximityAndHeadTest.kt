@@ -7,6 +7,8 @@ import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadGestureEngine
 import com.podspaw.protocol.RomCompatibilityReason
 import com.podspaw.protocol.RootlessCompatibility
+import com.podspaw.protocol.atDelivery
+import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.proximitySampleMs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,6 +32,37 @@ class BleProximityAndHeadTest {
         }
     }
 
+
+    @Test
+    fun pixelDelayedScanCanOnlySupplyOriginalBatteryAndOneForegroundRetry() {
+        val bytes = ByteArray(27)
+        bytes[0] = 7
+        bytes[1] = 0x19
+        bytes[5] = 0x4a
+        bytes[7] = 8
+        val scan = requireNotNull(AppleProximityDecoder.decode("A", bytes)).copy(sampleMs = 1000)
+        assertTrue(scan.atDelivery(4500)!!.lidReliable)
+        val hint = requireNotNull(scan.atDelivery(6490))
+        assertTrue(hint.delayed)
+        assertFalse(hint.lidOpen || hint.lidReliable || hint.leftInEar || hint.rightInEar)
+        assertEquals(1000L, hint.sampleMs)
+        assertEquals(80, hint.caseBattery)
+        assertEquals(null, hint.atDelivery(11001))
+        assertEquals(null, scan.copy(leftBattery = null, rightBattery = null, caseFromCache = true).atDelivery(6490))
+        val s = BluetoothSession()
+        s.begin("A")
+        val ticket = s.generation
+        assertFalse(s.retryFromHint("B", ticket, true, false))
+        assertFalse(s.retryFromHint("A", ticket, false, false))
+        assertFalse(s.retryFromHint("A", ticket, true, true))
+        assertTrue(s.retryFromHint("A", ticket, true, false))
+        assertFalse(s.requestAudio(6490, false))
+        assertFalse(s.retryFromHint("A", ticket, true, false))
+        s.invalidate(stopAutomatic = true)
+        assertFalse(s.retryFromHint("A", s.generation, true, false))
+        s.begin("A")
+        assertFalse(s.retryFromHint("A", ticket, true, false))
+    }
 
     @Test
     fun trustedReadingMayBeUsefulEvenIfTheLidBitIsAmbiguous() {

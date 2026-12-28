@@ -31,6 +31,7 @@ data class BleProximityStatus(
     val caseFromCache: Boolean = false,
     val lidReliable: Boolean = true,
     val sampleMs: Long? = runCatching { android.os.SystemClock.elapsedRealtime() }.getOrNull(),
+    val delayed: Boolean = false,
 ) {
     val hasLiveReading: Boolean
         get() = leftBattery != null || rightBattery != null || (caseBattery != null && !caseFromCache)
@@ -145,6 +146,20 @@ object AppleProximityDecoder {
 }
 
 private const val LID_CLOSE_TIMEOUT_MS = 3500L
+private const val BATTERY_HINT_MS = 10_000L
+
+/** A late scan can supply battery evidence, never a lid transition or a wear event. */
+internal fun BleProximityStatus.atDelivery(now: Long): BleProximityStatus? {
+    val stamp = sampleMs ?: return null
+    if (stamp <= 0L || stamp > now) return null
+    return when (now - stamp) {
+        in 0..LID_CLOSE_TIMEOUT_MS -> this
+        in 0..BATTERY_HINT_MS -> if (!hasLiveReading) null else copy(
+            delayed = true, lidReliable = false, lidOpen = false, leftInEar = false, rightInEar = false,
+        )
+        else -> null
+    }
+}
 
 /** Only map a fresh scan to elapsed time. Never date a delayed batch at delivery. */
 internal fun proximitySampleMs(stampMs: Long, elapsedMs: Long, uptimeMs: Long): Long? {
@@ -335,6 +350,7 @@ class BleProximityScanner(
         val uptime = android.os.SystemClock.uptimeMillis()
         val elapsed = android.os.SystemClock.elapsedRealtime()
         val sample = proximitySampleMs(stamp, elapsed, uptime)
+            ?: stamp.takeIf { it > 0 && elapsed - it in 0..BATTERY_HINT_MS }
         if (!loggedClock && DiagnosticsLog.isEnabled) {
             loggedClock = true
             DiagnosticsLog.log("BLE", "scan age ms elapsed=${elapsed - stamp} awake=${uptime - stamp} mapped=${sample?.let { elapsed - it }}")
@@ -342,18 +358,18 @@ class BleProximityScanner(
         if (sample == null) return count("expired")
         if (result.timestampNanos <= lastStampNanos || sample < lastSample) return count("duplicateOrOlder")
         val age = elapsed - sample
-        val merged = AppleProximityDecoder.decode(target, data, encKey)?.copy(sampleMs = sample)
-            ?: return count("invalid")
-        count("accepted")
+        val decoded = AppleProximityDecoder.decode(target, data, encKey) ?: return count("invalid")
+        val merged = decoded.copy(sampleMs = sample).atDelivery(elapsed) ?: return count("expired")
+        count(if (merged.delayed) "batteryHint" else "accepted")
         lastStampNanos = result.timestampNanos
         lastSample = sample
         lidCloseRunnable?.let(handler::removeCallbacks)
-        lidCloseRunnable = Runnable {
+        lidCloseRunnable = if (merged.delayed) null else Runnable {
             if (target == owner && sample == lastSample) onLidUnknown(target)
         }.also { handler.postDelayed(it, LID_CLOSE_TIMEOUT_MS - age) }
         val summary = "L=${merged.leftBattery}(c=${merged.leftCharging}) R=${merged.rightBattery}(c=${merged.rightCharging}) " +
             "C=${merged.caseBattery}(c=${merged.caseCharging},cache=${merged.caseFromCache}) " +
-            "lid=${merged.lidOpen} exact=${merged.exactPrecision}"
+            "delayed=${merged.delayed} lid=${merged.lidOpen} exact=${merged.exactPrecision}"
         if (lastLoggedSummary[target] != summary) {
             lastLoggedSummary[target] = summary
             DiagnosticsLog.log("BLE", "ADV $target $summary")
