@@ -21,6 +21,8 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaRoute2Info
+import android.media.MediaRouter2
 import android.media.audiofx.AudioEffect
 import android.os.BatteryManager
 import android.os.Build
@@ -162,7 +164,7 @@ class PodsService : Service() {
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
                     if (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1) != BluetoothDevice.BOND_NONE) return
                     val address = extractBluetoothDevice(intent)?.address ?: return
-                    if (session.target == address) {
+                    if (session.target == address || PodsRepository.state.value.deviceAddress == address) {
                         disconnectActiveDevice()
                         session.invalidate()
                         PodsRepository.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
@@ -244,16 +246,21 @@ class PodsService : Service() {
         (session.manual || AppSettings.autoConnectEnabled.value) && !PodsRepository.state.value.previewDemoMode
 
     @SuppressLint("MissingPermission")
-    private fun prepare(device: BluetoothDevice, manual: Boolean = false): Boolean {
+    private fun prepare(device: BluetoothDevice, manual: Boolean = false, musicConfirmed: Boolean = false): Boolean {
         if (serviceDestroyed || PodsRepository.state.value.previewDemoMode || !hasBluetoothPermissions(this)) return false
         val address = device.address
-        if (!manual && (!enabled() || (session.target != null && session.target != address))) return false
+        val links = PodsRepository.state.value.links
+        if (!manual && !enabled()) return false
+        if (!manual && session.target != null && session.target != address &&
+            !session.canReplaceProbe(musicConfirmed, links.music || links.calls)
+        ) return false
         if (runCatching { device.bondState }.getOrNull() != BluetoothDevice.BOND_BONDED) return false
         if (session.target != address || manual) {
             audioJob?.cancel()
             idleJob?.cancel()
             audioBlocked = false
             if (session.target != null && session.target != address) {
+                uncertainProbe = false
                 aacpClient.cancel()
                 mediaController.reset()
             }
@@ -280,10 +287,8 @@ class PodsService : Service() {
         idleJob = serviceScope.launch {
             delay(15_000)
             val state = PodsRepository.state.value
-            if (ticket != session.generation || session.outside || session.manual ||
-                state.links.music || state.links.calls || state.bleLidOpen
-            ) return@launch
             val address = session.target ?: return@launch
+            if (!session.releaseIdle(ticket, state.links.music || state.links.calls, state.bleLidOpen)) return@launch
             aacpClient.cancel(address)
             PodsRepository.finishReading(address, failed = false)
             PodsRepository.updateLinks { it.copy(discovered = false) }
@@ -318,7 +323,7 @@ class PodsService : Service() {
     private fun profilesChanged(address: String, profiles: Set<Int>) {
         val device = resolveDevice(address) ?: return
         if (profiles.isEmpty() && session.target != address) return
-        if (session.target != address && !prepare(device)) return
+        if (session.target != address && !prepare(device, musicConfirmed = BluetoothProfile.A2DP in profiles)) return
         if (session.suppressed) return
         val music = BluetoothProfile.A2DP in profiles
         val calls = BluetoothProfile.HEADSET in profiles
@@ -364,7 +369,11 @@ class PodsService : Service() {
             if (enabled() && !audioBlocked && session.current(device.address, ticket) &&
                 session.requestAudio(SystemClock.elapsedRealtime(), PodsRepository.state.value.links.music, retry = true)
             ) requestA2dpConnect(device, force = session.manual)
-            delay(BluetoothSession.AUDIO_TIMEOUT_MS - BluetoothSession.RETRY_MS)
+            delay(BluetoothSession.AUDIO_TIMEOUT_MS - BluetoothSession.RETRY_MS - BluetoothSession.QUERY_TIMEOUT_MS)
+            if (session.current(device.address, ticket) && !PodsRepository.state.value.links.music) {
+                queryConnectedProfiles(musicOnly = true)
+            }
+            delay(BluetoothSession.QUERY_TIMEOUT_MS)
             if (session.current(device.address, ticket) && !PodsRepository.state.value.links.music) {
                 PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = true) }
                 DiagnosticsLog.log("Service", "Music not confirmed within audio deadline")
@@ -471,6 +480,7 @@ class PodsService : Service() {
             if (!session.current(device.address, ticket)) return@launch
             session.finishManual()
             PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = !it.music) }
+            releaseIfIdle()
         }
         readDevice(device, silent = false)
         ensureAudio(device)
@@ -478,7 +488,7 @@ class PodsService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun queryConnectedProfiles() {
+    private fun queryConnectedProfiles(musicOnly: Boolean = false) {
         if (!enabled() || !hasBluetoothPermissions(this)) return
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return
         if (!adapter.isEnabled) return
@@ -486,6 +496,7 @@ class PodsService : Service() {
         val ticket = session.generation
         val initial = session.target
         for (profile in listOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET)) {
+            if (musicOnly && profile != BluetoothProfile.A2DP) continue
             val listener = object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(connectedProfile: Int, proxy: BluetoothProfile) {
                     try {
@@ -494,10 +505,15 @@ class PodsService : Service() {
                         ) return
                         val devices = runCatching { proxy.connectedDevices.filter(BluetoothAacpClient::isAirPodsDevice) }
                             .getOrNull() ?: return
+                        val target = session.target
+                        if (target != null && devices.none { it.address == target }) {
+                            bluetoothCoordinator.onProfileAbsent(target, connectedProfile)
+                            if (musicOnly) return
+                        }
                         val address = BluetoothSession.select(devices.map { it.address },
-                            session.target ?: AppSettings.lastDeviceAddress.value) ?: return
+                            target ?: AppSettings.lastDeviceAddress.value) ?: return
                         val match = devices.first { it.address == address }
-                        if (!prepare(match)) return
+                        if (!prepare(match, musicConfirmed = connectedProfile == BluetoothProfile.A2DP)) return
                         toCandidate(match)?.let { bluetoothCoordinator.onProfileConnectedDevices(listOf(it), connectedProfile) }
                     } finally {
                         runCatching { adapter.closeProfileProxy(connectedProfile, proxy) }
@@ -536,6 +552,7 @@ class PodsService : Service() {
             onProximity = { status -> serviceScope.launch(Dispatchers.Main) { proximity(status) } },
             onLidUnknown = { address ->
                 PodsRepository.onLidUnknown(address)
+                uncertainProbe = false
                 if (address == session.target) releaseIfIdle()
             },
             onEnded = { serviceScope.launch(Dispatchers.Main) {
@@ -558,6 +575,7 @@ class PodsService : Service() {
                 audioJob?.cancel()
                 idleJob?.cancel()
                 if (!session.suppressed || address == null) session.invalidate()
+                uncertainProbe = false
                 DiagnosticsLog.log("Service", "Bluetooth disconnected/off (${address ?: "adapter"})")
                 if (address == null) {
                     aacpClient.onBluetoothOff()
@@ -794,9 +812,15 @@ class PodsService : Service() {
                 .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
             runCatching { audioManager.getAudioDevicesForAttributes(attrs) }
-                .getOrElse { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList() }
+                .getOrElse { emptyList() }
         } else {
-            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+            // On Android 12 verify both the selected route type and a single matching output.
+            runCatching {
+                val selected = MediaRouter2.getInstance(this).systemController.selectedRoutes
+                if (selected.singleOrNull()?.type != MediaRoute2Info.TYPE_BLUETOOTH_A2DP) emptyList()
+                else listOfNotNull(audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    .singleOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP })
+            }.getOrElse { emptyList() }
         }
         val routedToBt = mediaDevices.any { info ->
             val isBtType = info.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
@@ -811,6 +835,12 @@ class PodsService : Service() {
         if (links.routed != active) {
             DiagnosticsLog.log("Service", "Target media output=$active")
             mediaController.reset()
+            val state = PodsRepository.state.value
+            val ear = state.earDetection
+            if (active && state.aacpConnected && ear.leftKnown && ear.rightKnown) {
+                // The first observation after reset only establishes the baseline.
+                mediaController.onEarStateChanged(ear)
+            }
         }
         PodsRepository.updateLinks { it.copy(routed = active) }
         PodsRepository.autoEq.onAudioRouteChanged(active)

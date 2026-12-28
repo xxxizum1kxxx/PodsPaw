@@ -40,6 +40,17 @@ internal class BluetoothSession {
         }
     }
 
+    fun releaseIdle(ticket: Long, hasAudio: Boolean, lidOpen: Boolean): Boolean {
+        if (target == null || generation != ticket || suppressed || manual || outside || hasAudio || lidOpen) {
+            return false
+        }
+        invalidate()
+        return true
+    }
+
+    fun canReplaceProbe(musicConfirmed: Boolean, hasAudio: Boolean): Boolean =
+        musicConfirmed && !hasAudio && !manual && !suppressed && !outside
+
     fun current(address: String, ticket: Long): Boolean =
         !suppressed && target == address && ticket == generation
 

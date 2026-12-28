@@ -95,6 +95,15 @@ class BluetoothEventCoordinator(
         }
     }
 
+    /** A successful profile query can repair a missed disconnect broadcast. */
+    fun onProfileAbsent(address: String, profile: Int) {
+        val key = normalize(address)
+        val profiles = connectedProfilesByAddress[key] ?: return
+        if (!profiles.remove(profile)) return
+        if (profiles.isEmpty()) connectedProfilesByAddress.remove(key)
+        onProfilesChanged?.invoke(address, profiles.toSet())
+    }
+
     fun onAclDisconnected(
         deviceAddress: String?,
         connectedAddress: String?,

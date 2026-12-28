@@ -84,6 +84,42 @@ class BluetoothSessionTest {
         assertFalse(ready.copy(previewDemoMode = true).acceptsControl(7))
     }
 
+    @Test fun idleReleaseRearmsOpeningWithoutDefeatingManualDisconnectOrInUseAudio() {
+        val s = BluetoothSession()
+        s.begin("a")
+        val ticket = s.generation
+        assertTrue(s.observeLid(true))
+        assertFalse(s.releaseIdle(ticket, false, true))
+        assertFalse(s.releaseIdle(ticket, true, false))
+        assertTrue(s.releaseIdle(ticket, false, false))
+        s.begin("a")
+        assertTrue(s.observeLid(true))
+        assertFalse(s.releaseIdle(ticket, false, false))
+        assertTrue(s.canReplaceProbe(true, false))
+        assertFalse(s.canReplaceProbe(false, false))
+        s.onPosition(true, false)
+        assertFalse(s.releaseIdle(s.generation, false, false))
+        assertFalse(s.canReplaceProbe(true, false))
+        s.invalidate(stopAutomatic = true)
+        assertFalse(s.releaseIdle(s.generation, false, false))
+        assertFalse(s.observeLid(true))
+    }
+
+    @Test fun profileQueryRepairsOnlyTheMissingProfileOnce() {
+        val snapshots = mutableListOf<Set<Int>>()
+        val coordinator = com.podspaw.protocol.BluetoothEventCoordinator(
+            isAutoConnectEnabled = { true }, onConnectDevice = {}, onQueryActiveProfiles = {},
+            onDisconnectDevice = { fail("Data must survive") },
+            onProfilesChanged = { _, links -> snapshots.add(links) },
+        )
+        val target = com.podspaw.protocol.BluetoothDeviceCandidate("A", "AirPods", null)
+        coordinator.onProfileConnectedDevices(listOf(target), 1)
+        coordinator.onProfileConnectedDevices(listOf(target), 2)
+        coordinator.onProfileAbsent("B", 2)
+        repeat(2) { coordinator.onProfileAbsent("A", 2) }
+        assertEquals(listOf(setOf(1), setOf(1, 2), setOf(1)), snapshots)
+    }
+
     @Test fun missingEarDoesNotMeanOutOfCase() {
         val payload = byteArrayOf(3, 2)
         val ear = requireNotNull(AacpPacketCodec.decodeEarDetection(payload))
