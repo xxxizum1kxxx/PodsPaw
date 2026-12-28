@@ -422,6 +422,7 @@ class BleProximityScanner(
             if (DiagnosticsLog.isEnabled) {
                 val summary = "L=${merged.leftBattery}(c=${merged.leftCharging}) R=${merged.rightBattery}(c=${merged.rightCharging}) " +
                     "C=${merged.caseBattery}(c=${merged.caseCharging},cache=${merged.caseFromCache}) " +
+                    "inEar=${merged.leftInEar}/${merged.rightInEar} " +
                     "delayed=${merged.delayed} lid=${merged.lidOpen.takeIf { merged.lidReliable }} exact=${merged.exactPrecision}"
                 if (lastLoggedSummary[target] != summary) {
                     lastLoggedSummary[target] = summary

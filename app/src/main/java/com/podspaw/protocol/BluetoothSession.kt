@@ -12,6 +12,10 @@ internal class BluetoothSession {
         private set
     var outside = false
         private set
+    private val wear = WearEvidence()
+    var audioGeneration = 0L
+        private set
+    private var startedOnWear = false
     private var attempts = 0
     private var startedAt: Long? = null
     private var consumedOpen = false
@@ -31,6 +35,7 @@ internal class BluetoothSession {
 
     fun invalidate(stopAutomatic: Boolean = false) {
         generation++
+        wear.clear()
         suppressed = stopAutomatic
         if (stopAutomatic) sawClose = false
         manual = false
@@ -74,7 +79,17 @@ internal class BluetoothSession {
         return true
     }
 
+    fun observeWear(status: BleProximityStatus, now: Long): Boolean {
+        if (suppressed || target != status.address || outside ||
+            (status.sampleMs ?: return false) <= disconnectedAt
+        ) return false
+        return wear.observe(status, now)
+    }
+
+    fun hasRecentWear(now: Long): Boolean = !suppressed && wear.fresh(now)
+
     fun onPosition(out: Boolean, bothInside: Boolean) {
+        if (out || bothInside) wear.clear()
         if (bothInside) {
             outside = false
             if (!manual) resetAudio()
@@ -110,9 +125,9 @@ internal class BluetoothSession {
         return true
     }
 
-    fun endReading() {
+    fun endReading(now: Long) {
         outside = false
-        if (!manual) resetAudio()
+        if (!manual && !hasRecentWear(now)) resetAudio()
     }
 
     fun finishManual() {
@@ -123,17 +138,26 @@ internal class BluetoothSession {
     }
 
     fun resetAudio() {
+        if (startedAt != null) audioGeneration++
+        startedOnWear = false
         startedAt = null
         attempts = 0
     }
 
     fun requestAudio(now: Long, connectedOrConnecting: Boolean, retry: Boolean = false): Boolean {
-        if (suppressed || target == null || (!outside && !manual) || connectedOrConnecting) return false
+        if (suppressed || target == null || connectedOrConnecting) return false
+        if (!outside && !manual && !hasRecentWear(now)) return false
         val start = startedAt
-        if (start != null && (!retry || now - start !in RETRY_MS until AUDIO_TIMEOUT_MS || attempts >= 2)) {
-            return false
+        if (start == null) {
+            if (retry) return false
+            startedAt = now
+            startedOnWear = !manual && !outside
+        } else {
+            // A late direct position can use the one retry that expired wear evidence
+            // could not authorize. Never renew the budget for repeated position packets.
+            val handoff = !retry && startedOnWear && outside && now - start >= RETRY_MS
+            if (attempts >= 2 || !handoff && (!retry || now - start !in RETRY_MS until AUDIO_TIMEOUT_MS)) return false
         }
-        if (start == null) startedAt = now
         attempts++
         return true
     }

@@ -28,7 +28,7 @@ class BluetoothSessionTest {
         s.begin("A", user = true)
         assertTrue(s.requestAudio(0, false))
         assertTrue(s.requestAudio(4_007, false, retry = true))
-        s.endReading()
+        s.endReading(8_000)
         s.finishManual()
         assertFalse(s.requestAudio(11_670, false))
         // One unknown bud means there was no intervening confirmed in-case event.
@@ -109,7 +109,7 @@ class BluetoothSessionTest {
         session.begin("a")
         session.onPosition(true, false)
         assertTrue(session.requestAudio(10, false))
-        session.endReading()
+        session.endReading(4_000)
         assertFalse(session.requestAudio(4010, false, retry = true))
         assertFalse(session.requestAudio(4011, false))
         assertFalse(session.releaseIdle(session.generation, true, false))

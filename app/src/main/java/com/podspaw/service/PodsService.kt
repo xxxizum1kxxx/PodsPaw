@@ -61,6 +61,16 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.util.Locale
 
+/** A proximity report only bridges the gap until a direct position is available. */
+internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long): Boolean {
+    if (suppressed || target == null || target != state.deviceAddress || state.previewDemoMode || state.caseAtRest) return false
+    return when (state.links.position) {
+        BudPosition.INSIDE -> false
+        BudPosition.OUTSIDE -> manual || (outside && state.aacpConnected)
+        BudPosition.UNKNOWN -> manual || hasRecentWear(now)
+    }
+}
+
 /**
  * Companion service uniting:
  * - Event-driven Classic BR/EDR L2CAP [BluetoothAacpClient] (AACP + BLE Proximity)
@@ -325,7 +335,8 @@ class PodsService : Service() {
         fun trace(reason: String) = traceDelivery(session.generation, reason)
         val sample = scan.sampleMs ?: return trace("undated")
         if (!session.isCurrentSample(ticket, sample)) return trace("oldSession")
-        val status = scan.atDelivery(SystemClock.elapsedRealtime()) ?: return trace("expiredAtDelivery")
+        val now = SystemClock.elapsedRealtime()
+        val status = scan.atDelivery(now) ?: return trace("expiredAtDelivery")
         if (status.delayed && PodsRepository.state.value.links.caseDismissed) return trace("afterClose")
         if (status.delayed && !session.acceptHint(
                 status.address, ticket, sample,
@@ -362,6 +373,25 @@ class PodsService : Service() {
                 previous.caseBattery != current.caseBattery -> "batteryUpdated"
             else -> "unchangedOrLowerPrecision"
         })
+        // A direct position always takes priority. A scan can only open the music
+        // request window, never publish a position, enable controls or start playback.
+        if (current.links.position == BudPosition.UNKNOWN && !status.delayed) {
+            if (closedInCase || current.caseAtRest || status.leftCharging && status.rightCharging) {
+                if (!session.manual) {
+                    session.onPosition(out = false, bothInside = true)
+                    if (current.links.requestingMusic) {
+                        audioJob?.cancel()
+                        PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
+                    }
+                }
+            } else if (session.observeWear(status, now)) {
+                DiagnosticsLog.log("Service", "Wear confirmed by fresh proximity ageMs=${now - sample}")
+                ensureAudio(device)
+                if (!openEdge && !current.aacpConnected && aacpClient.activeDeviceAddress == null) {
+                    readDevice(device, silent = true, presence = true)
+                }
+            }
+        }
         if (status.delayed && session.retryFromHint(
                 status.address, session.generation, PodsPawApplication.hasVisibleActivity, aacpClient.activeDeviceAddress != null,
             )
@@ -409,11 +439,8 @@ class PodsService : Service() {
         }
     }
 
-    private fun mayRequestAudio(): Boolean {
-        val state = PodsRepository.state.value
-        if (state.links.position == BudPosition.INSIDE) return false
-        return session.manual || (session.outside && state.aacpConnected && state.links.position == BudPosition.OUTSIDE)
-    }
+    private fun mayRequestAudio() =
+        session.mayRequestAudio(PodsRepository.state.value, SystemClock.elapsedRealtime())
 
     private fun ensureAudio(device: BluetoothDevice) {
         if (!mayRequestAudio()) return
@@ -469,11 +496,12 @@ class PodsService : Service() {
 
         // Query the actual music profile even when calls or the data link are already active.
         val queryStarted = SystemClock.elapsedRealtime()
+        val audioGeneration = session.audioGeneration
         val listener = object : BluetoothProfile.ServiceListener {
             override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
                 try {
                     if (!enabled() || !session.current(address, ticket) || audioBlocked ||
-                        !mayRequestAudio() ||
+                        audioGeneration != session.audioGeneration || !mayRequestAudio() ||
                         SystemClock.elapsedRealtime() - queryStarted > BluetoothSession.QUERY_TIMEOUT_MS
                     ) return
                     val state = runCatching { proxy.getConnectionState(device) }.getOrNull() ?: return
@@ -632,8 +660,9 @@ class PodsService : Service() {
                 val ticket = session.generation
                 serviceScope.launch(Dispatchers.Main) {
                     if (!session.current(address, ticket) || PodsRepository.state.value.aacpConnected) return@launch
-                    session.endReading()
-                    if (!session.manual) {
+                    val now = SystemClock.elapsedRealtime()
+                    session.endReading(now)
+                    if (!session.manual && !session.hasRecentWear(now)) {
                         audioJob?.cancel()
                         PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
                     }
