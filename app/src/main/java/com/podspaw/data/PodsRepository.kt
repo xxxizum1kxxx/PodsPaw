@@ -333,9 +333,7 @@ object PodsRepository {
 
     @Synchronized
     fun cycleListeningMode() {
-        val current = state.value
-        val from = current.listeningSync.pendingMode ?: current.visibleMode ?: current.listeningMode
-        val next = current.nextListeningMode(from) ?: return
+        val next = state.value.nextListeningMode() ?: return
         setListeningMode(next)
     }
 

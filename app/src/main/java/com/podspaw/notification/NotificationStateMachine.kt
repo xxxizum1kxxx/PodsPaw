@@ -3,6 +3,7 @@ package com.podspaw.notification
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.nextListeningMode
 import com.podspaw.ui.theme.modeStatusLabel
 import com.podspaw.data.visibleMode
 import com.podspaw.protocol.BatteryComponent
@@ -21,6 +22,8 @@ sealed interface NotificationActionEffect {
         val showActions: Boolean,
         val eqCustomName: String? = null,
         val modeStatus: Int? = null,
+        val session: Long? = null,
+        val canCycle: Boolean = false,
     ) : NotificationActionEffect
 
     data object ShowStandbyStatus : NotificationActionEffect
@@ -32,6 +35,28 @@ sealed interface NotificationActionEffect {
         val level: Int,
         val deviceName: String,
     ) : NotificationActionEffect
+}
+
+/** Use one snapshot for the text, the available actions and their immutable intent identities. */
+internal fun PodsUiState.liveStatus(
+    curve: TargetCurve?,
+    actions: Boolean,
+    customName: String?,
+): NotificationActionEffect.ShowLiveStatus {
+    val session = if (actions && !previewDemoMode) controlTarget?.session else null
+    return NotificationActionEffect.ShowLiveStatus(
+        deviceName = deviceName,
+        listeningMode = visibleMode ?: listeningMode,
+        modeStatus = modeStatusLabel,
+        leftBattery = leftBattery,
+        rightBattery = rightBattery,
+        caseBattery = caseBattery,
+        eqCurve = curve,
+        showActions = actions,
+        eqCustomName = customName,
+        session = session,
+        canCycle = session != null && nextListeningMode() != null,
+    )
 }
 
 /**
@@ -73,17 +98,7 @@ class NotificationStateMachine {
         val desiredLiveEffect: NotificationActionEffect = if (!liveStatusEnabled) {
             NotificationActionEffect.DismissLiveStatus
         } else if (isConnected) {
-            NotificationActionEffect.ShowLiveStatus(
-                deviceName = state.deviceName,
-                listeningMode = state.visibleMode ?: state.listeningMode,
-                modeStatus = state.modeStatusLabel,
-                leftBattery = state.leftBattery,
-                rightBattery = state.rightBattery,
-                caseBattery = state.caseBattery,
-                eqCurve = activeEqCurve,
-                showActions = liveActionsEnabled,
-                eqCustomName = activeEqCustomName,
-            )
+            state.liveStatus(activeEqCurve, liveActionsEnabled, activeEqCustomName)
         } else if (silentStandbyEnabled) {
             NotificationActionEffect.ShowStandbyStatus
         } else {

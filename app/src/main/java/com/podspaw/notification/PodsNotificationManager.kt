@@ -18,13 +18,8 @@ import com.podspaw.R
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsUiState
-import com.podspaw.ui.theme.modeStatusLabel
-import com.podspaw.data.visibleMode
-import com.podspaw.data.PodsRepository
 import com.podspaw.service.PodsService
 import com.podspaw.protocol.BatteryComponent
-import com.podspaw.protocol.BatteryReading
-import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.theme.formatBatterySummary
 import com.podspaw.ui.theme.localizedSimpleName
 
@@ -44,8 +39,8 @@ class PodsNotificationManager(private val context: Context) {
     private data class LiveRenderKey(
         val title: String,
         val body: String,
-        val showActions: Boolean,
-        val session: Long = PodsRepository.state.value.links.sessionId,
+        val session: Long? = null,
+        val canCycle: Boolean = false,
     )
 
     private var lastLiveKey: LiveRenderKey? = null
@@ -67,8 +62,7 @@ class PodsNotificationManager(private val context: Context) {
         openAppPendingIntent(requestCode = 5)
     }
 
-    private fun controlIntent(action: String, code: Int): PendingIntent {
-        val session = PodsRepository.state.value.links.sessionId
+    private fun controlIntent(action: String, code: Int, session: Long): PendingIntent {
         return PendingIntent.getBroadcast(
             context, code,
             Intent(action).setPackage(context.packageName).setIdentifier(session.toString())
@@ -145,17 +139,7 @@ class PodsNotificationManager(private val context: Context) {
         )
     }
 
-    private fun formatLiveStatus(
-        deviceName: String,
-        listeningMode: ListeningMode,
-        modeStatus: Int?,
-        leftBattery: BatteryReading,
-        rightBattery: BatteryReading,
-        caseBattery: BatteryReading,
-        eqCurve: TargetCurve?,
-        showActions: Boolean,
-        eqCustomName: String? = null,
-    ): LiveRenderKey {
+    private fun formatLiveStatus(effect: NotificationActionEffect.ShowLiveStatus): LiveRenderKey = with(effect) {
         val eqTag = when {
             eqCurve == null -> null
             !eqCustomName.isNullOrBlank() -> eqCustomName
@@ -168,13 +152,12 @@ class PodsNotificationManager(private val context: Context) {
             eqTag = eqTag,
             connectedFallback = context.getString(R.string.status_connected),
         )
-        return LiveRenderKey(title = title, body = body, showActions = showActions)
+        LiveRenderKey(title = title, body = body, session = session, canCycle = canCycle)
     }
 
     private fun formatStandbyStatus(): LiveRenderKey = LiveRenderKey(
         title = context.getString(R.string.app_name),
         body = context.getString(R.string.notif_standby_body),
-        showActions = false,
     )
 
     fun buildLiveNotification(
@@ -184,32 +167,18 @@ class PodsNotificationManager(private val context: Context) {
         activeEqCustomName: String? = null,
     ): Notification {
         val key = if (state.isConnected) {
-            formatLiveStatus(
-                deviceName = state.deviceName,
-                listeningMode = state.visibleMode ?: state.listeningMode,
-                modeStatus = state.modeStatusLabel,
-                leftBattery = state.leftBattery,
-                rightBattery = state.rightBattery,
-                caseBattery = state.caseBattery,
-                eqCurve = activeEqCurve,
-                showActions = showActions,
-                eqCustomName = activeEqCustomName,
-            )
+            formatLiveStatus(state.liveStatus(activeEqCurve, showActions, activeEqCustomName))
         } else {
             formatStandbyStatus()
         }
-        return buildLiveNotification(key.title, key.body, key.showActions)
+        return buildLiveNotification(key)
     }
 
-    fun buildLiveNotification(
-        title: String,
-        body: String,
-        showActions: Boolean,
-    ): Notification {
+    private fun buildLiveNotification(key: LiveRenderKey): Notification {
         val builder = NotificationCompat.Builder(context, CHANNEL_LIVE_STATUS)
             .setSmallIcon(R.drawable.ic_stat_podspaw)
-            .setContentTitle(title)
-            .setContentText(body)
+            .setContentTitle(key.title)
+            .setContentText(key.body)
             .setContentIntent(openLiveStatusPendingIntent)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -218,9 +187,11 @@ class PodsNotificationManager(private val context: Context) {
             .setSilent(true)
             .setShowWhen(false)
 
-        if (showActions) {
-            builder.addAction(0, context.getString(R.string.notif_action_anc), controlIntent(ACTION_CYCLE_ANC, 1))
-            builder.addAction(0, context.getString(R.string.notif_action_eq), controlIntent(ACTION_TOGGLE_EQ, 2))
+        key.session?.let { session ->
+            if (key.canCycle) {
+                builder.addAction(0, context.getString(R.string.notif_action_anc), controlIntent(ACTION_CYCLE_ANC, 1, session))
+            }
+            builder.addAction(0, context.getString(R.string.notif_action_eq), controlIntent(ACTION_TOGGLE_EQ, 2, session))
         }
         return builder.build()
     }
@@ -254,17 +225,7 @@ class PodsNotificationManager(private val context: Context) {
         showActions: Boolean = AppSettings.liveNotificationActions.value,
         activeEqCustomName: String? = null,
     ) {
-        lastLiveKey = formatLiveStatus(
-            deviceName = state.deviceName,
-            listeningMode = state.visibleMode ?: state.listeningMode,
-            modeStatus = state.modeStatusLabel,
-            leftBattery = state.leftBattery,
-            rightBattery = state.rightBattery,
-            caseBattery = state.caseBattery,
-            eqCurve = activeEqCurve,
-            showActions = showActions,
-            eqCustomName = activeEqCustomName,
-        )
+        lastLiveKey = formatLiveStatus(state.liveStatus(activeEqCurve, showActions, activeEqCustomName))
         liveNotificationDismissed = false
     }
 
@@ -287,7 +248,7 @@ class PodsNotificationManager(private val context: Context) {
     ) {
         if (key != lastLiveKey) {
             val notification = fallbackNotification
-                ?: buildLiveNotification(key.title, key.body, key.showActions)
+                ?: buildLiveNotification(key)
             try {
                 manager.notify(NOTIF_ID_LIVE_STATUS, notification)
                 lastLiveKey = key
@@ -330,17 +291,7 @@ class PodsNotificationManager(private val context: Context) {
                         stateMachine.invalidateLiveStatus()
                         continue
                     }
-                    val key = formatLiveStatus(
-                        deviceName = effect.deviceName,
-                        listeningMode = effect.listeningMode,
-                        modeStatus = effect.modeStatus,
-                        leftBattery = effect.leftBattery,
-                        rightBattery = effect.rightBattery,
-                        caseBattery = effect.caseBattery,
-                        eqCurve = effect.eqCurve,
-                        showActions = effect.showActions,
-                        eqCustomName = effect.eqCustomName,
-                    )
+                    val key = formatLiveStatus(effect)
                     postLiveNotificationIfChanged(manager, key, fallbackLiveNotification)
                 }
 

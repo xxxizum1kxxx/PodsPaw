@@ -120,18 +120,26 @@ class PodsService : Service() {
     private var isForeground = false
     @Volatile private var serviceDestroyed = false
 
-    private fun validAction(intent: Intent): Boolean =
-        PodsRepository.state.value.acceptsControl(intent.getLongExtra(EXTRA_SESSION, 0L))
+    private fun applyControl(intent: Intent, action: () -> Unit): Boolean {
+        val state = PodsRepository.state.value
+        if (!state.acceptsControl(intent.getLongExtra(EXTRA_SESSION, 0L))) return false
+        return PodsRepository.editIfCurrent(state.controlTarget, action)
+    }
+
+    private fun applyMode(intent: Intent) {
+        val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
+        if (code in 1..4) applyControl(intent) {
+            PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
+        }
+    }
 
     private val internalActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent == null || !validAction(intent)) return
+            if (intent == null) return
             when (intent.action) {
-                PodsNotificationManager.ACTION_CYCLE_ANC -> {
-                    PodsRepository.cycleListeningMode()
-                }
+                PodsNotificationManager.ACTION_CYCLE_ANC -> applyControl(intent, PodsRepository::cycleListeningMode)
                 PodsNotificationManager.ACTION_TOGGLE_EQ -> {
-                    PodsRepository.autoEq.toggleQuick()
+                    if (!applyControl(intent) { PodsRepository.autoEq.toggleQuick() }) return
                     val eqState = PodsRepository.autoEq.state.value
                     AppSettings.set(AppSettings.autoEqBypassed, eqState.bypassed)
                     if (eqState.enabled && !eqState.bypassed) {
@@ -139,12 +147,7 @@ class PodsService : Service() {
                     }
                     syncSurface()
                 }
-                ACTION_SET_MODE -> {
-                    val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
-                    if (validAction(intent) && code in 1..4) {
-                        PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
-                    }
-                }
+                ACTION_SET_MODE -> applyMode(intent)
             }
         }
     }
@@ -1031,12 +1034,7 @@ class PodsService : Service() {
             aacpClient.evaluateInitialConnectionState()
         } else null
         when (intent?.action) {
-            ACTION_SET_MODE -> {
-                val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
-                if (validAction(intent) && code in 1..4) {
-                    PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
-                }
-            }
+            ACTION_SET_MODE -> applyMode(intent)
             ACTION_CONNECT_DEVICE -> {
                 val device = extractBluetoothDevice(intent)
                 if (device != null && AppSettings.autoConnectEnabled.value) {

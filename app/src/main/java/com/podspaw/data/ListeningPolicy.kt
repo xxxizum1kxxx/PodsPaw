@@ -81,6 +81,9 @@ internal fun PodsUiState.canRequestMode(mode: ListeningMode): Boolean =
         ancRestriction?.blocks(mode) != true && supportsMode(mode)
 
 /** Use the original mask order, even when the current mode has just become unavailable. */
+internal fun PodsUiState.nextListeningMode(): ListeningMode? =
+    nextListeningMode(listeningSync.pendingMode ?: visibleMode ?: listeningMode)
+
 internal fun PodsUiState.nextListeningMode(from: ListeningMode): ListeningMode? {
     val modes = ListeningMode.entries
     val index = modes.indexOf(from)

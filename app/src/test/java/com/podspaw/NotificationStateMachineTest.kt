@@ -3,6 +3,11 @@ package com.podspaw
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.ListeningSync
+import com.podspaw.notification.liveStatus
+import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.EarDetectionState
 import com.podspaw.notification.NotificationActionEffect
 import com.podspaw.notification.NotificationStateMachine
 import com.podspaw.notification.formatLiveNotificationContent
@@ -17,6 +22,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotificationStateMachineTest {
+
+    private val controlled = PodsUiState(
+        connectionState = ConnectionState.CONNECTED, aacpConnected = true, deviceAddress = "A",
+        deviceName = "AirPods", links = BluetoothLinks(sessionId = 101L, music = true),
+        earDetection = EarDetectionState(true, true),
+        listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true),
+    )
+
+    @Test fun identicalLiveTextWithANewReaderReplacesTheButtonsExactlyOnce() {
+        val sm = NotificationStateMachine()
+        fun render(s: PodsUiState) = sm.evaluate(s, true, true, false, false, 15, null)
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>()
+        val first = render(controlled).single()
+        assertTrue(first.canCycle)
+        assertEquals(101L, first.session)
+        assertTrue(render(controlled).isEmpty())
+        val new = controlled.copy(links = controlled.links.copy(sessionId = 102L))
+        assertEquals(102L, render(new).single().session)
+        assertTrue(render(new).isEmpty())
+        assertEquals(101L, first.session)
+        assertNull(new.liveStatus(null, false, null).session)
+        assertNull(new.copy(aacpConnected = false).liveStatus(null, true, null).session)
+        assertNull(new.copy(previewDemoMode = true).liveStatus(null, true, null).session)
+    }
+
+    @Test fun unavailableListeningActionsNeverRemoveIndependentEqControls() {
+        val sm = NotificationStateMachine()
+        val stereo = controlled.copy(listeningMode = ListeningMode.TRANSPARENCY)
+        fun render(s: PodsUiState) = sm.evaluate(s, true, true, false, false, 15, null)
+            .filterIsInstance<NotificationActionEffect.ShowLiveStatus>().single()
+        assertTrue(render(stereo).canCycle)
+        val mono = render(stereo.copy(
+            earDetection = EarDetectionState(true, false),
+            controls = stereo.controls.copy(ancWithOneBud = false),
+        ))
+        assertFalse(mono.canCycle)
+        assertEquals(101L, mono.session)
+        val basic = stereo.copy(model = AirPodsModels.AirPods3).liveStatus(null, true, null)
+        assertFalse(basic.canCycle)
+        assertEquals(101L, basic.session)
+        assertTrue(render(stereo).canCycle)
+    }
 
     private fun bud(component: BatteryComponent, level: Int, status: BatteryStatus = BatteryStatus.NOT_CHARGING) =
         BatteryReading(component, level, status)
