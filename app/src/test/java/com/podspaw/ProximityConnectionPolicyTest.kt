@@ -43,7 +43,7 @@ class ProximityConnectionPolicyTest {
         // Even if an old wear sample reached the proxy before the position callback.
         assertTrue(session.observeWear(wearing(1_050), 1_150))
         assertFalse(session.mayRequestAudio(pending, 1_150, reader.bothInside))
-        session.begin("A", user = true)
+        session.begin("A", pressedAt = 0L)
         assertFalse(session.mayRequestAudio(pending, 1_155, reader.bothInside))
         reader.position(out = true, inside = false)
         assertTrue(reader.publish(false, false))
@@ -266,7 +266,7 @@ class ProximityConnectionPolicyTest {
         assertFalse(session.mayProbeOnReturn("A", closed, model, false))
         session.invalidate(stopAutomatic = true)
         assertFalse(session.mayProbeOnReturn("A", pending, model, false))
-        session.begin("A", user = true)
+        session.begin("A", pressedAt = 0L)
         assertFalse(session.mayProbeOnReturn("A", pending, model, false))
         assertTrue(session.requestAudio(1_000, false))
     }

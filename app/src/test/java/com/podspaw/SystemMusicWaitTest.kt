@@ -68,7 +68,7 @@ class SystemMusicWaitTest {
     @Test fun aResolvedOrRetiredAttemptHasNoLateButtonOrProfileQuery() = runTest {
         for (change in listOf<() -> Unit>(
             { session.resetAudio() }, { session.onPosition(false, true) },
-            { session.begin("B") }, { session.begin("A", user = true) },
+            { session.begin("B") }, { session.begin("A", pressedAt = 0L) },
             { session.suppressAutomatic(100) }, { session.musicDisconnected("A", 100, true) },
         )) {
             session.invalidate()

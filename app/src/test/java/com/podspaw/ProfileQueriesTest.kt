@@ -87,7 +87,7 @@ class ProfileQueriesTest {
     }
 
     @Test fun staleMusicCanBeCorrectedForTheSameButtonButNeverAfterAnInCaseReply() {
-        session.begin("A", user = true)
+        session.begin("A", pressedAt = 0L)
         val request = lookups.start(media, session, 1)!!
         assertNull(request.select(listOf("B"), "B"))
         assertFalse(session.requestAudio(2, connectedOrConnecting = true))
@@ -97,7 +97,7 @@ class ProfileQueriesTest {
         assertFalse(request.recheckButton(session, 4, previouslyConnected = false))
         session.onPosition(false, true)
         assertFalse(request.recheckButton(session, 5, previouslyConnected = true))
-        session.begin("B", user = true)
+        session.begin("B", pressedAt = 0L)
         assertFalse(request.recheckButton(session, 6, previouslyConnected = true))
     }
 

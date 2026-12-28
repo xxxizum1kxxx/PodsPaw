@@ -85,8 +85,8 @@ internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long, rea
         BudPosition.INSIDE -> false
         // The reader can publish OUTSIDE just before its main-thread position callback.
         // Keep a pending wear request valid across that handoff, without granting another one.
-        BudPosition.OUTSIDE -> manual || (state.aacpConnected && (outside || hasRecentWear(now)))
-        BudPosition.UNKNOWN -> manual || hasRecentWear(now)
+        BudPosition.OUTSIDE -> manualActive(now) || (state.aacpConnected && (outside || hasRecentWear(now)))
+        BudPosition.UNKNOWN -> manualActive(now) || hasRecentWear(now)
     }
 }
 
@@ -310,18 +310,24 @@ class PodsService : Service() {
     }
 
     private fun enabled() = !serviceDestroyed && !session.suppressed &&
-        (session.manual || AppSettings.autoConnectEnabled.value) && !PodsRepository.state.value.previewDemoMode
+        (session.manualActive(SystemClock.elapsedRealtime()) || AppSettings.autoConnectEnabled.value) &&
+        !PodsRepository.state.value.previewDemoMode
 
     @SuppressLint("MissingPermission")
-    private fun prepare(device: BluetoothDevice, manual: Boolean = false, musicConfirmed: Boolean = false): Boolean {
+    private fun prepare(device: BluetoothDevice, pressedAt: Long? = null, musicConfirmed: Boolean = false): Boolean {
         if (serviceDestroyed || PodsRepository.state.value.previewDemoMode || !hasBluetoothPermissions(this)) return false
         val address = device.address
         val links = PodsRepository.state.value.links
+        val manual = pressedAt != null
         if (!manual && !enabled()) return false
         if (!manual && session.target != null && session.target != address &&
             !session.canReplaceProbe(musicConfirmed, links.music || links.calls)
         ) return false
         if (!device.stillPaired()) return false
+        if (pressedAt != null) {
+            if (!session.acceptsButton(pressedAt, SystemClock.elapsedRealtime())) return false
+            cancelManualReconnectTimeout()
+        }
         if (session.target != address || manual) {
             audioJob?.cancel()
             idleJob?.cancel()
@@ -332,8 +338,9 @@ class PodsService : Service() {
                 mediaController.reset()
             }
             val renew = profileQueries.beforeSelection(session, SystemClock.elapsedRealtime())
-            if (manual) session.beginFromButton(address, aacpClient.activeDeviceAddress, PodsRepository.state.value)
-            else session.begin(address)
+            if (pressedAt != null) {
+                session.beginFromButton(address, aacpClient.activeDeviceAddress, PodsRepository.state.value, pressedAt)
+            } else session.begin(address)
             PodsRepository.selectTarget(address, runCatching { device.name }.getOrNull())
             PodsRepository.updateLinks {
                 it.copy(sessionId = SystemClock.elapsedRealtimeNanos(), caseDismissed = false, musicReleased = false)
@@ -444,6 +451,7 @@ class PodsService : Service() {
         if (!session.isCurrentSample(ticket, sample)) return trace("oldSession")
         val now = SystemClock.elapsedRealtime()
         val status = scan.atDelivery(now) ?: return trace("expiredAtDelivery")
+        expireManualReconnect(now)
         val before = PodsRepository.state.value
         if (session.target != null && session.target != status.address) return trace("otherDevice")
         // The deferred foreground check has received an actual scan. Normal read budgets now apply.
@@ -547,6 +555,7 @@ class PodsService : Service() {
     }
 
     private fun profilesChanged(address: String, profiles: Set<Int>) {
+        expireManualReconnect(SystemClock.elapsedRealtime())
         val device = resolveDevice(address) ?: return
         if (profiles.isEmpty() && session.target != address) return
         if (session.target != address && !prepare(device, musicConfirmed = BluetoothProfile.A2DP in profiles)) return
@@ -579,6 +588,7 @@ class PodsService : Service() {
         if (serviceDestroyed || session.suppressed || PodsRepository.state.value.previewDemoMode ||
             device.address != session.target
         ) return
+        expireManualReconnect(SystemClock.elapsedRealtime())
         session.onPosition(outside, bothInside)
         if (bothInside) {
             cancelManualReconnectTimeout()
@@ -715,26 +725,33 @@ class PodsService : Service() {
         }
     }
 
+    /** An elapsed deadline still applies when Android suspends the delayed callback in deep sleep. */
+    private fun expireManualReconnect(now: Long) {
+        if (!session.manual || session.manualActive(now)) return
+        cancelManualReconnectTimeout()
+        PodsRepository.updateLinks {
+            it.copy(requestingMusic = false, musicUnavailable = !it.music && it.position != BudPosition.INSIDE)
+        }
+        releaseIfIdle()
+    }
+
     @SuppressLint("MissingPermission")
-    private fun handleManualReconnect() {
+    private fun handleManualReconnect(pressedAt: Long) {
         val state = PodsRepository.state.value
         if (state.previewDemoMode || state.links.caseDismissed || state.links.position == BudPosition.INSIDE) return
-        cancelManualReconnectTimeout()
+        if (!session.acceptsButton(pressedAt, SystemClock.elapsedRealtime())) return
         val device = session.target?.let(::resolveDevice) ?: aacpClient.findPairedAirPods()
-        if (device == null || !BluetoothAacpClient.isAirPodsDevice(device) || !prepare(device, manual = true)) {
+        if (device == null || !BluetoothAacpClient.isAirPodsDevice(device) || !prepare(device, pressedAt)) {
             aacpClient.evaluateInitialConnectionState(session)
             return
         }
         val ticket = session.generation
         manualReconnectTimeoutJob = serviceScope.launch {
-            delay(BluetoothSession.MANUAL_TIMEOUT_MS)
+            delay((pressedAt + BluetoothSession.MANUAL_TIMEOUT_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
             if (!session.current(device.address, ticket)) return@launch
-            session.finishManual()
-            PodsRepository.updateLinks {
-                it.copy(requestingMusic = false, musicUnavailable = !it.music && it.position != BudPosition.INSIDE)
-            }
-            releaseIfIdle()
+            expireManualReconnect(SystemClock.elapsedRealtime())
         }
+        if (!session.manualActive(SystemClock.elapsedRealtime())) return
         readDevice(device, silent = false, explicitRequest = true)
         ensureAudio(device)
         // The music request already reads the actual profile before attempting a connect.
@@ -1116,9 +1133,11 @@ class PodsService : Service() {
             temporaryForeground = isForeground && !PodsRepository.state.value.isConnected
         }
         val first = !::aacpClient.isInitialized
+        val pressedAt = intent?.getLongExtra(EXTRA_PRESSED_AT, -1L) ?: -1L
+        val button = intent?.action == ACTION_RECONNECT && session.acceptsButton(pressedAt, SystemClock.elapsedRealtime())
         val eligible = start.mayInitialize(
             isForeground, widget, PodsRepository.state.value.previewDemoMode,
-            automatic = AppSettings.autoConnectEnabled.value, button = intent?.action == ACTION_RECONNECT,
+            automatic = AppSettings.autoConnectEnabled.value, button = button,
         )
         if (!hasBluetoothPermissions(this) || first && !eligible) {
             // A cold widget action has no owning reader. Never turn a stale tap into discovery.
@@ -1141,7 +1160,7 @@ class PodsService : Service() {
                 }
             }
             ACTION_RECONNECT -> {
-                handleManualReconnect()
+                if (button) handleManualReconnect(pressedAt)
             }
             ACTION_CHECK_ACTIVE_PROFILES,
             null,
@@ -1342,6 +1361,7 @@ class PodsService : Service() {
         private const val EXTRA_FOREGROUND_REQUIRED = "foreground_required"
         const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
         private const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
+        private const val EXTRA_PRESSED_AT = "reconnect_pressed_at"
         const val EXTRA_SESSION = "bluetooth_session"
         const val EXTRA_MODE_CODE = "mode_code"
         const val ACTION_CHECK_ACTIVE_PROFILES = "com.podspaw.action.CHECK_ACTIVE_PROFILES"
@@ -1400,6 +1420,7 @@ class PodsService : Service() {
 
         /** Only the dashboard and quick sheet's explicit connection buttons grant manual intent. */
         fun requestReconnect(context: Context) {
+            val pressedAt = SystemClock.elapsedRealtime()
             if (PodsRepository.state.value.previewDemoMode) return
             if (!hasBluetoothPermissions(context)) {
                 PodsRepository.onDisconnected(DisconnectReason.MISSING_PERMISSION)
@@ -1407,7 +1428,8 @@ class PodsService : Service() {
             }
             runCatching {
                 context.startService(
-                    Intent(context, PodsService::class.java).setAction(ACTION_RECONNECT),
+                    Intent(context, PodsService::class.java).setAction(ACTION_RECONNECT)
+                        .putExtra(EXTRA_PRESSED_AT, pressedAt),
                 )
             }.onFailure { t ->
                 DiagnosticsLog.log("Service", "requestReconnect skipped: ${t.javaClass.simpleName}")

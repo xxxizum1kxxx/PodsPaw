@@ -71,7 +71,7 @@ class SystemAudioConnectTest {
         val s = BluetoothSession()
         s.begin("a")
         assertFalse(AudioAttempt(s, "a", 0).canSuggestSettings(s, 1, true))
-        s.begin("a", user = true)
+        s.begin("a", pressedAt = 0L)
         assertTrue(s.requestAudio(2, false))
         val request = AudioAttempt(s, "a", 3)
         assertFalse(request.canSuggestSettings(s, 4, false))
@@ -79,7 +79,7 @@ class SystemAudioConnectTest {
         assertFalse(request.canSuggestSettings(s, 3 + BluetoothSession.QUERY_TIMEOUT_MS, true))
         s.onPosition(false, true)
         assertFalse(request.current(s, 5))
-        s.begin("a", user = true)
+        s.begin("a", pressedAt = 0L)
         assertFalse(request.canSuggestSettings(s, 6, true))
     }
 
@@ -87,7 +87,7 @@ class SystemAudioConnectTest {
         for (manual in listOf(true, false)) {
             val s = BluetoothSession()
             s.musicStartedConnecting("A", 100)
-            s.begin("A", user = manual)
+            s.begin("A", pressedAt = if (manual) 100L else null)
             if (!manual) s.onPosition(true, false)
             assertFalse(s.requestAudio(110, false))
             assertFalse(s.canSubmitMusic(111))
@@ -106,7 +106,7 @@ class SystemAudioConnectTest {
         assertFalse(s.requestAudio(25_000, false))
         assertTrue(s.requestAudio(25_001, false))
         s.musicStartedConnecting("A", 25_002)
-        s.begin("B", user = true)
+        s.begin("B", pressedAt = 25_002L)
         assertTrue(s.requestAudio(25_003, false))
     }
 
@@ -117,7 +117,7 @@ class SystemAudioConnectTest {
         s.onPosition(true, false)
         assertTrue(s.musicReleased)
         assertFalse(s.requestAudio(102, false))
-        s.begin("A", user = true)
+        s.begin("A", pressedAt = 0L)
         assertFalse(s.musicReleased)
         assertTrue(s.requestAudio(103, false))
     }
@@ -152,7 +152,7 @@ class SystemAudioConnectTest {
                 when (use) {
                     "returned" -> session.onPosition(false, true)
                     "otherTarget" -> session.begin("B")
-                    "manual" -> { session.begin("A", user = true); session.finishManual() }
+                    "manual" -> { session.begin("A", pressedAt = 0L); session.finishManual() }
                 }
             }
             session.musicConnected(100)
@@ -174,7 +174,7 @@ class SystemAudioConnectTest {
                 s.onPosition(true, false)
                 assertFalse(s.requestAudio(110 + it.toLong(), false))
             }
-            if (manual) s.begin("A", user = true) else {
+            if (manual) s.begin("A", pressedAt = 0L) else {
                 s.onPosition(false, true)
                 s.onPosition(true, false)
             }

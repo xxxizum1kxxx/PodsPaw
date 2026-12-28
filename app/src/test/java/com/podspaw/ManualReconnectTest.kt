@@ -4,7 +4,10 @@ import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BluetoothSession
+import com.podspaw.service.AudioAttempt
 import com.podspaw.service.beginFromButton
+import com.podspaw.service.mayRequestAudio
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,12 +18,58 @@ class ManualReconnectTest {
         links = BluetoothLinks(sessionId = 17L, position = BudPosition.OUTSIDE),
     )
 
+    @Test fun buttonAuthorityEndsAtTenSecondsEvenIfTheServiceTimerHasNotRun() {
+        val session = BluetoothSession()
+        session.begin("A", pressedAt = 4_000)
+        val unknown = PodsUiState(deviceAddress = "A")
+        assertFalse(session.mayRequestAudio(unknown, 3_999))
+        assertTrue(session.mayRequestAudio(unknown, 13_999))
+        assertTrue(session.requestAudio(13_999, false))
+        val late = AudioAttempt(session, "A", 13_999)
+        assertTrue(late.canSuggestSettings(session, 13_999, true))
+        assertTrue(session.canSubmitMusic(13_999))
+        assertFalse(session.mayRequestAudio(unknown, 14_000))
+        assertFalse(late.current(session, 14_000))
+        assertFalse(session.canSubmitMusic(14_000))
+        assertFalse(late.canSuggestSettings(session, 14_000, true))
+        assertFalse(session.requestAudio(18_000, false, retry = true))
+    }
+
+    @Test fun aLateAndroidFailureCannotStartAudioOnAnUnknownPositionWhileAsleep() {
+        for (time in listOf(9_999L, 10_000L, 11_000L)) {
+            val session = BluetoothSession()
+            session.musicStartedConnecting("A", 0)
+            session.begin("A", pressedAt = 0)
+            session.observeSystemMusic(100)
+            val allowed = time < 10_000L
+            assertEquals(allowed, session.musicDisconnected("A", time, wasConnecting = true))
+            assertEquals(allowed, session.requestAudio(time, false))
+            session.finishManual()
+            session.onPosition(true, false)
+            assertTrue(session.requestAudio(15_000, false))
+        }
+    }
+
+    @Test fun negativeFutureExpiredAndPreDisconnectButtonIntentsAreRejected() {
+        val session = BluetoothSession()
+        assertFalse(session.acceptsButton(-1, 0))
+        assertFalse(session.acceptsButton(1_000, 999))
+        assertTrue(session.acceptsButton(1_000, 10_999))
+        assertFalse(session.acceptsButton(1_000, 11_000))
+        session.begin("A")
+        session.suppressAutomatic(5_000)
+        assertFalse(session.acceptsButton(4_999, 5_100))
+        assertFalse(session.acceptsButton(5_000, 5_100))
+        assertTrue(session.acceptsButton(5_001, 5_100))
+        assertTrue(session.suppressed)
+    }
+
     @Test fun retryAudioOnTheSameLiveReaderDoesNotNeedAnotherPositionReport() {
         val session = BluetoothSession()
         session.begin("A")
         session.onPosition(true, false)
         session.releasedBySystem(0)
-        session.beginFromButton("A", "A", live)
+        session.beginFromButton("A", "A", live, pressedAt = 1_000L)
         assertTrue(session.outside)
         assertTrue(session.requestAudio(1_000, false))
         assertTrue(session.requestAudio(5_000, false, retry = true))
@@ -43,7 +92,7 @@ class ManualReconnectTest {
             val session = BluetoothSession()
             session.begin("A")
             session.onPosition(true, false)
-            session.beginFromButton("A", reader, state)
+            session.beginFromButton("A", reader, state, pressedAt = 1_000L)
             session.finishManual()
             assertFalse(session.outside)
             assertFalse(session.requestAudio(12_000, false))

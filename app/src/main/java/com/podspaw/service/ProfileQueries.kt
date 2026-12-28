@@ -23,7 +23,7 @@ internal class ProfileQueries {
             else BluetoothSession.select(eligible, address ?: preferred)
 
         fun recheckButton(session: BluetoothSession, now: Long, previouslyConnected: Boolean): Boolean =
-            profile == BluetoothProfile.A2DP && previouslyConnected && session.manual &&
+            profile == BluetoothProfile.A2DP && previouslyConnected && session.manualActive(now) &&
                 address != null && valid(session, now)
     }
 

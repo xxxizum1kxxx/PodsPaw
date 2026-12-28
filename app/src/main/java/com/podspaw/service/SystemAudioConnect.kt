@@ -10,11 +10,11 @@ internal class AudioAttempt(session: BluetoothSession, val address: String, priv
     private val manual = session.manual
 
     fun current(session: BluetoothSession, now: Long): Boolean =
-        session.current(address, ticket) && session.audioGeneration == audio &&
+        session.current(address, ticket) && session.audioGeneration == audio && (!manual || session.manualActive(now)) &&
             now - started in 0 until BluetoothSession.QUERY_TIMEOUT_MS
 
     fun canSuggestSettings(session: BluetoothSession, now: Long, visible: Boolean): Boolean =
-        visible && manual && session.manual && current(session, now)
+        visible && manual && current(session, now)
 }
 
 /**

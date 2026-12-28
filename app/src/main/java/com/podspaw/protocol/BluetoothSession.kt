@@ -6,8 +6,13 @@ internal class BluetoothSession {
         private set
     @Volatile var generation = 0L
         private set
-    var manual = false
-        private set
+    private var buttonAt: Long? = null
+    val manual: Boolean get() = buttonAt != null
+
+    fun manualActive(now: Long): Boolean = buttonAt?.let { freshButton(it, now) } == true
+
+    fun acceptsButton(pressedAt: Long, now: Long): Boolean =
+        pressedAt > disconnectedAt && freshButton(pressedAt, now)
     var suppressed = false
         private set
     var outside = false
@@ -33,13 +38,13 @@ internal class BluetoothSession {
     private var lastHint: Pair<String, Long>? = null
     private var disconnectedAt = -1L
 
-    fun begin(address: String, user: Boolean = false) {
-        if (target == address && !user) return
+    fun begin(address: String, pressedAt: Long? = null) {
+        if (target == address && pressedAt == null) return
         val pending = systemMusic?.takeIf { it.first == address }
         invalidate()
         target = address
         systemMusic = pending
-        manual = user
+        buttonAt = pressedAt
         suppressed = false
         consumedOpen = false
     }
@@ -50,7 +55,7 @@ internal class BluetoothSession {
         wear.clear()
         suppressed = stopAutomatic
         if (stopAutomatic) sawClose = false
-        manual = false
+        buttonAt = null
         outside = false
         usedWhileMusicConnected = false
         musicReleased = false
@@ -112,7 +117,7 @@ internal class BluetoothSession {
             usedWhileMusicConnected = false
             musicReleased = false
             // Returning to the case ends the user's earlier connect attempt, including late callbacks.
-            manual = false
+            buttonAt = null
             resetAudio(keepSystemAttempt = true)
         } else if (out) {
             outside = true
@@ -196,7 +201,8 @@ internal class BluetoothSession {
     }
 
     fun canSubmitMusic(now: Long): Boolean =
-        startedAt != null && !suppressed && !musicReleased && !waitingForMusic(now)
+        startedAt != null && !suppressed && !musicReleased && !waitingForMusic(now) &&
+            (!manual || manualActive(now))
 
     private fun justFailed(now: Long): Boolean =
         failedAt?.let { now - it in 0..LID_CLOSE_TIMEOUT_MS } == true
@@ -216,7 +222,9 @@ internal class BluetoothSession {
 
     /** Don't reclaim an established route on repeated reports of the same removal from the case. */
     fun releasedBySystem(now: Long, reportedOutside: Boolean = false) {
-        if (!manual && (usedWhileMusicConnected || outside || reportedOutside || hasRecentWear(now))) musicReleased = true
+        if (!manualActive(now) && (usedWhileMusicConnected || outside || reportedOutside || hasRecentWear(now))) {
+            musicReleased = true
+        }
         usedWhileMusicConnected = false
         resetAudio()
     }
@@ -230,7 +238,7 @@ internal class BluetoothSession {
         systemMusic = null
         if (!wasConnecting || !pending || suppressed || musicReleased) return false
         // Android can initiate a connection before either a position report or our first request.
-        val start = startedAt ?: return manual || outside || hasRecentWear(now)
+        val start = startedAt ?: return manualActive(now) || outside || hasRecentWear(now)
         if (manual || attempts != 1 || now - start < RETRY_MS) return false
         failedAt = now
         return true
@@ -245,7 +253,7 @@ internal class BluetoothSession {
         // The manual attempt can expire while the case is closed. The next removal
         // needs its own budget even if the first position report omits one earbud.
         if (manual && !outside) resetAudio(keepSystemAttempt = true)
-        manual = false
+        buttonAt = null
     }
 
     fun resetAudio(keepSystemAttempt: Boolean = false) {
@@ -262,6 +270,7 @@ internal class BluetoothSession {
         if (suppressed || musicReleased || target == null || connectedOrConnecting ||
             watchingSystemMusic || waitingForMusic(now)
         ) return false
+        if (manual && !manualActive(now)) return false
         if (!outside && !manual && !hasRecentWear(now)) return false
         val start = startedAt
         if (start == null) {
@@ -287,6 +296,9 @@ internal class BluetoothSession {
         const val SYSTEM_ATTEMPT_MS = 25_000L
         const val MANUAL_TIMEOUT_MS = 10_000L
         const val QUERY_TIMEOUT_MS = 1_500L
+
+        fun freshButton(pressedAt: Long, now: Long): Boolean =
+            pressedAt >= 0L && now >= pressedAt && now - pressedAt < MANUAL_TIMEOUT_MS
 
         fun select(candidates: Collection<String>, preferred: String?): String? {
             val valid = candidates.filter { it.isNotBlank() }

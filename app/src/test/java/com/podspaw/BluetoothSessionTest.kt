@@ -14,7 +14,7 @@ class BluetoothSessionTest {
         val session = BluetoothSession()
         session.begin("A")
         assertFalse(session.mayRequestAudio(data, 10))
-        session.begin("A", user = true)
+        session.begin("A", pressedAt = 0L)
         assertTrue(session.mayRequestAudio(data, 11))
         assertTrue(session.requestAudio(11, false))
         val beforeReturn = session.audioGeneration
@@ -39,7 +39,7 @@ class BluetoothSessionTest {
         assertFalse(s.current("a", old))
         s.invalidate(true)
         assertFalse(s.observeLid(true))
-        s.begin("a", user = true)
+        s.begin("a", pressedAt = 0L)
         assertTrue(s.requestAudio(0, false))
     }
 
@@ -74,7 +74,7 @@ class BluetoothSessionTest {
     @Test fun failedManualReadDoesNotSpendTheNextTakeOutAttempt() {
         // Pixel 10 Pro. A manual attempt failed before the case first advertised.
         val s = BluetoothSession()
-        s.begin("A", user = true)
+        s.begin("A", pressedAt = 0L)
         assertTrue(s.requestAudio(0, false))
         assertTrue(s.requestAudio(4_007, false, retry = true))
         s.endReading(8_000)
@@ -91,7 +91,7 @@ class BluetoothSessionTest {
 
     @Test fun finishingManualDoesNotRenewAttemptsForAnAlreadyOutsideBud() {
         val s = BluetoothSession()
-        s.begin("A", user = true)
+        s.begin("A", pressedAt = 0L)
         s.onPosition(out = true, bothInside = false)
         assertTrue(s.requestAudio(0, false))
         s.finishManual()
@@ -232,7 +232,7 @@ class BluetoothSessionTest {
         s.begin("B")
         s.suppressAutomatic(2)
         s.radioStopped(3)
-        s.begin("B", user = true)
+        s.begin("B", pressedAt = 4L)
         assertTrue(s.requestAudio(4, false))
     }
 
@@ -241,7 +241,7 @@ class BluetoothSessionTest {
         s.begin("A")
         s.endAutomatic()
         assertNull(s.target)
-        s.begin("A", user = true)
+        s.begin("A", pressedAt = 0L)
         s.endAutomatic()
         assertTrue(s.manual)
         s.suppressAutomatic(100)
