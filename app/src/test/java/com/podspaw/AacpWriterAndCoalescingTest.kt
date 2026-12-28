@@ -25,6 +25,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -215,6 +217,68 @@ class AacpWriterAndCoalescingTest {
             writer.detach()
         } finally {
             ioScope.cancel()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun trackedPacketsRejectStaleSessionsAndCheckValidityAtWriteTime() = runTest {
+        val writer = AacpPacketWriter(backgroundScope)
+        val output = ByteArrayOutputStream()
+        val failures = mutableListOf<Int>()
+        var valid = true
+        assertFalse(writer.enqueue(byteArrayOf(0), 8L, { failures += 0 }))
+        writer.attach(output, 8L)
+        assertFalse(writer.enqueue(byteArrayOf(1), 7L, { failures += 1 }))
+        assertTrue(writer.enqueue(byteArrayOf(2), 8L, { failures += 2 }, { valid }))
+        assertTrue(writer.enqueue(byteArrayOf(3), 8L, { failures += 3 }))
+        valid = false
+        runCurrent()
+        assertEquals(listOf(2), failures)
+        assertArrayEquals(byteArrayOf(3), output.toByteArray())
+        writer.detach()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun overflowReplacementAndDetachReportEachDiscardOnlyOnce() = runTest {
+        val writer = AacpPacketWriter(backgroundScope, capacity = 1)
+        val failures = mutableListOf<Int>()
+        writer.attach(ByteArrayOutputStream(), 1L)
+        assertTrue(writer.enqueue(byteArrayOf(1), 1L, { failures += 1 }))
+        assertTrue(writer.enqueue(byteArrayOf(2), 1L, { failures += 2 }))
+        assertEquals(listOf(1), failures)
+        writer.attach(ByteArrayOutputStream(), 2L)
+        assertEquals(listOf(1, 2), failures)
+        assertTrue(writer.enqueue(byteArrayOf(3), 2L, { failures += 3 }))
+        writer.detach()
+        runCurrent()
+        assertEquals(listOf(1, 2, 3), failures)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun writeAndFlushErrorsReportInFlightAndQueuedFailuresOnly() = runTest {
+        for (failOnFlush in listOf(false, true)) {
+            val failures = mutableListOf<Int>()
+            val errors = mutableListOf<Throwable>()
+            val error = IOException("disconnected")
+            val writer = AacpPacketWriter(backgroundScope, onWriteError = { errors += it })
+            writer.attach(object : OutputStream() {
+                override fun write(b: Int) {
+                    if (!failOnFlush) throw error
+                }
+
+                override fun flush() {
+                    if (failOnFlush) throw error
+                }
+            })
+            assertTrue(writer.enqueue(byteArrayOf(1), onFailure = { failures += 1 }))
+            assertTrue(writer.enqueue(byteArrayOf(2), onFailure = { failures += 2 }))
+            runCurrent()
+            assertEquals(listOf(error), errors)
+            assertEquals(listOf(1, 2), failures)
+            assertFalse(writer.isAttached)
         }
     }
 

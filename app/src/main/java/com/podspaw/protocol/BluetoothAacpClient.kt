@@ -329,7 +329,12 @@ class BluetoothAacpClient(
         cancel(deviceAddress = null, stopBle = true)
     }
 
-    fun send(packet: ByteArray): Boolean {
+    fun send(
+        packet: ByteArray,
+        generation: Long? = null,
+        onFailure: (() -> Unit)? = null,
+        stillValid: (() -> Boolean)? = null,
+    ): Boolean {
         if (packet.size >= 5 && packet[0] == AacpOpcodes.HEADER_BYTE_0) {
             when (val opcode = packet[4]) {
                 AacpOpcodes.CONTROL_COMMAND -> {
@@ -351,7 +356,7 @@ class BluetoothAacpClient(
                 }
             }
         }
-        return packetWriter.enqueue(packet)
+        return packetWriter.enqueue(packet, generation, onFailure, stillValid)
     }
 
     fun setHeadTracking(enabled: Boolean) {
@@ -432,7 +437,7 @@ class BluetoothAacpClient(
                     return false
                 }
                 aacpOut = out
-                packetWriter.attach(out)
+                packetWriter.attach(out, sessionToken)
             }
             if (sessionToken != activeSessionToken) return false
             headEngine.reset()

@@ -22,8 +22,20 @@ class AacpPacketWriter(
     private val capacity: Int = DEFAULT_QUEUE_CAPACITY,
     private val onWriteError: (Throwable) -> Unit = {},
 ) {
+    private class Packet(
+        val bytes: ByteArray,
+        val onFailure: (() -> Unit)?,
+        val stillValid: (() -> Boolean)?,
+    ) {
+        fun fail() {
+            // Channel cancellation and overflow require a non-throwing handler.
+            onFailure?.let { runCatching(it) }
+        }
+    }
+
     private class WriterSession(
-        val channel: Channel<ByteArray>,
+        val generation: Long,
+        val channel: Channel<Packet>,
         val job: Job,
     )
 
@@ -33,36 +45,47 @@ class AacpPacketWriter(
     val isAttached: Boolean
         get() = activeSession != null
 
-    fun attach(output: OutputStream) {
-        val channel = Channel<ByteArray>(
+    fun attach(output: OutputStream, generation: Long = 0L) {
+        val channel = Channel<Packet>(
             capacity = capacity,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
+            onUndeliveredElement = Packet::fail,
         )
         lateinit var newSession: WriterSession
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 for (packet in channel) {
-                    output.write(packet)
-                    output.flush()
+                    // Once dequeued, this item is no longer covered by onUndeliveredElement.
+                    try {
+                        if (activeSession !== newSession || packet.stillValid?.invoke() == false) {
+                            packet.fail()
+                            continue
+                        }
+                        output.write(packet.bytes)
+                        output.flush()
+                    } catch (t: Throwable) {
+                        packet.fail()
+                        throw t
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 onWriteError(t)
-            } finally {
-                channel.cancel()
-                synchronized(sessionLock) {
-                    if (activeSession === newSession) {
-                        activeSession = null
-                    }
-                }
             }
         }
-        newSession = WriterSession(channel = channel, job = job)
+        newSession = WriterSession(generation, channel, job)
         val previous = synchronized(sessionLock) {
             val old = activeSession
             activeSession = newSession
             old
+        }
+        // Also covers cancellation before the lazy coroutine enters its body.
+        job.invokeOnCompletion {
+            synchronized(sessionLock) {
+                if (activeSession === newSession) activeSession = null
+            }
+            channel.cancel()
         }
         previous?.let {
             it.channel.cancel()
@@ -71,9 +94,19 @@ class AacpPacketWriter(
         job.start()
     }
 
-    fun enqueue(packet: ByteArray): Boolean {
+    /**
+     * A false result reports rejection to the caller. For accepted packets [onFailure]
+     * reports later loss, invalidation or write failure. Both callbacks must be non-blocking.
+     */
+    fun enqueue(
+        packet: ByteArray,
+        generation: Long? = null,
+        onFailure: (() -> Unit)? = null,
+        stillValid: (() -> Boolean)? = null,
+    ): Boolean {
         val session = activeSession ?: return false
-        return session.channel.trySend(packet.copyOf()).isSuccess
+        if (generation != null && generation != session.generation) return false
+        return session.channel.trySend(Packet(packet.copyOf(), onFailure, stillValid)).isSuccess
     }
 
     fun detach() {
