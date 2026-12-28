@@ -1,0 +1,144 @@
+package com.podspaw
+
+import android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+import android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.BudPosition
+import com.podspaw.data.ConnectionState
+import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.EarDetectionState
+import com.podspaw.service.EarDetectionMediaController
+import com.podspaw.service.MediaPlayback
+import com.podspaw.service.MediaTarget
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** Drive the actual controller with a virtual main queue and no Android playback or volume changes. */
+class MediaControllerTest {
+    private val originalPause = AppSettings.caPauseMusic.value
+    private val originalAuto = AppSettings.earDetectionAutoPlayPause.value
+    private val originalPercent = AppSettings.caTargetVolumePercent.value
+    private val originalRelative = AppSettings.caRelativeVolume.value
+    private val owner = MediaTarget("A", 1)
+    private val both = EarDetectionState(leftInEar = true, rightInEar = true)
+    private val one = EarDetectionState(leftInEar = true)
+    private var state = PodsUiState(
+        connectionState = ConnectionState.CONNECTED, aacpConnected = true, deviceAddress = "A",
+        links = BluetoothLinks(music = true, routed = true, position = BudPosition.OUTSIDE, sessionId = 1),
+        earDetection = both,
+    )
+    private var selected = true
+    private val audio = FakePlayback()
+    private val controller = EarDetectionMediaController(audio, { state }) { selected && it == owner.address }
+
+    @Before fun start() {
+        AppSettings.set(AppSettings.caPauseMusic, false)
+        AppSettings.set(AppSettings.earDetectionAutoPlayPause, true)
+        AppSettings.set(AppSettings.caTargetVolumePercent, 50)
+        AppSettings.set(AppSettings.caRelativeVolume, true)
+        controller.establishBaseline(owner, both)
+    }
+
+    @After fun stop() {
+        AppSettings.set(AppSettings.caPauseMusic, originalPause)
+        AppSettings.set(AppSettings.earDetectionAutoPlayPause, originalAuto)
+        AppSettings.set(AppSettings.caTargetVolumePercent, originalPercent)
+        AppSettings.set(AppSettings.caRelativeVolume, originalRelative)
+    }
+
+    private class FakePlayback : MediaPlayback {
+        var time = 100L
+        var active = true
+        var level = 10
+        val keys = mutableListOf<Int>()
+        val steps = mutableListOf<Int>()
+        val queue = ArrayDeque<Pair<Runnable, Long>>()
+
+        override fun now() = time
+        override fun playing() = active
+        override fun dispatch(keyCode: Int): Boolean {
+            keys += keyCode
+            active = keyCode == KEYCODE_MEDIA_PLAY
+            return true
+        }
+        override fun volume() = level
+        override fun maxVolume() = 25
+        override fun setVolume(level: Int): Boolean {
+            steps += level
+            this.level = level
+            return true
+        }
+        override fun schedule(step: Runnable, delayMs: Long) { queue.addLast(step to delayMs) }
+        override fun cancel(step: Runnable) { queue.removeAll { it.first === step } }
+        fun next() {
+            val (runnable, delay) = queue.removeFirst()
+            time += delay
+            runnable.run()
+        }
+        fun drain() {
+            var remaining = 50
+            while (queue.isNotEmpty()) {
+                check(remaining-- > 0)
+                next()
+            }
+        }
+    }
+
+    private fun wear(ear: EarDetectionState) {
+        state = state.copy(earDetection = ear)
+        controller.onEarStateChanged(owner, ear)
+    }
+
+    private fun speech(start: Boolean) {
+        controller.onConversationAwarenessStatus(owner, if (start) 1 else 3)
+    }
+
+    @Test fun onePauseAndResumePerWearOrConversationTransition() {
+        wear(one)
+        wear(one)
+        wear(both)
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        speech(true)
+        speech(true)
+        speech(false)
+        speech(false)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY, KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+    }
+
+    @Test fun volumeStepsAreReversibleAndHonorAUserAdjustmentOrRouteChange() {
+        speech(true)
+        audio.drain()
+        assertEquals(listOf(9, 8, 7, 6, 5), audio.steps)
+        speech(false)
+        audio.drain()
+        assertEquals(10, audio.level)
+        speech(true)
+        audio.next()
+        audio.level = 6
+        audio.drain()
+        speech(false)
+        audio.drain()
+        assertEquals(6, audio.level)
+        speech(true)
+        audio.next()
+        selected = false
+        controller.reset()
+        audio.drain()
+        assertEquals(5, audio.level)
+        assertTrue(audio.keys.isEmpty())
+    }
+
+    @Test fun aCanceledStepAlreadyTakenByTheMainQueueCannotContinueDucking() {
+        speech(true)
+        audio.next()
+        val old = audio.queue.removeFirst().first
+        speech(false)
+        old.run()
+        audio.drain()
+        assertEquals(listOf(9, 10), audio.steps)
+    }
+}
