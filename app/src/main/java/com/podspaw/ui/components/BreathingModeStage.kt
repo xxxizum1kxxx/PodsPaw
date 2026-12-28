@@ -9,7 +9,9 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -250,30 +252,37 @@ fun BreathingModeStage(
                     }
                 },
         )
-        AnimatedContent(
-            targetState = modeLabel,
-            transitionSpec = {
-                (YoinMotion.fadeIn(YoinMotionRole.Expressive, YoinMotionSpeed.Fast) +
-                    YoinMotion.scaleIn(YoinMotionRole.Expressive, YoinMotionSpeed.Fast, initialScale = 0.9f))
-                    .togetherWith(
-                        YoinMotion.fadeOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast) +
-                            YoinMotion.scaleOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast, targetScale = 0.94f),
-                    )
-            },
-            label = "breathingStageLabel",
-        ) { label ->
+        val renderLabel: @Composable (String) -> Unit = { label ->
+            val type = MaterialTheme.typography
+            val style = if (size < 190.dp) type.titleLarge else type.headlineMedium
             Text(
                 text = label,
-                style = if (size < 190.dp) {
-                    MaterialTheme.typography.titleLarge
-                } else {
-                    MaterialTheme.typography.headlineMedium
-                },
+                modifier = Modifier.padding(horizontal = 8.dp),
+                style = style,
+                autoSize = TextAutoSize.StepBased(minFontSize = type.bodySmall.fontSize, maxFontSize = style.fontSize),
                 fontWeight = FontWeight.SemiBold,
                 color = contentColorState.value,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
             )
+        }
+        // Never keep an outgoing connection status over the new battery and controls.
+        if (!connected) {
+            renderLabel(modeLabel)
+        } else {
+            AnimatedContent(
+                targetState = modeLabel,
+                transitionSpec = {
+                    (YoinMotion.fadeIn(YoinMotionRole.Expressive, YoinMotionSpeed.Fast) +
+                        YoinMotion.scaleIn(YoinMotionRole.Expressive, YoinMotionSpeed.Fast, initialScale = 0.9f))
+                        .togetherWith(
+                            YoinMotion.fadeOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast) +
+                                YoinMotion.scaleOut(YoinMotionRole.Expressive, YoinMotionSpeed.Fast, targetScale = 0.94f),
+                        )
+                },
+                contentAlignment = Alignment.Center,
+                label = "breathingStageLabel",
+            ) { label -> renderLabel(label) }
         }
     }
 }

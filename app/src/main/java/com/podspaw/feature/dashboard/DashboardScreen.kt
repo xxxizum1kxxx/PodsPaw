@@ -302,7 +302,9 @@ fun DashboardScreen(
     val phoneScrollState = rememberScrollState()
     val hintScope = rememberCoroutineScope()
     val modeHint = remember(hintScope) { ModeHintState(hintScope) }
-    val caps = rememberPodsSlice { it.model.capabilities }
+    // The pinned header and the stage can enter composition on different frames.
+    val hero = rememberPodsSlice(PodsUiState::toHeroStageSlice)
+    val caps = hero.model.capabilities
     val smartAudioCaps = remember(caps) { supportedSmartAudioCapabilities(caps) }
 
     val setQuickEqEnabled: (Boolean) -> Unit = toggle@{ enabled ->
@@ -326,6 +328,7 @@ fun DashboardScreen(
                 .padding(horizontal = outerPadH),
         ) {
             CalmHomeHeader(
+                slice = hero,
                 compact = shortWindow,
                 modifier = Modifier.padding(
                     top = if (shortWindow) 2.dp else 6.dp,
@@ -345,7 +348,7 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
                     item(key = "stage") {
-                        CalmModeStageSection(compact = shortWindow, hint = modeHint, onOpenControls = onOpenOneBudSettings)
+                        CalmModeStageSection(hero, compact = shortWindow, hint = modeHint, onOpenControls = onOpenOneBudSettings)
                     }
                     item(key = "battery") { QuietBatterySection() }
                 }
@@ -384,6 +387,7 @@ fun DashboardScreen(
                 .statusBarsPadding(),
         ) {
             CalmHomeHeader(
+                slice = hero,
                 compact = false,
                 modifier = Modifier.padding(
                     start = 16.dp,
@@ -406,7 +410,7 @@ fun DashboardScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
             ) {
-                CalmModeStageSection(compact = false, hint = modeHint, onOpenControls = onOpenOneBudSettings)
+                CalmModeStageSection(hero, compact = false, hint = modeHint, onOpenControls = onOpenOneBudSettings)
                 QuietBatterySection()
                 QuickAutoEqRow(
                     onOpenEq = onOpenEq,
@@ -444,10 +448,10 @@ private fun openDashboardBluetoothSettings(context: Context) {
 /** H1 calm two-line header: one tiny connection dot + status text, then the device name. */
 @Composable
 private fun CalmHomeHeader(
+    slice: HeroStageSlice,
     compact: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val slice = rememberPodsSlice(PodsUiState::toHeroStageSlice)
     val scheme = MaterialTheme.colorScheme
     val richHaptics = rememberRichHaptics()
     val dotColor by animateColorAsState(
@@ -516,11 +520,15 @@ private fun CalmHomeHeader(
 
 /** S1 breathing mode stage floating directly on the page wash, plus mode controls / disconnected CTA. */
 @Composable
-private fun CalmModeStageSection(compact: Boolean, hint: ModeHintState, onOpenControls: () -> Unit) {
+private fun CalmModeStageSection(
+    slice: HeroStageSlice,
+    compact: Boolean,
+    hint: ModeHintState,
+    onOpenControls: () -> Unit,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isPreview = LocalPreviewPodsState.current != null
-    val slice = rememberPodsSlice(PodsUiState::toHeroStageSlice)
     if (!isPreview) {
         val status = stringResource(slice.status.label)
         LaunchedEffect(status) {

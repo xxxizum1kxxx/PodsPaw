@@ -626,6 +626,7 @@ private fun DashboardNearbyBatteryPreview() {
 }
 
 @Preview(name = "Case before reply", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Case before reply large text", widthDp = 400, heightDp = 866, fontScale = 1.3f, showBackground = true)
 @Preview(name = "Case before reply ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun DashboardCaseBeforeReplyPreview() {
