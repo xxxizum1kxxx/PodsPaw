@@ -148,6 +148,77 @@ class CaseReadIsolationTest {
         }
     }
 
+    @Test fun reopeningWhileTheAnsweredReaderIsStillAliveDoesNotStrandTheNextRead() {
+        enterCase(standby = false)
+        now += 30
+        assertFalse(session.observeLid(false))
+        repo.onBleProximityUpdate(scan(reliable = true))
+        assertTrue(session.closeReadIfDismissed(data))
+        now += 200
+        val open = scan(true, true)
+        assertTrue(session.observeLid(true))
+        repo.onBleProximityUpdate(open, discover = true)
+        assertFalse(session.closeReadIfDismissed(data))
+        // No new probe: the old socket has already replied and just stays open.
+        assertTrue(data.aacpConnected)
+        assertNull(session.reads.delayMs(now))
+        now += 100
+        endReader()
+        now += 10
+        assertFalse(session.observeLid(true))
+        session.reads.observe(scan(true, true), now, opening = false, worn = false, visible = true)
+        assertEquals(740L, session.reads.delayMs(now))
+        now += 740
+        assertTrue(session.reads.allowsHint(now - 1, now))
+        assertEquals(ReadIntent.OPEN, session.takeReadyRead("A", data, now, eligible = true, busy = false))
+        assertFalse(session.requestAudio(now, false))
+    }
+
+    @Test fun anOpeningSampledBeforeTeardownClearsTheClosureButCannotPayForAnotherRead() {
+        enterCase(standby = false)
+        session.observeLid(false)
+        session.reads.close()
+        now += 50
+        val opening = scan(true, true)
+        now += 10
+        endReader()
+        now += 10
+        assertTrue(session.observeLid(true))
+        session.reads.observe(opening, now, opening = true, worn = false, visible = true)
+        assertNull(session.reads.delayMs(now))
+        now += 10
+        session.reads.observe(scan(true, true), now, opening = false, worn = false, visible = true)
+        assertTrue(session.reads.consume(now))
+    }
+
+    @Test fun confirmedUseCanReleaseAContextClosedBeforeTheLastDirectReport() {
+        for (direct in listOf(false, true)) {
+            session.invalidate()
+            session.begin("A")
+            session.reads.close()
+            if (direct) session.onPosition(true, false) else {
+                val worn = scan().copy(leftCharging = false, rightCharging = false, leftInEar = true, rightInEar = true)
+                assertTrue(session.observeWear(worn, now))
+            }
+            assertNull(session.reads.delayMs(now))
+            session.reads.ended(now)
+            now += 800
+            assertTrue(session.reads.allowsHint(now - 1, now))
+        }
+    }
+
+    @Test fun aLidlessReadingAloneCannotReopenAClosedReader() {
+        enterCase(standby = false)
+        assertFalse(session.observeLid(false))
+        repo.onBleProximityUpdate(scan(reliable = true))
+        assertTrue(session.closeReadIfDismissed(data))
+        endReader()
+        now += 1_500
+        session.reads.observe(scan(), now, opening = false, worn = false, visible = true)
+        assertNull(session.reads.delayMs(now))
+        assertFalse(session.reads.allowsHint(now - 1, now))
+    }
+
     @Test fun aLateBatteryHintCanRecoverOnceUntilARealClose() {
         enterCase(standby = true)
         repo.onBleProximityUpdate(scan(), discover = true)

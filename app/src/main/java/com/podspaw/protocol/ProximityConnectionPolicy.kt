@@ -113,6 +113,12 @@ internal class ProximityReads {
         closed = true
     }
 
+    /** A verified opening or use may happen while a socket is already serving the current session.
+     * Forget only the closure. It never schedules a read, spends a retry or refreshes a sample. */
+    fun reopen() {
+        closed = false
+    }
+
     fun observe(
         status: BleProximityStatus,
         now: Long,

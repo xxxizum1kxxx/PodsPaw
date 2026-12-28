@@ -86,6 +86,7 @@ internal class BluetoothSession {
         sawClose = false
         if (consumedOpen || suppressed) return false
         consumedOpen = true
+        reads.reopen()
         return true
     }
 
@@ -93,7 +94,9 @@ internal class BluetoothSession {
         if (suppressed || target != status.address || outside ||
             (status.sampleMs ?: return false) <= disconnectedAt
         ) return false
-        return wear.observe(status, now)
+        val began = wear.observe(status, now)
+        if (began) reads.reopen()
+        return began
     }
 
     fun hasRecentWear(now: Long): Boolean = !suppressed && wear.fresh(now)
@@ -108,6 +111,7 @@ internal class BluetoothSession {
             resetAudio(keepSystemAttempt = true)
         } else if (out) {
             outside = true
+            reads.reopen()
         }
     }
 
