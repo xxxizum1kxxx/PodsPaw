@@ -1,9 +1,12 @@
 package com.podspaw
 
+import androidx.compose.animation.core.TargetBasedAnimation
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import com.podspaw.feature.controls.revealOneBudSetting
+import com.podspaw.ui.theme.YoinMotion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -16,6 +19,20 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class OneBudRevealTest {
+    @Test fun scrollProgressIsReadableOnLongAndShortListsWithoutOvershoot() {
+        for (pixels in listOf(160f, 1050f, 1900f)) {
+            val scroll = TargetBasedAnimation(
+                YoinMotion.settingsScrollSpring(pixels), Float.VectorConverter, 0f, pixels,
+            )
+            fun fractionAt(ms: Long) = scroll.getValueFromNanos(ms * 1_000_000L) / pixels
+            assertTrue(fractionAt(100) in 0.15f..0.35f)
+            assertTrue(fractionAt(250) in 0.60f..0.80f)
+            assertTrue(fractionAt(500) in 0.90f..0.99f)
+            assertTrue(scroll.durationNanos in 600_000_000L..1_000_000_000L)
+            assertEquals(1f, fractionAt(1_000), 0.001f)
+        }
+    }
+
     @Test fun waitForEntryAndTwoFramesThenWaitForScrollBeforeShowingTheMark() = runTest {
         val frames = BroadcastFrameClock()
         val settled = mutableStateOf(false)

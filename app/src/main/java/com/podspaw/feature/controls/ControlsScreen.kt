@@ -1,6 +1,7 @@
 package com.podspaw.feature.controls
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -167,6 +169,25 @@ internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSl
 internal fun ControlsVisibility.oneBudTargetIndex(requested: Boolean): Int? =
     if (requested && showAncToggles) 1 else null
 
+private suspend fun LazyListState.scrollToHearingGroup(target: Int) {
+    if (!canScrollForward) return
+    val layout = layoutInfo
+    val items = layout.visibleItemsInfo
+    val last = items.lastOrNull() ?: return
+    // In short windows only the preceding gestures group may have been laid out.
+    val offset = items.firstOrNull { it.index == target }?.offset
+        ?: items.firstOrNull { it.index == target - 1 }?.let { it.offset + it.size + layout.mainAxisItemSpacing }
+        ?: return
+    // Decelerate into the real end of a short list rather than hitting it at full speed.
+    val distance = if (last.index == layout.totalItemsCount - 1) {
+        minOf(offset, last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset)
+    } else offset
+    if (distance > 0) {
+        val pixels = distance.toFloat()
+        animateScrollBy(pixels, YoinMotion.settingsScrollSpring(pixels))
+    }
+}
+
 /** Let the destination arrive before moving its list. A user drag owns the scroll from then on. */
 internal suspend fun revealOneBudSetting(
     ready: () -> Boolean,
@@ -218,7 +239,7 @@ fun ControlsScreen(
             revealOneBudSetting(
                 ready = { settled && list.layoutInfo.totalItemsCount > target },
                 userScrolled = { list.isScrollInProgress || list.canScrollBackward },
-                scrollToGroup = { if (list.canScrollForward) list.animateScrollToItem(target) },
+                scrollToGroup = { list.scrollToHearingGroup(target) },
                 showHighlight = { visible ->
                     highlight.animateTo(if (visible) 1f else 0f, if (visible) enter else fade)
                 },

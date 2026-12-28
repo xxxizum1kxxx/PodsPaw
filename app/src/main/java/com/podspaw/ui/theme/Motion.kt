@@ -311,6 +311,14 @@ object YoinMotion {
     fun <T> smoothSpatialNoBounceSpec(): FiniteAnimationSpec<T> =
         spring(dampingRatio = SmoothRevealDamping, stiffness = SmoothRevealStiffness)
 
+    /** A readable, non-overshooting scroll. Scale the settling threshold with the travel. */
+    internal fun settingsScrollSpring(distancePx: Float): FiniteAnimationSpec<Float> =
+        spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = 100f,
+            visibilityThreshold = (distancePx * 0.003f).coerceAtLeast(0.5f),
+        )
+
     /** Critically damped spatial spring (`1.0f / 500f`) for opaque page push and commit-pop slides. */
     fun <T> pageTransitionSpring(): FiniteAnimationSpec<T> =
         spring(dampingRatio = PageTransitionDamping, stiffness = PageTransitionStiffness)
