@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.OutputStream
 
@@ -59,7 +60,10 @@ class AacpPacketWriter(
             try {
                 for (packet in channel) {
                     // Once dequeued, this item is no longer covered by onUndeliveredElement.
-                    if (activeSession !== newSession || runCatching { packet.stillValid?.invoke() }.getOrDefault(false) == false) {
+                    val valid = activeSession === newSession && isActive &&
+                        runCatching { packet.stillValid?.invoke() != false }.getOrDefault(false)
+                    // Validation can wait for repository state while the stream is retired.
+                    if (!valid || activeSession !== newSession || !isActive) {
                         packet.complete(PacketWriteOutcome.NOT_SENT)
                         continue
                     }

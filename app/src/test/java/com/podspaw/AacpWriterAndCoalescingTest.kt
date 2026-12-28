@@ -10,6 +10,7 @@ import com.podspaw.protocol.BluetoothAacpClient
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.PacketWriteOutcome
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -237,6 +238,43 @@ class AacpWriterAndCoalescingTest {
         assertEquals(listOf(2), failures)
         assertArrayEquals(byteArrayOf(3), output.toByteArray())
         writer.detach()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun retiringTheWriterDuringValidationDiscardsTheDequeuedPacketOnce() = runTest {
+        for (operation in listOf("detach", "replace", "cancel")) {
+            val owner = CoroutineScope(backgroundScope.coroutineContext + SupervisorJob())
+            try {
+                val writer = AacpPacketWriter(owner)
+                val old = ByteArrayOutputStream()
+                val next = ByteArrayOutputStream()
+                val results = mutableListOf<PacketWriteOutcome>()
+                writer.attach(old, 1)
+                assertTrue(writer.enqueueTracked(byteArrayOf(1), 1, { results += it }) {
+                    when (operation) {
+                        "detach" -> writer.detach()
+                        "replace" -> writer.attach(next, 2)
+                        "cancel" -> owner.cancel()
+                    }
+                    true
+                })
+                runCurrent()
+                assertEquals(operation, 0, old.size())
+                assertEquals(operation, listOf(PacketWriteOutcome.NOT_SENT), results)
+                if (operation == "replace") {
+                    assertTrue(writer.enqueueTracked(byteArrayOf(2), 2, { results += it }))
+                    runCurrent()
+                    assertArrayEquals(byteArrayOf(2), next.toByteArray())
+                    assertEquals(listOf(PacketWriteOutcome.NOT_SENT, PacketWriteOutcome.WRITTEN), results)
+                } else {
+                    assertFalse(writer.isAttached)
+                }
+            } finally {
+                owner.cancel()
+                runCurrent()
+            }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
