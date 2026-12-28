@@ -105,13 +105,18 @@ data class PodsUiState(
 ) {
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
 
+    val dataOnly: Boolean get() = aacpConnected && !isConnected
+
+    fun acceptsControl(session: Long): Boolean =
+        isConnected && aacpConnected && !previewDemoMode && links.sessionId != 0L && links.sessionId == session
+
     fun formatBatterySummary(
         leftLabel: String,
         rightLabel: String,
         caseLabel: String,
     ): String = buildList {
-        if (leftBattery.isAvailable) add("$leftLabel ${leftBattery.level}%")
-        if (rightBattery.isAvailable) add("$rightLabel ${rightBattery.level}%")
-        if (caseBattery.isAvailable) add("$caseLabel ${caseBattery.level}%")
+        if (leftBattery.isAvailable) add("$leftLabel ${leftBattery.percentage}")
+        if (rightBattery.isAvailable) add("$rightLabel ${rightBattery.percentage}")
+        if (caseBattery.isAvailable && !caseBattery.historical) add("$caseLabel ${caseBattery.percentage}")
     }.joinToString("  ")
 }

@@ -11,6 +11,7 @@ import android.widget.RemoteViews
 import com.podspaw.MainActivity
 import com.podspaw.QuickSettingsSheetActivity
 import com.podspaw.R
+import com.podspaw.ui.theme.connectionLabel
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
@@ -20,6 +21,7 @@ import com.podspaw.service.PodsService
 
 class BatteryWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        PodsRepository.refreshReadings()
         PodsWidgetUpdater.updateBatteryWidgets(context, manager, ids, PodsRepository.state.value)
     }
 }
@@ -93,7 +95,12 @@ object PodsWidgetUpdater {
         barViewId: Int,
         reading: BatteryReading,
     ) {
-        setTextViewText(pctViewId, if (reading.isAvailable) "${reading.level}%" else "—")
+        setTextViewText(pctViewId, reading.percentage)
+        setColorStateList(
+            pctViewId, "setTextColor",
+            if (reading.historical) R.color.widget_text_muted else R.color.widget_text_primary,
+        )
+        setViewVisibility(barViewId, if (reading.historical) View.INVISIBLE else View.VISIBLE)
         setViewVisibility(chargingViewId, if (reading.isAvailable && reading.isCharging) View.VISIBLE else View.GONE)
         setProgressBar(barViewId, 100, if (reading.isAvailable) reading.level else 0, false)
     }
@@ -105,6 +112,8 @@ object PodsWidgetUpdater {
                 req,
                 Intent(context, PodsService::class.java)
                     .setAction(PodsService.ACTION_SET_MODE)
+                    .setIdentifier(state.links.sessionId.toString())
+                    .putExtra(PodsService.EXTRA_SESSION, state.links.sessionId)
                     .putExtra(PodsService.EXTRA_MODE_CODE, mode.code.toInt()),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -120,7 +129,7 @@ object PodsWidgetUpdater {
 
         val rv = RemoteViews(context.packageName, R.layout.widget_noise_control).apply {
             setTextViewText(R.id.widget_nc_title, state.deviceName.ifBlank { context.getString(R.string.app_name) })
-            setTextViewText(R.id.widget_nc_status, context.getString(R.string.status_disconnected))
+            setTextViewText(R.id.widget_nc_status, context.getString(state.connectionLabel))
             setViewVisibility(R.id.widget_nc_status, if (state.isConnected) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.widget_nc_header, sheetPending)
             setOnClickPendingIntent(R.id.widget_nc_title, sheetPending)

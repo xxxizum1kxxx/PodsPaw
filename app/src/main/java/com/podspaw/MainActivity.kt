@@ -535,3 +535,32 @@ private fun LicensesSheetPreviewContainer(dark: Boolean) {
         }
     }
 }
+
+@Preview(name = "Open case", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardOpenCasePreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            connectionState = ConnectionState.DISCONNECTED,
+            bleLidOpen = true,
+            earDetection = EarDetectionState(leftInCase = true, rightInCase = true),
+        ),
+        dark = false,
+        tab = PodsTab.PODS,
+    )
+}
+
+@Preview(name = "Stale case", widthDp = 360, heightDp = 800, showBackground = true)
+@Composable
+private fun DashboardStaleCasePreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            rightBattery = BatteryReading(BatteryComponent.RIGHT, 80, BatteryStatus.NOT_CHARGING, approximate = true),
+            caseBattery = BatteryReading(BatteryComponent.CASE, 72, BatteryStatus.NOT_CHARGING, historical = true),
+        ),
+        dark = true,
+        tab = PodsTab.PODS,
+    )
+}

@@ -94,6 +94,9 @@ import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.ConnectionState
+import com.podspaw.ui.theme.connectionLabel
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
@@ -138,6 +141,9 @@ import kotlin.math.roundToInt
 
 @Immutable
 internal data class HeroStageSlice(
+    val statusLabel: Int,
+    val dataOnly: Boolean,
+    val pending: Boolean,
     val connectionState: ConnectionState,
     val isConnected: Boolean,
     val disconnectReason: DisconnectReason,
@@ -190,6 +196,9 @@ internal data class EntryPortalSlice(
 )
 
 internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice = HeroStageSlice(
+    statusLabel = connectionLabel,
+    dataOnly = dataOnly && !links.musicUnavailable && !links.requestingMusic,
+    pending = links.requestingMusic || (links.reading && !links.music && !links.calls),
     connectionState = connectionState,
     isConnected = isConnected,
     disconnectReason = disconnectReason,
@@ -390,23 +399,18 @@ private fun CalmHomeHeader(
     val slice = rememberPodsSlice(PodsUiState::toHeroStageSlice)
     val scheme = MaterialTheme.colorScheme
     val richHaptics = rememberRichHaptics()
-    val isConnecting = slice.connectionState == ConnectionState.CONNECTING
+    val isConnecting = slice.pending || slice.connectionState == ConnectionState.CONNECTING
     val dotColor by animateColorAsState(
         targetValue = when {
             slice.previewDemoMode -> scheme.tertiary
-            slice.isConnected -> Color(0xFF4CC38A)
+            slice.isConnected || slice.dataOnly -> Color(0xFF4CC38A)
             isConnecting -> scheme.secondary
             else -> scheme.outline
         },
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "headerDotColor",
     )
-    val statusText = when {
-        slice.previewDemoMode -> stringResource(R.string.status_demo)
-        slice.isConnected -> stringResource(R.string.status_connected)
-        isConnecting -> stringResource(R.string.status_connecting)
-        else -> stringResource(R.string.status_disconnected)
-    }
+    val statusText = stringResource(slice.statusLabel)
     val title = when {
         slice.deviceName.isNotBlank() -> slice.deviceName
         isConnecting -> stringResource(R.string.status_connecting)
@@ -530,7 +534,7 @@ private fun CalmModeStageSection(compact: Boolean) {
         }
     }
 
-    val isConnecting = slice.connectionState == ConnectionState.CONNECTING
+    val isConnecting = slice.pending || slice.connectionState == ConnectionState.CONNECTING
     val disconnectReason = when {
         slice.isConnected || isConnecting -> DisconnectReason.NONE
         !isPreview && !btGranted -> DisconnectReason.MISSING_PERMISSION
@@ -542,8 +546,7 @@ private fun CalmModeStageSection(compact: Boolean) {
         currentMode = slice.listeningMode,
     )
     val stageLabel = when {
-        isConnecting -> stringResource(R.string.status_connecting)
-        !slice.isConnected -> stringResource(R.string.status_disconnected)
+        !slice.isConnected -> stringResource(slice.statusLabel)
         else -> when (slice.listeningMode) {
             ListeningMode.OFF -> stringResource(R.string.mode_off)
             ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
@@ -554,6 +557,7 @@ private fun CalmModeStageSection(compact: Boolean) {
 
     val slotPhase = when {
         slice.isConnected && supportedModes.isNotEmpty() -> HeroSlotPhase.CONNECTED
+        slice.dataOnly -> HeroSlotPhase.DATA
         isConnecting -> HeroSlotPhase.CONNECTING
         else -> HeroSlotPhase.DISCONNECTED
     }
@@ -633,6 +637,12 @@ private fun CalmModeStageSection(compact: Boolean) {
                     label = "heroSlotPhase",
                 ) { phase ->
                     when (phase) {
+                        HeroSlotPhase.DATA -> Text(
+                            text = stringResource(R.string.audio_standby),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                         HeroSlotPhase.CONNECTED -> {
                             ModeControlStack(compact = tightHero)
                         }
@@ -682,10 +692,17 @@ private fun CalmModeStageSection(compact: Boolean) {
         }
 
         when (slotPhase) {
+            HeroSlotPhase.DATA -> Text(
+                text = stringResource(R.string.take_out_for_audio),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            )
             HeroSlotPhase.CONNECTED -> AdaptiveStrengthSliderStrip(compact = tightHero)
             HeroSlotPhase.CONNECTING -> {
                 Text(
-                    text = stringResource(R.string.connecting_desc),
+                    text = stringResource(if (slice.pending) slice.statusLabel else R.string.connecting_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -698,7 +715,12 @@ private fun CalmModeStageSection(compact: Boolean) {
             }
             HeroSlotPhase.DISCONNECTED -> {
                 Text(
-                    text = guidanceText,
+                    text = when (slice.statusLabel) {
+                        R.string.status_audio_failed -> stringResource(R.string.check_music_output)
+                        R.string.status_audio_ready, R.string.status_nearby, R.string.status_calls_ready ->
+                            stringResource(slice.statusLabel)
+                        else -> guidanceText
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -714,6 +736,7 @@ private fun CalmModeStageSection(compact: Boolean) {
 }
 
 private enum class HeroSlotPhase {
+    DATA,
     DISCONNECTED,
     CONNECTING,
     CONNECTED,
@@ -970,11 +993,13 @@ private fun QuietBatteryColumn(
         label = "quietBatteryLevel",
     )
     val fillColor = when {
+        reading.historical -> scheme.onSurfaceVariant.copy(alpha = 0.44f)
         !reading.isAvailable -> scheme.nestedControlContainerColor(dark)
         level <= 15 -> scheme.error
         else -> scheme.primary
     }
-    Column(modifier = modifier) {
+    val history = stringResource(R.string.last_case_level)
+    Column(modifier = if (reading.historical) modifier.semantics { stateDescription = history } else modifier) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
@@ -987,16 +1012,16 @@ private fun QuietBatteryColumn(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = if (reading.isAvailable) "$level" else "—",
+                text = reading.percentage.removeSuffix("%"),
                 style = MaterialTheme.typography.headlineSmall.withTabularFigures(),
                 fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
+                color = if (reading.historical) scheme.onSurfaceVariant.copy(alpha = 0.68f) else scheme.onSurface,
             )
             if (reading.isAvailable) {
                 Text(
                     text = "%",
                     style = MaterialTheme.typography.labelSmall.withTabularFigures(),
-                    color = scheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant.copy(alpha = if (reading.historical) 0.68f else 1f),
                     modifier = Modifier.padding(bottom = 3.dp),
                 )
             }

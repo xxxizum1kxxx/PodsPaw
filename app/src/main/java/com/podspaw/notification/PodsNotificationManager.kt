@@ -18,6 +18,8 @@ import com.podspaw.R
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.PodsRepository
+import com.podspaw.service.PodsService
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.ListeningMode
@@ -41,6 +43,7 @@ class PodsNotificationManager(private val context: Context) {
         val title: String,
         val body: String,
         val showActions: Boolean,
+        val session: Long = PodsRepository.state.value.links.sessionId,
     )
 
     private var lastLiveKey: LiveRenderKey? = null
@@ -62,20 +65,12 @@ class PodsNotificationManager(private val context: Context) {
         openAppPendingIntent(requestCode = 5)
     }
 
-    private val cycleAncPendingIntent: PendingIntent by lazy {
-        PendingIntent.getBroadcast(
-            context,
-            1,
-            Intent(ACTION_CYCLE_ANC).setPackage(context.packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
-
-    private val toggleEqPendingIntent: PendingIntent by lazy {
-        PendingIntent.getBroadcast(
-            context,
-            2,
-            Intent(ACTION_TOGGLE_EQ).setPackage(context.packageName),
+    private fun controlIntent(action: String, code: Int): PendingIntent {
+        val session = PodsRepository.state.value.links.sessionId
+        return PendingIntent.getBroadcast(
+            context, code,
+            Intent(action).setPackage(context.packageName).setIdentifier(session.toString())
+                .putExtra(PodsService.EXTRA_SESSION, session),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
@@ -220,8 +215,8 @@ class PodsNotificationManager(private val context: Context) {
             .setShowWhen(false)
 
         if (showActions) {
-            builder.addAction(0, context.getString(R.string.notif_action_anc), cycleAncPendingIntent)
-            builder.addAction(0, context.getString(R.string.notif_action_eq), toggleEqPendingIntent)
+            builder.addAction(0, context.getString(R.string.notif_action_anc), controlIntent(ACTION_CYCLE_ANC, 1))
+            builder.addAction(0, context.getString(R.string.notif_action_eq), controlIntent(ACTION_TOGGLE_EQ, 2))
         }
         return builder.build()
     }

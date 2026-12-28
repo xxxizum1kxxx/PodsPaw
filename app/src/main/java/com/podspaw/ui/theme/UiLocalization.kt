@@ -12,27 +12,56 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.RomCompatibilityReason
 
+@get:StringRes
+val PodsUiState.connectionLabel: Int
+    get() = when {
+        previewDemoMode -> R.string.status_demo
+        isConnected -> R.string.status_connected
+        links.music -> R.string.status_audio_ready
+        links.requestingMusic -> R.string.status_audio_pending
+        links.musicUnavailable -> R.string.status_audio_failed
+        aacpConnected -> R.string.status_data_ready
+        links.calls -> R.string.status_calls_ready
+        links.reading -> R.string.status_reading
+        links.discovered -> R.string.status_nearby
+        connectionState == com.podspaw.data.ConnectionState.CONNECTING -> R.string.status_connecting
+        else -> R.string.status_disconnected
+    }
+
 fun formatBatterySummary(
     context: Context,
     left: BatteryReading,
     right: BatteryReading,
     case: BatteryReading,
 ): String = buildList {
-    if (left.isAvailable) add("${context.getString(R.string.battery_left_short)} ${left.level}%")
-    if (right.isAvailable) add("${context.getString(R.string.battery_right_short)} ${right.level}%")
-    if (case.isAvailable) add("${context.getString(R.string.battery_case_short)} ${case.level}%")
+    if (left.isAvailable) add("${context.getString(R.string.battery_left_short)} ${left.percentage}")
+    if (right.isAvailable) add("${context.getString(R.string.battery_right_short)} ${right.percentage}")
+    if (case.isAvailable && !case.historical) add("${context.getString(R.string.battery_case_short)} ${case.percentage}")
 }.joinToString("  ")
 
 fun PodsUiState.localizedBatterySummary(context: Context): String =
     formatBatterySummary(context, leftBattery, rightBattery, caseBattery)
 
 @Composable
-fun PodsUiState.localizedBatterySummary(): String =
-    formatBatterySummary(
-        leftLabel = stringResource(R.string.battery_left_short),
-        rightLabel = stringResource(R.string.battery_right_short),
-        caseLabel = stringResource(R.string.battery_case_short),
-    )
+fun PodsUiState.localizedBatterySummary(): androidx.compose.ui.text.AnnotatedString {
+    val left = stringResource(R.string.battery_left_short)
+    val right = stringResource(R.string.battery_right_short)
+    val box = stringResource(R.string.battery_case_short)
+    val muted = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
+    return androidx.compose.ui.text.buildAnnotatedString {
+        if (leftBattery.isAvailable) append("$left ${leftBattery.percentage}")
+        if (rightBattery.isAvailable) {
+            if (length > 0) append("  ")
+            append("$right ${rightBattery.percentage}")
+        }
+        if (length > 0 || caseBattery.isAvailable) {
+            if (length > 0) append("  ")
+            if (caseBattery.historical) pushStyle(androidx.compose.ui.text.SpanStyle(color = muted))
+            append("$box ${caseBattery.percentage}")
+            if (caseBattery.historical) pop()
+        }
+    }
+}
 
 @StringRes
 fun RomCompatibilityReason.labelRes(): Int = when (this) {

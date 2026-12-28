@@ -119,6 +119,7 @@ data class BatteryReading(
     val approximate: Boolean = false,
     val historical: Boolean = false,
 ) {
+    val percentage: String get() = if (!isAvailable) "—" else (if (approximate) "≈" else "") + "$level%"
     val isAvailable: Boolean get() = status != BatteryStatus.DISCONNECTED && level in 0..100
     val isCharging: Boolean get() = !historical && (status == BatteryStatus.CHARGING || status == BatteryStatus.OPTIMIZED_CHARGING)
     val isOptimizedCharging: Boolean get() = status == BatteryStatus.OPTIMIZED_CHARGING

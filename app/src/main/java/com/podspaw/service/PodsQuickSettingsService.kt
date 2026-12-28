@@ -8,6 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.podspaw.QuickSettingsSheetActivity
 import com.podspaw.R
+import com.podspaw.ui.theme.connectionLabel
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.notification.localizedLabel
@@ -50,7 +51,7 @@ class PodsQuickSettingsService : TileService() {
                 PodsRepository.cycleListeningMode()
             }
         } else {
-            PodsService.requestReconnect(this)
+            if (!PodsRepository.state.value.dataOnly) PodsService.requestReconnect(this)
             launchQuickSettingsSheet()
         }
         updateTile()
@@ -84,7 +85,7 @@ class PodsQuickSettingsService : TileService() {
         tile.label = getString(R.string.qs_tile_anc_label)
         if (!state.isConnected) {
             tile.state = Tile.STATE_INACTIVE
-            tile.subtitle = getString(R.string.status_disconnected)
+            tile.subtitle = getString(state.connectionLabel)
         } else {
             tile.state = if (state.listeningMode == ListeningMode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
             tile.subtitle = state.listeningMode.localizedLabel(this)

@@ -84,9 +84,13 @@ class PodsService : Service() {
     private var isForeground = false
     @Volatile private var serviceDestroyed = false
 
+    private fun validAction(intent: Intent): Boolean =
+        PodsRepository.state.value.acceptsControl(intent.getLongExtra(EXTRA_SESSION, 0L))
+
     private val internalActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.action) {
+            if (intent == null || (intent.action != ACTION_RECONNECT && !validAction(intent))) return
+            when (intent.action) {
                 PodsNotificationManager.ACTION_CYCLE_ANC -> {
                     PodsRepository.cycleListeningMode()
                 }
@@ -101,7 +105,7 @@ class PodsService : Service() {
                 }
                 ACTION_SET_MODE -> {
                     val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
-                    if (code in 1..4) {
+                    if (validAction(intent) && code in 1..4) {
                         PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
                     }
                 }
@@ -677,7 +681,7 @@ class PodsService : Service() {
                     return START_NOT_STICKY
                 }
                 val code = intent.getIntExtra(EXTRA_MODE_CODE, -1)
-                if (code in 1..4) {
+                if (validAction(intent) && code in 1..4) {
                     PodsRepository.setListeningMode(ListeningMode.fromCode(code.toByte()))
                 }
             }
@@ -875,6 +879,7 @@ class PodsService : Service() {
         private const val EXTRA_STARTED_FROM_BACKGROUND = "started_from_background"
         const val ACTION_SET_MODE = "com.podspaw.action.SET_MODE"
         const val ACTION_RECONNECT = "com.podspaw.action.RECONNECT"
+        const val EXTRA_SESSION = "bluetooth_session"
         const val EXTRA_MODE_CODE = "mode_code"
         const val ACTION_CHECK_ACTIVE_PROFILES = "com.podspaw.action.CHECK_ACTIVE_PROFILES"
         const val ACTION_CONNECT_DEVICE = "com.podspaw.action.CONNECT_DEVICE"

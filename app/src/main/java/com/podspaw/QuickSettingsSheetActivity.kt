@@ -60,6 +60,7 @@ import com.podspaw.ui.theme.ContinuousRoundedCornerShape
 import com.podspaw.ui.theme.PodsTheme
 import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.localizedBatterySummary
+import com.podspaw.ui.theme.connectionLabel
 import com.podspaw.ui.theme.localizedFriendlyName
 import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.podsIsDark
@@ -176,15 +177,17 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     )
                                     Surface(shape = CircleShape, color = scheme.surfaceContainerHighest) {
                                         Text(
-                                            text = stringResource(R.string.status_disconnected),
+                                            text = stringResource(state.connectionLabel),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = scheme.onSurfaceVariant,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                         )
                                     }
                                 }
+                                val readings = state.localizedBatterySummary()
+                                if (readings.isNotBlank()) Text(readings, style = MaterialTheme.typography.bodyMedium)
                                 Text(
-                                    text = stringResource(R.string.qs_disconnected_hint),
+                                    text = stringResource(if (state.dataOnly) R.string.take_out_for_audio else R.string.qs_disconnected_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -197,7 +200,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Text(
-                                            text = stringResource(R.string.qs_action_reconnect),
+                                            text = stringResource(if (state.dataOnly) R.string.action_connect_audio else R.string.qs_action_reconnect),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )

@@ -72,6 +72,18 @@ class BluetoothSessionTest {
         assertFalse(s.observeLid(true))
     }
 
+    @Test fun staleActionsCannotChangeAnotherDeviceOrReadOnlySession() {
+        val ready = com.podspaw.data.PodsUiState(
+            connectionState = com.podspaw.data.ConnectionState.CONNECTED,
+            links = com.podspaw.data.BluetoothLinks(sessionId = 7, music = true),
+            aacpConnected = true,
+        )
+        assertTrue(ready.acceptsControl(7))
+        assertFalse(ready.acceptsControl(6))
+        assertFalse(ready.copy(connectionState = com.podspaw.data.ConnectionState.DISCONNECTED).acceptsControl(7))
+        assertFalse(ready.copy(previewDemoMode = true).acceptsControl(7))
+    }
+
     @Test fun missingEarDoesNotMeanOutOfCase() {
         val payload = byteArrayOf(3, 2)
         val ear = requireNotNull(AacpPacketCodec.decodeEarDetection(payload))

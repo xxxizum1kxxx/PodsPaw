@@ -99,7 +99,7 @@ class NotificationStateMachine {
         val resetLevel = (threshold + HYSTERESIS_PERCENT).coerceAtMost(95)
         val buds = listOf(state.leftBattery, state.rightBattery)
         for (reading in buds) {
-            if (!reading.isAvailable) continue
+            if (!reading.isAvailable || reading.historical) continue
             if (reading.isCharging || reading.level >= resetLevel) {
                 alertedComponents.remove(reading.component)
                 continue
