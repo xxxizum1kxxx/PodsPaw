@@ -21,8 +21,7 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.MediaRoute2Info
-import android.media.MediaRouter2
+import android.media.MediaRouter
 import android.media.audiofx.AudioEffect
 import android.os.BatteryManager
 import android.os.Build
@@ -816,8 +815,8 @@ class PodsService : Service() {
         } else {
             // On Android 12 verify both the selected route type and a single matching output.
             runCatching {
-                val selected = MediaRouter2.getInstance(this).systemController.selectedRoutes
-                if (selected.singleOrNull()?.type != MediaRoute2Info.TYPE_BLUETOOTH_A2DP) emptyList()
+                val selected = getSystemService(MediaRouter::class.java)?.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO)
+                if (selected?.deviceType != MediaRouter.RouteInfo.DEVICE_TYPE_BLUETOOTH) emptyList()
                 else listOfNotNull(audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                     .singleOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP })
             }.getOrElse { emptyList() }
