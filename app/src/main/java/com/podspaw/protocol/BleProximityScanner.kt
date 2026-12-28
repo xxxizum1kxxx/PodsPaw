@@ -11,6 +11,7 @@ import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import com.podspaw.data.DiagnosticsLog
 import java.util.Base64
 
@@ -164,8 +165,10 @@ class BleProximityScanner(
     @Synchronized
     fun forget(address: String) {
         if (owner == address) select(null)
-        context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE).edit()
-            .remove("IRK:$address").remove("ENC_KEY:$address").apply()
+        context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE).edit {
+            remove("IRK:$address")
+            remove("ENC_KEY:$address")
+        }
     }
 
     @Synchronized
@@ -188,17 +191,21 @@ class BleProximityScanner(
     @Synchronized
     fun setProximityKeys(address: String, irkBytes: ByteArray?, encKeyBytes: ByteArray?) {
         if (owner != address) return
-        val sp = context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE).edit()
-        if (irkBytes != null) {
-            if (irk?.contentEquals(irkBytes) != true) trustedAddresses.clear()
-            irk = irkBytes
-            sp.putString("IRK:$address", Base64.getEncoder().encodeToString(irkBytes))
+        context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE).edit {
+            if (irkBytes != null) {
+                if (irk != null && irk?.contentEquals(irkBytes) != true) {
+                    trustedAddresses.clear()
+                    encKey = null
+                    remove("ENC_KEY:$address")
+                }
+                irk = irkBytes
+                putString("IRK:$address", Base64.getEncoder().encodeToString(irkBytes))
+            }
+            if (encKeyBytes != null) {
+                encKey = encKeyBytes
+                putString("ENC_KEY:$address", Base64.getEncoder().encodeToString(encKeyBytes))
+            }
         }
-        if (encKeyBytes != null) {
-            encKey = encKeyBytes
-            sp.putString("ENC_KEY:$address", Base64.getEncoder().encodeToString(encKeyBytes))
-        }
-        sp.apply()
     }
 
     @SuppressLint("MissingPermission")

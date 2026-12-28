@@ -46,7 +46,7 @@ object DiagnosticsLog {
         if (entries.size >= MAX_ENTRIES) entries.removeFirst()
         entries.addLast(line)
         _lines.value = entries.toList()
-        runCatching { Log.d("PodsPawDiag", "[$tag] $message") }
+        runCatching { Log.d("PodsPawDiag", line) }
     }
 
     @Synchronized
