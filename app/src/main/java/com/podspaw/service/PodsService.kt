@@ -487,8 +487,9 @@ class PodsService : Service() {
             ) {
                 if (!session.manual) {
                     session.onPosition(out = false, bothInside = true)
+                    audioJob?.cancel()
+                    audioBlocked = false
                     if (current.links.requestingMusic || current.links.musicReleased || current.links.musicUnavailable) {
-                        audioJob?.cancel()
                         PodsRepository.updateLinks {
                             it.copy(requestingMusic = false, musicUnavailable = false, musicReleased = false)
                         }
@@ -596,9 +597,13 @@ class PodsService : Service() {
     private fun ensureAudio(device: BluetoothDevice) {
         if (!mayRequestAudio() || !enabled() || audioBlocked || PodsRepository.state.value.links.music) return
         val now = SystemClock.elapsedRealtime()
-        val pending = session.pendingSystemDeadline
-        if (pending != null && now <= pending) {
-            if (audioJob?.isActive != true) {
+        val pending = session.observeSystemMusic(now)
+        if (pending != null) {
+            // Handler delays pause in deep sleep. A fresh report can reach us before the timer.
+            if (now >= pending) {
+                audioJob?.cancel()
+                markMusicUnavailable()
+            } else if (audioJob?.isActive != true) {
                 val wait = SystemMusicWait(session, device.address, pending)
                 audioJob = serviceScope.launch {
                     wait.observe(
@@ -607,10 +612,7 @@ class PodsService : Service() {
                             enabled() && !audioBlocked && !PodsRepository.state.value.links.music && mayRequestAudio()
                         },
                         query = { queryProfile(BluetoothProfile.A2DP, targetOnly = true) },
-                        onUnconfirmed = {
-                            audioBlocked = true
-                            PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = true) }
-                        },
+                        onUnconfirmed = ::markMusicUnavailable,
                     )
                 }
             }
@@ -636,6 +638,11 @@ class PodsService : Service() {
             }
         }
         requestA2dpConnect(device)
+    }
+
+    private fun markMusicUnavailable() {
+        audioBlocked = true
+        PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = true) }
     }
 
     private fun cancelManualReconnectTimeout() {
@@ -693,8 +700,7 @@ class PodsService : Service() {
                 return@withProfile
             }
             if (!current() || !mayRequestAudio() || PodsRepository.state.value.links.music) return@withProfile
-            audioBlocked = true
-            PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = true) }
+            markMusicUnavailable()
             if (attempt.canSuggestSettings(session, SystemClock.elapsedRealtime(), PodsPawApplication.hasVisibleActivity)) {
                 Toast.makeText(applicationContext, R.string.reconnect_connect_bt_audio_toast, Toast.LENGTH_SHORT).show()
                 runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }

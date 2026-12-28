@@ -21,6 +21,7 @@ internal class BluetoothSession {
     private var attempts = 0
     private var startedAt: Long? = null
     private var systemMusic: Pair<String, Long>? = null
+    private var watchingSystemMusic = false
     var musicReleased = false
         private set
     private var failedAt: Long? = null
@@ -181,6 +182,15 @@ internal class BluetoothSession {
             it.first == target && !suppressed && !musicReleased && startedAt == null
         }?.second?.plus(SYSTEM_ATTEMPT_MS)
 
+    /** Once we defer to Android, a repeat position cannot turn an overdue timer into a connect.
+     * A first use long after an unrelated, expired CONNECTING event still gets a normal attempt. */
+    fun observeSystemMusic(now: Long): Long? {
+        val deadline = pendingSystemDeadline ?: return null
+        if (!watchingSystemMusic && now > deadline) return null
+        watchingSystemMusic = true
+        return deadline
+    }
+
     fun canSubmitMusic(now: Long): Boolean =
         startedAt != null && !suppressed && !musicReleased && !waitingForMusic(now)
 
@@ -188,7 +198,7 @@ internal class BluetoothSession {
         failedAt?.let { now - it in 0..LID_CLOSE_TIMEOUT_MS } == true
 
     fun musicStartedConnecting(address: String, now: Long) {
-        if (suppressed || target != null && target != address) return
+        if (suppressed || watchingSystemMusic || target != null && target != address) return
         val old = systemMusic
         if (old?.first != address || now - old.second !in 0..SYSTEM_ATTEMPT_MS) systemMusic = address to now
     }
@@ -203,6 +213,8 @@ internal class BluetoothSession {
     fun musicDisconnected(address: String, now: Long, wasConnecting: Boolean): Boolean {
         if (systemMusic?.first != address) return false
         val pending = waitingForMusic(now)
+        if (watchingSystemMusic && (!pending || !wasConnecting)) return false
+        watchingSystemMusic = false
         systemMusic = null
         if (!wasConnecting || !pending || suppressed || musicReleased) return false
         // Android can initiate a connection before either a position report or our first request.
@@ -227,6 +239,7 @@ internal class BluetoothSession {
     fun resetAudio(keepSystemAttempt: Boolean = false) {
         if (startedAt != null) audioGeneration++
         startedOnWear = false
+        watchingSystemMusic = false
         if (!keepSystemAttempt) systemMusic = null
         failedAt = null
         startedAt = null
@@ -234,7 +247,9 @@ internal class BluetoothSession {
     }
 
     fun requestAudio(now: Long, connectedOrConnecting: Boolean, retry: Boolean = false): Boolean {
-        if (suppressed || musicReleased || target == null || connectedOrConnecting || waitingForMusic(now)) return false
+        if (suppressed || musicReleased || target == null || connectedOrConnecting ||
+            watchingSystemMusic || waitingForMusic(now)
+        ) return false
         if (!outside && !manual && !hasRecentWear(now)) return false
         val start = startedAt
         if (start == null) {

@@ -17,10 +17,11 @@ class SystemMusicWaitTest {
     private val actions = mutableListOf<Long>()
 
     private fun TestScope.watch(extraTime: () -> Long = { 0L }) {
-        val wait = SystemMusicWait(session, "A", requireNotNull(session.pendingSystemDeadline))
+        val now = { testScheduler.currentTime + extraTime() }
+        val wait = SystemMusicWait(session, "A", requireNotNull(session.observeSystemMusic(now())))
         launch {
             wait.observe(
-                now = { testScheduler.currentTime + extraTime() },
+                now = now,
                 eligible = { session.outside },
                 query = { actions += testScheduler.currentTime },
                 onUnconfirmed = { actions += -testScheduler.currentTime },
@@ -79,6 +80,46 @@ class SystemMusicWaitTest {
             advanceTimeBy(26_000)
             assertTrue(actions.isEmpty())
         }
+    }
+
+    @Test fun aRepeatPositionBeforeOrAfterTheDelayedTimerCannotTakeOverFromAndroid() = runTest {
+        prepare()
+        var slept = 0L
+        watch { slept }
+        runCurrent()
+        slept = 25_001L
+        // A repeat arrives before the first suspended check resumes.
+        session.onPosition(true, false)
+        assertEquals(25_000L, session.observeSystemMusic(slept))
+        assertFalse(session.requestAudio(slept, false))
+        session.musicStartedConnecting("A", slept)
+        assertFalse(session.musicDisconnected("A", slept, true))
+        assertEquals(25_000L, session.observeSystemMusic(slept))
+        advanceTimeBy(6_501)
+        assertEquals(listOf(-6_500L), actions)
+        assertFalse(session.requestAudio(slept + 6_501, false))
+        session.onPosition(false, true)
+        session.onPosition(true, false)
+        assertNull(session.observeSystemMusic(slept + 6_502))
+        assertTrue(session.requestAudio(slept + 6_502, false))
+    }
+
+    @Test fun aFirstUseAfterAStaleSystemAttemptNeedsNoObservation() {
+        session.musicStartedConnecting("A", 0)
+        session.begin("A")
+        session.onPosition(true, false)
+        assertNull(session.observeSystemMusic(25_001))
+        assertTrue(session.requestAudio(25_001, false))
+    }
+
+    @Test fun onlyATimelyConnectingFailureReleasesANewlyObservedWait() {
+        prepare()
+        assertEquals(25_000L, session.observeSystemMusic(1))
+        assertFalse(session.musicDisconnected("A", 2, false))
+        assertFalse(session.requestAudio(3, false))
+        assertTrue(session.musicDisconnected("A", 5_000, true))
+        assertNull(session.observeSystemMusic(5_001))
+        assertTrue(session.requestAudio(5_001, false))
     }
 
     @Test fun anAppInitiatedRequestAlreadyHasItsOwnTimer() {
