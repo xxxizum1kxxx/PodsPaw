@@ -91,7 +91,7 @@ class PodsService : Service() {
     private val session = BluetoothSession()
     private var audioJob: Job? = null
     private var idleJob: Job? = null
-    private var uncertainProbe = false
+    private var readRetryJob: Job? = null
     private var audioBlocked = false
     private var manualReconnectTimeoutJob: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -270,9 +270,9 @@ class PodsService : Service() {
         if (session.target != address || manual) {
             audioJob?.cancel()
             idleJob?.cancel()
+            readRetryJob?.cancel()
             audioBlocked = false
             if (session.target != null && session.target != address) {
-                uncertainProbe = false
                 aacpClient.cancel()
                 mediaController.reset()
             }
@@ -291,19 +291,52 @@ class PodsService : Service() {
         // A selected device actually appeared. Give foreground feedback even if its first
         // direct reply is still in flight. Startup probes and background wakes stay silent.
         val showProgress = !silent || (presence && PodsPawApplication.hasVisibleActivity)
-        aacpClient.connect(device, silentProbe = silent, showProgress = showProgress)
+        if (aacpClient.connect(device, silentProbe = silent, showProgress = showProgress)) {
+            readRetryJob?.cancel()
+            idleJob?.cancel()
+            session.reads.started(SystemClock.elapsedRealtime())
+        }
+    }
+
+    private fun dispatchPendingRead(device: BluetoothDevice, opening: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        val wait = session.reads.delayMs(now) ?: return
+        if (wait > 0L) {
+            if (readRetryJob?.isActive == true) return
+            val ticket = session.generation
+            val read = aacpClient.readGeneration
+            DiagnosticsLog.log("Service", "Fresh evidence after data failure, retry in $wait ms")
+            readRetryJob = serviceScope.launch {
+                delay(wait)
+                readRetryJob = null
+                if (session.current(device.address, ticket) && read == aacpClient.readGeneration) {
+                    dispatchPendingRead(device)
+                }
+            }
+            return
+        }
+        val state = PodsRepository.state.value
+        if (!session.reads.consume(now) || !enabled() || session.target != device.address ||
+            state.caseAtRest || state.aacpConnected || aacpClient.activeDeviceAddress != null
+        ) return
+        readDevice(device, silent = !opening && !state.links.caseOpenHint, presence = true)
     }
 
     private fun releaseIfIdle() {
         idleJob?.cancel()
-        if (session.outside || session.manual) return
+        if (session.outside || session.manual || session.reads.awaitingReply) return
         val ticket = session.generation
+        val read = aacpClient.readGeneration
         idleJob = serviceScope.launch {
             delay(15_000)
+            if (read != aacpClient.readGeneration || readRetryJob?.isActive == true ||
+                session.reads.hasRecentSignal(SystemClock.elapsedRealtime())
+            ) return@launch
             val state = PodsRepository.state.value
             val address = session.target ?: return@launch
             if (PodsPawApplication.hasVisibleActivity && state.aacpConnected) return@launch
             if (!session.releaseIdle(ticket, state.links.music || state.links.calls, state.bleLidOpen)) return@launch
+            readRetryJob?.cancel()
             aacpClient.cancel(address)
             if (state.links.caseDismissed) {
                 PodsRepository.onDisconnected(keepCaseHistory = true)
@@ -352,17 +385,7 @@ class PodsService : Service() {
         val closedInCase = status.closedWithBudsInside(PodsRepository.state.value.links.position)
         if (session.target == null && closedInCase) return trace("idleClosed")
         if (!prepare(device)) return trace("notEligible")
-        val openEdge = if (status.lidReliable) {
-            uncertainProbe = false
-            session.observeLid(status.lidOpen)
-        } else {
-            false
-        }
-        if (!status.lidReliable && status.lidOpen && !uncertainProbe && !PodsRepository.state.value.aacpConnected) {
-            uncertainProbe = true
-            // A fresh battery report proves presence even when the lid flag is absent.
-            readDevice(device, silent = true, presence = status.hasLiveReading && !status.delayed)
-        }
+        val openEdge = status.lidReliable && session.observeLid(status.lidOpen)
         val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading && !closedInCase
         val previous = PodsRepository.state.value
         PodsRepository.onBleProximityUpdate(status, discover = openEdge || foregroundSample)
@@ -375,8 +398,9 @@ class PodsService : Service() {
         })
         // A direct position always takes priority. A scan can only open the music
         // request window, never publish a position, enable controls or start playback.
+        var wearBegan = false
         if (current.links.position == BudPosition.UNKNOWN && !status.delayed) {
-            if (closedInCase || current.caseAtRest || status.leftCharging && status.rightCharging) {
+            if (closedInCase || current.caseAtRest || (status.leftCharging && status.rightCharging)) {
                 if (!session.manual) {
                     session.onPosition(out = false, bothInside = true)
                     if (current.links.requestingMusic) {
@@ -386,21 +410,51 @@ class PodsService : Service() {
                 }
             } else if (session.observeWear(status, now)) {
                 DiagnosticsLog.log("Service", "Wear confirmed by fresh proximity ageMs=${now - sample}")
+                wearBegan = true
                 ensureAudio(device)
-                if (!openEdge && !current.aacpConnected && aacpClient.activeDeviceAddress == null) {
+            }
+        }
+        when {
+            closedInCase || current.caseAtRest -> {
+                session.reads.close()
+                readRetryJob?.cancel()
+            }
+            status.delayed -> {
+                if (session.reads.allowsHint(sample, now) && session.retryFromHint(
+                        status.address, session.generation, PodsPawApplication.hasVisibleActivity,
+                        busy = aacpClient.activeDeviceAddress != null,
+                    )
+                ) {
+                    trace("silentHintRetry")
                     readDevice(device, silent = true, presence = true)
                 }
             }
+            else -> {
+                val active = aacpClient.activeDeviceAddress != null
+                if (!current.aacpConnected && (!active || session.reads.awaitingReply)) {
+                    session.reads.observe(
+                        status, now, opening = openEdge,
+                        worn = wearBegan || (!session.reads.awaitingReply && session.hasRecentWear(now)),
+                        visible = PodsPawApplication.hasVisibleActivity,
+                    )
+                }
+                if (openEdge && active) {
+                    // Upgrade an existing silent probe without replacing its socket.
+                    readDevice(device, silent = false)
+                } else if (!active) {
+                    dispatchPendingRead(device, opening = openEdge)
+                }
+            }
         }
-        if (status.delayed && session.retryFromHint(
-                status.address, session.generation, PodsPawApplication.hasVisibleActivity, aacpClient.activeDeviceAddress != null,
-            )
-        ) {
-            trace("silentHintRetry")
-            readDevice(device, silent = true, presence = true)
-        }
-        if (openEdge) readDevice(device, silent = false)
         if ((!status.lidReliable || !status.lidOpen) && idleJob?.isActive != true) releaseIfIdle()
+    }
+
+    private fun onCurrentRead(address: String, action: () -> Unit) {
+        val ticket = session.generation
+        val read = aacpClient.readGeneration
+        serviceScope.launch(Dispatchers.Main) {
+            if (session.current(address, ticket) && read == aacpClient.readGeneration) action()
+        }
     }
 
     private fun profilesChanged(address: String, profiles: Set<Int>) {
@@ -634,10 +688,7 @@ class PodsService : Service() {
             context = this,
             onConversationAwareness = { status -> mediaController.onConversationAwarenessStatus(status) },
             onPosition = { device, outside, inside ->
-                val ticket = session.generation
-                serviceScope.launch(Dispatchers.Main) {
-                    if (session.current(device.address, ticket)) position(device, outside, inside)
-                }
+                onCurrentRead(device.address) { position(device, outside, inside) }
             },
             onProximity = { status ->
                 val ticket = session.generation
@@ -647,25 +698,26 @@ class PodsService : Service() {
             },
             onLidUnknown = { address ->
                 PodsRepository.onLidUnknown(address)
-                uncertainProbe = false
                 if (address == session.target) releaseIfIdle()
             },
             onAnswered = { address ->
-                val ticket = session.generation
-                serviceScope.launch(Dispatchers.Main) {
-                    if (session.current(address, ticket) && idleJob?.isActive != true) releaseIfIdle()
+                onCurrentRead(address) {
+                    session.reads.answered()
+                    readRetryJob?.cancel()
+                    if (idleJob?.isActive != true) releaseIfIdle()
                 }
             },
             onEnded = { address ->
-                val ticket = session.generation
-                serviceScope.launch(Dispatchers.Main) {
-                    if (!session.current(address, ticket) || PodsRepository.state.value.aacpConnected) return@launch
+                onCurrentRead(address) {
+                    if (PodsRepository.state.value.aacpConnected) return@onCurrentRead
                     val now = SystemClock.elapsedRealtime()
+                    session.reads.ended(now)
                     session.endReading(now)
                     if (!session.manual && !session.hasRecentWear(now)) {
                         audioJob?.cancel()
                         PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
                     }
+                    resolveDevice(address)?.let { dispatchPendingRead(it) }
                     if (!PodsRepository.state.value.bleLidOpen && idleJob?.isActive != true) releaseIfIdle()
                     syncSurface()
                 }
@@ -690,7 +742,7 @@ class PodsService : Service() {
                 idleJob?.cancel()
                 session.markDisconnected(SystemClock.elapsedRealtime())
                 if (!session.suppressed || address == null) session.invalidate()
-                uncertainProbe = false
+                readRetryJob?.cancel()
                 DiagnosticsLog.log("Service", "Bluetooth disconnected/off (${address ?: "adapter"})")
                 if (address == null) {
                     aacpClient.onBluetoothOff()
@@ -767,6 +819,7 @@ class PodsService : Service() {
                 if (!auto && !session.manual) {
                     audioJob?.cancel()
                     idleJob?.cancel()
+                    readRetryJob?.cancel()
                     if (!PodsRepository.state.value.isConnected) {
                         aacpClient.cancel(stopBle = true)
                         session.invalidate()
@@ -985,6 +1038,7 @@ class PodsService : Service() {
         session.invalidate(stopAutomatic = true)
         audioJob?.cancel()
         idleJob?.cancel()
+        readRetryJob?.cancel()
         cancelManualReconnectTimeout()
         aacpClient.cancel(address)
         mediaController.reset()

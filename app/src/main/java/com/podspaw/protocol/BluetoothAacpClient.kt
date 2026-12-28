@@ -101,6 +101,9 @@ class BluetoothAacpClient(
     val activeDeviceAddress: String?
         get() = connectionRunner.currentAddress
 
+    // Queued callbacks and idle timers must not affect a newer socket to the same address.
+    internal val readGeneration: Long get() = activeSessionToken
+
     companion object {
         val APPLE_AAP_UUID: UUID = UUID.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a")
         const val MAX_CONNECT_ATTEMPTS = BoundedConnectionRunner.DEFAULT_MAX_ATTEMPTS

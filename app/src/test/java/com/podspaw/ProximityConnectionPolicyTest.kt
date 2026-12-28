@@ -132,4 +132,155 @@ class ProximityConnectionPolicyTest {
         session.onPosition(true, false)
         assertTrue(session.requestAudio(12_000, false))
     }
+
+    private fun open(time: Long) = wearing(time).copy(
+        leftInEar = false, rightInEar = false, leftCharging = true, rightCharging = true,
+        lidReliable = true, lidOpen = true, caseBattery = 82,
+    )
+
+    @Test fun pixelTimeoutNeedsFreshEvidenceAndTheOldIdleTimerCannotEndTheSecondRead() {
+        val reads = session.reads
+        // Relative to the 23:27:59.161 read. The Pixel dropped the second socket at +15006.
+        val t = 10_000L
+        val ticket = session.generation
+        reads.observe(open(t), t, opening = true, worn = false, visible = true)
+        assertTrue(reads.consume(t))
+        reads.started(t)
+        reads.observe(open(t + 7_990), t + 7_991, false, false, true)
+        reads.ended(t + 7_993)
+        assertNull(reads.delayMs(t + 7_994))
+        reads.observe(open(t + 7_992), t + 8_015, false, false, true)
+        assertNull(reads.delayMs(t + 8_015))
+        reads.observe(open(t + 8_015), t + 8_015, false, false, true)
+        assertEquals(728L, reads.delayMs(t + 8_015))
+        assertFalse(reads.consume(t + 8_742))
+        assertTrue(reads.consume(t + 8_743))
+        assertFalse(reads.consume(t + 8_743))
+        reads.started(t + 8_743)
+        assertFalse(session.releaseIdle(ticket, hasAudio = false, lidOpen = false))
+        assertTrue(reads.awaitingReply)
+        reads.answered()
+        assertFalse(reads.awaitingReply)
+        assertNull(reads.delayMs(t + 15_006))
+        assertFalse(session.requestAudio(t + 15_006, false))
+    }
+
+    @Test fun rapidLidCycleReusesPendingReadAndCannotReplayOldWorkAfterClose() {
+        val reads = session.reads
+        reads.started(1_000)
+        reads.close()
+        reads.observe(open(2_000), 2_005, true, false, true)
+        assertNull(reads.delayMs(2_005))
+        reads.answered()
+        assertNull(reads.delayMs(2_050))
+        reads.ended(4_000)
+        reads.observe(open(4_110), 4_111, false, false, true)
+        assertEquals(639L, reads.delayMs(4_111))
+        reads.close()
+        assertFalse(reads.consume(4_750))
+        assertFalse(reads.allowsHint(1_100, 6_000))
+        reads.observe(open(6_010).copy(lidReliable = false), 6_020, false, false, true)
+        assertFalse(reads.consume(6_020))
+        reads.observe(open(6_030), 6_040, true, false, true)
+        assertTrue(reads.consume(6_040))
+    }
+
+    @Test fun reopenedWhileBusyGetsOneChanceAfterTimeoutButOnlyWhileStillFresh() {
+        for (fresh in listOf(true, false)) {
+            val s = BluetoothSession().apply { begin("A") }
+            val reads = s.reads
+            reads.started(1_000)
+            reads.close()
+            val reopen = if (fresh) 8_500L else 2_200L
+            reads.observe(open(reopen), reopen, true, false, true)
+            reads.ended(9_000)
+            assertFalse(reads.consume(9_000))
+            assertEquals(fresh, reads.consume(9_750))
+            assertFalse(reads.consume(9_751))
+        }
+    }
+
+    @Test fun repeatedReportsNeverCreateAnUnboundedRetryLoop() {
+        val reads = session.reads
+        val attempts = mutableListOf<Long>()
+        for (now in 1_000L..65_000L step 50) {
+            reads.observe(open(now), now, now == 1_000L, false, true)
+            if (reads.consume(now)) {
+                attempts += now
+                reads.started(now)
+                reads.ended(now + 10)
+            }
+        }
+        assertEquals(listOf(1_000L, 1_800L, 4_350L), attempts)
+        assertTrue(reads.hasRecentSignal(66_000))
+        assertFalse(reads.allowsHint(61_000, 66_000))
+        assertFalse(reads.hasRecentSignal(77_001))
+        reads.observe(open(77_001), 77_001, false, false, true)
+        assertTrue(reads.consume(77_001))
+    }
+
+    @Test fun onlyLiveEvidenceMayRecoverAnAmbiguousLidAndQueuedReadsExpire() {
+        val reads = session.reads
+        reads.started(500)
+        reads.ended(1_000)
+        val nearby = open(1_200).copy(lidOpen = false, lidReliable = false)
+        reads.observe(nearby.copy(delayed = true), 1_200, false, false, true)
+        reads.observe(nearby, 1_200, false, false, false)
+        assertNull(reads.delayMs(1_200))
+        assertFalse(reads.allowsHint(1_100, 1_200))
+        val cached = nearby.copy(leftBattery = null, rightBattery = null, caseFromCache = true, sampleMs = 1_300)
+        reads.observe(cached, 1_300, false, false, true)
+        assertNull(reads.delayMs(1_300))
+        reads.observe(nearby.copy(sampleMs = 1_400), 1_403, false, false, true)
+        assertEquals(347L, reads.delayMs(1_403))
+        assertFalse(reads.consume(4_901))
+        reads.observe(nearby.copy(sampleMs = 5_000), 5_000, false, false, true)
+        assertTrue(reads.consume(5_000))
+    }
+
+    @Test fun failureAndRetryStateCannotMoveToAnotherDeviceOrSurviveManualDisconnect() {
+        session.reads.started(1_000)
+        session.reads.ended(9_000)
+        session.reads.observe(open(9_100), 9_100, false, false, true)
+        val first = session.generation
+        session.invalidate(stopAutomatic = true)
+        assertFalse(session.current("A", first))
+        assertNull(session.reads.delayMs(9_750))
+        session.begin("B")
+        assertFalse(session.reads.awaitingReply)
+        assertNull(session.reads.delayMs(10_000))
+    }
+
+    @Test fun aDelayedSampleFromBeforeTheFailureCannotBypassTheReadBudget() {
+        val reads = session.reads
+        reads.started(1_000)
+        reads.ended(9_000)
+        assertFalse(reads.allowsHint(5_000, 10_000))
+        assertFalse(reads.allowsHint(9_000, 14_000))
+        assertTrue(reads.allowsHint(9_001, 14_001))
+        reads.started(14_001)
+        assertFalse(reads.allowsHint(14_200, 19_200))
+        reads.answered()
+        assertNull(reads.delayMs(19_201))
+    }
+
+    @Test fun aFreshWearReportCanRestoreDataInTheBackgroundWithoutWaitingForAnOpenEdge() {
+        val reads = session.reads
+        reads.close()
+        val scan = wearing(2_200)
+        val worn = session.observeWear(scan, 2_202)
+        reads.observe(scan, 2_202, opening = false, worn = worn, visible = false)
+        assertTrue(session.mayRequestAudio(pending, 2_202))
+        assertTrue(session.requestAudio(2_202, false))
+        assertTrue(reads.consume(2_202))
+        reads.started(2_202)
+        session.observeWear(wearing(2_700), 2_707)
+        reads.ended(2_720)
+        session.endReading(2_720)
+        assertNull(reads.delayMs(2_721))
+        assertFalse(session.observeWear(wearing(2_740), 2_750))
+        reads.observe(wearing(2_740), 2_750, opening = false, worn = session.hasRecentWear(2_750), visible = false)
+        assertTrue(reads.consume(3_470))
+        assertFalse(session.requestAudio(3_470, false))
+    }
 }

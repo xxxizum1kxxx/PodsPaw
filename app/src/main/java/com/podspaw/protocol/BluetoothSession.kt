@@ -12,6 +12,8 @@ internal class BluetoothSession {
         private set
     var outside = false
         private set
+    var reads = ProximityReads()
+        private set
     private val wear = WearEvidence()
     var audioGeneration = 0L
         private set
@@ -35,6 +37,7 @@ internal class BluetoothSession {
 
     fun invalidate(stopAutomatic: Boolean = false) {
         generation++
+        reads = ProximityReads()
         wear.clear()
         suppressed = stopAutomatic
         if (stopAutomatic) sawClose = false
@@ -49,7 +52,7 @@ internal class BluetoothSession {
     }
 
     fun releaseIdle(ticket: Long, hasAudio: Boolean, lidOpen: Boolean): Boolean {
-        if (target == null || generation != ticket || suppressed || manual || outside || hasAudio || lidOpen) {
+        if (target == null || generation != ticket || suppressed || manual || outside || hasAudio || lidOpen || reads.awaitingReply) {
             return false
         }
         invalidate()

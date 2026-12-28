@@ -54,3 +54,100 @@ internal class WearEvidence {
         const val MIN_SPACING_MS = 50L
     }
 }
+
+/**
+ * One pending read per selected device. Failure alone never schedules a connection.
+ * New observations can authorize up to two retries, with a short gap for Android
+ * to release its previous connection. A real close discards pending evidence.
+ */
+internal class ProximityReads {
+    private var startedAt: Long? = null
+    private var lastSeen: Long? = null
+    private var endedAt = -1L
+    private var pendingSample: Long? = null
+    private var closed = false
+    private var failures = 0
+    private var notBefore = 0L
+
+    val awaitingReply: Boolean get() = startedAt != null
+
+    fun started(now: Long) {
+        startedAt = now
+        pendingSample = null
+    }
+
+    fun answered() {
+        startedAt = null
+        failures = 0
+        notBefore = 0L
+        pendingSample = null
+    }
+
+    fun ended(now: Long) {
+        startedAt = null
+        endedAt = now
+        if (closed) return
+        failures++
+        notBefore = now + if (failures == 1) FIRST_GAP_MS else SECOND_GAP_MS
+    }
+
+    fun close() {
+        pendingSample = null
+        lastSeen = null
+        failures = 0
+        closed = true
+    }
+
+    fun observe(
+        status: BleProximityStatus,
+        now: Long,
+        opening: Boolean,
+        worn: Boolean,
+        visible: Boolean,
+    ) {
+        val sample = status.sampleMs ?: return
+        if (status.delayed || sample <= 0L || sample <= endedAt || sample <= (lastSeen ?: -1L) ||
+            now - sample !in 0..LID_CLOSE_TIMEOUT_MS
+        ) return
+        if (closed && !opening && !worn) return
+        if (!opening && !worn && !status.hasLiveReading) return
+        if (status.lidReliable && !status.lidOpen && !worn) return
+        val returned = lastSeen?.let { sample - it > QUIET_MS } == true
+        if (returned) failures = 0
+        closed = false
+        lastSeen = sample
+        // A close/reopen or wear transition during a pending read can outlive that
+        // attempt. Repeated unchanged advertisements need a sample after failure.
+        val start = startedAt
+        if (start != null && (sample <= start || !opening && !worn)) return
+        if (opening || worn || status.lidOpen || (visible && (failures > 0 || returned))) {
+            pendingSample = sample
+        }
+    }
+
+    fun hasRecentSignal(now: Long): Boolean = lastSeen?.let { now - it in 0..LID_CLOSE_TIMEOUT_MS } == true
+
+    /** Delayed battery hints have their own one-shot allowance, never bypass a cooldown. */
+    fun allowsHint(sample: Long, now: Long): Boolean =
+        !closed && !awaitingReply && sample > endedAt && failures <= MAX_RETRIES && now >= notBefore
+
+    /** Recheck at dispatch. A queued task is not evidence that the case is still open. */
+    fun delayMs(now: Long): Long? {
+        val sample = pendingSample ?: return null
+        if (closed || awaitingReply || failures > MAX_RETRIES || now - sample !in 0..LID_CLOSE_TIMEOUT_MS) return null
+        return (notBefore - now).coerceAtLeast(0L)
+    }
+
+    fun consume(now: Long): Boolean {
+        if (delayMs(now) != 0L) return false
+        pendingSample = null
+        return true
+    }
+
+    private companion object {
+        const val MAX_RETRIES = 2
+        const val FIRST_GAP_MS = 750L
+        const val SECOND_GAP_MS = 2_500L
+        const val QUIET_MS = 12_000L
+    }
+}
