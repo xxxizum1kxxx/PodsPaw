@@ -11,6 +11,10 @@ import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.ListeningMode
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +83,33 @@ class ConnectionLifecycleTest {
         PodsRepository.selectTarget("other", "Other")
         PodsRepository.onConnected("Pro 3", address, AirPodsModels.AirPodsPro3, confirmedData = true)
         assertFalse(PodsRepository.state.value.aacpConnected)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun caseExpiresWithNoUiRefreshEvenWhenTimerWakesOneMillisecondEarly() = runTest {
+        val previousClock = PodsRepository.elapsedMs
+        val previousScope = PodsRepository.expiryScope
+        try {
+            PodsRepository.expiryScope = this
+            PodsRepository.elapsedMs = { testScheduler.currentTime.let { if (it >= 300_000L) it - 1 else it } }
+            PodsRepository.selectTarget("A", "Pro 3")
+            PodsRepository.updateBatteries(listOf(BatteryReading(BatteryComponent.CASE, 83, BatteryStatus.CHARGING)))
+            advanceTimeBy(11_000)
+            PodsRepository.finishReading("A", failed = false)
+            PodsRepository.onDisconnected(keepCaseHistory = true)
+            assertTrue(PodsRepository.state.value.caseBattery.historical)
+            advanceTimeBy(289_000)
+            runCurrent()
+            assertTrue(PodsRepository.state.value.caseBattery.historical)
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals("—", PodsRepository.state.value.caseBattery.percentage)
+        } finally {
+            PodsRepository.onDisconnected()
+            PodsRepository.elapsedMs = previousClock
+            PodsRepository.expiryScope = previousScope
+        }
     }
 
     @Test

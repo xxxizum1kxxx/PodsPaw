@@ -57,7 +57,7 @@ object PodsRepository {
 
     private const val LISTENING_MODE_SETTLE_MS = 1_800L
 
-    private val expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    internal var expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var batteryExpiry: Job? = null
     private var nextExpiry: Long? = null
     private var batteries = BatteryReadingMerger()
@@ -84,15 +84,24 @@ object PodsRepository {
         if (deadline != nextExpiry || batteryExpiry?.isActive != true) {
             batteryExpiry?.cancel()
             nextExpiry = deadline
-            batteryExpiry = deadline?.let {
+            batteryExpiry = deadline?.let { due ->
                 expiryScope.launch {
-                    delay((it - now).coerceAtLeast(1))
+                    // A delay can resume just before the elapsed-time boundary. The current
+                    // job is still active then, so refreshReadings would not rearm it.
+                    while (true) {
+                        val remaining = due - elapsedMs()
+                        if (remaining <= 0L) break
+                        delay(remaining)
+                    }
                     refreshReadings()
                 }
             }
         }
         val before = _state.value
         _state.update { it.copy(leftBattery = left, rightBattery = right, caseBattery = case) }
+        if (before.caseBattery != case && DiagnosticsLog.isEnabled) {
+            DiagnosticsLog.log("Battery", "case=${case.percentage} history=${case.historical} nextMs=${deadline?.minus(now)}")
+        }
         if (before != _state.value) notifyObserver()
     }
     @Volatile private var pendingLocalListeningMode: ListeningMode? = null
