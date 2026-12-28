@@ -33,7 +33,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -70,6 +73,7 @@ import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.YoinMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 @Immutable
@@ -163,6 +167,24 @@ internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSl
 internal fun ControlsVisibility.oneBudTargetIndex(requested: Boolean): Int? =
     if (requested && showAncToggles) 1 else null
 
+/** Let the destination arrive before moving its list. A user drag owns the scroll from then on. */
+internal suspend fun revealOneBudSetting(
+    ready: () -> Boolean,
+    userScrolled: () -> Boolean,
+    scrollToGroup: suspend () -> Unit,
+    showHighlight: suspend (Boolean) -> Unit,
+) {
+    snapshotFlow { ready() || userScrolled() }.first { it }
+    if (userScrolled()) return
+    repeat(2) { withFrameNanos { } }
+    if (!ready() || userScrolled()) return
+    scrollToGroup()
+    if (!ready()) return
+    showHighlight(true)
+    delay(900L)
+    showHighlight(false)
+}
+
 @Composable
 fun ControlsScreen(
     onBack: () -> Unit,
@@ -170,6 +192,7 @@ fun ControlsScreen(
     onOpenStemTiming: () -> Unit,
     onOpenCallsAndMic: () -> Unit,
     focusOneBud: Boolean = false,
+    pageSettled: Boolean = true,
 ) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
@@ -178,25 +201,28 @@ fun ControlsScreen(
     val visibility = controlsVisibilityFor(rememberPodsSlice { it.model })
     val showNoiseAndHearing = visibility.showNoiseAndHearingSection
     val target = visibility.oneBudTargetIndex(focusOneBud)
-    val highlight = if (target != null) remember { Animatable(1f) } else null
-    // LazyColumn clamps the initial position to the end when the remaining groups are short.
-    val start = target ?: 0
-    val leftState = rememberLazyListState(if (twoColumns) start else 0)
+    // The static preview shows the landing frame. Real entries always start at the top.
+    val preview = LocalInspectionMode.current
+    val previewIndex = if (preview) target ?: 0 else 0
+    val leftState = rememberLazyListState(if (twoColumns) previewIndex else 0)
     val rightState = rememberLazyListState()
-    val singleState = rememberLazyListState(if (twoColumns) 0 else start)
-    if (target != null && highlight != null && !LocalInspectionMode.current) {
+    val singleState = rememberLazyListState(if (twoColumns) 0 else previewIndex)
+    val highlight = if (target != null) remember { Animatable(if (preview) 1f else 0f) } else null
+    if (target != null && highlight != null && !preview) {
+        val settled by rememberUpdatedState(pageSettled)
         val list = if (twoColumns) leftState else singleState
-        val pulse = YoinMotion.defaultEffectsSpec<Float>()
+        val enter = YoinMotion.defaultEffectsSpec<Float>()
         val fade = YoinMotion.slowEffectsSpec<Float>()
-        // Own the effect at page level so recycling the row cannot replay the jump.
+        // Phase changes, including a cancelled back gesture, must not replay this entry action.
         LaunchedEffect(highlight) {
-            // An already composed page can also receive a shortcut during a back transition.
-            if (!list.isScrollInProgress) list.requestScrollToItem(target)
-            delay(550L)
-            highlight.animateTo(0.35f, pulse)
-            highlight.animateTo(1f, pulse)
-            delay(350L)
-            highlight.animateTo(0f, fade)
+            revealOneBudSetting(
+                ready = { settled && list.layoutInfo.totalItemsCount > target },
+                userScrolled = { list.isScrollInProgress || list.canScrollBackward },
+                scrollToGroup = { if (list.canScrollForward) list.animateScrollToItem(target) },
+                showHighlight = { visible ->
+                    highlight.animateTo(if (visible) 1f else 0f, if (visible) enter else fade)
+                },
+            )
         }
     }
 

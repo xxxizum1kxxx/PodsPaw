@@ -599,6 +599,7 @@ fun MainShell(
                                 SubDestinationContent(
                                     destination = dest,
                                     focusOneBud = focusOneBud && isTopLayer && !isExitingLayer,
+                                    pageSettled = isTopLayer && subTransition.phase == SubNavPhase.IDLE,
                                     onBack = {
                                         if (!isExitingLayer) {
                                             popSubWithTransition(true)
@@ -676,6 +677,7 @@ fun MainShell(
 private fun SubDestinationContent(
     destination: SubDestination,
     focusOneBud: Boolean,
+    pageSettled: Boolean,
     onBack: () -> Unit,
     onPush: (SubDestination) -> Unit,
     onOnboardingDone: () -> Unit,
@@ -684,6 +686,7 @@ private fun SubDestinationContent(
         SubDestination.CONTROLS -> ControlsScreen(
             onBack = onBack,
             focusOneBud = focusOneBud,
+            pageSettled = pageSettled,
             onOpenHeadTracking = { onPush(SubDestination.HEAD_TRACKING) },
             onOpenStemTiming = { onPush(SubDestination.STEM_TIMING) },
             onOpenCallsAndMic = { onPush(SubDestination.CALLS_AND_MIC) },
