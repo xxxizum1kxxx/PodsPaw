@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.InputStream
@@ -102,7 +103,7 @@ class BluetoothAacpClient(
     private var stashedHardwareEq: HardwareCustomEq? = null
 
     val activeDeviceAddress: String?
-        get() = connectionRunner.currentAddress
+        get() = currentDevice?.address
 
     // Queued callbacks and idle timers must not affect a newer socket to the same address.
     internal val readGeneration: Long get() = activeSessionToken
@@ -159,9 +160,9 @@ class BluetoothAacpClient(
         }
 
         val address = device.address ?: return false
-        bleScanner.select(address)
         val normalized = BoundedConnectionRunner.normalizeAddress(address)
         synchronized(connectLock) {
+            bleScanner.select(address)
             val current = connectionRunner.currentAddress
             if (showProgress) PodsRepository.markReading(address)
             if (current == normalized && currentDevice != null) {
@@ -209,7 +210,8 @@ class BluetoothAacpClient(
         if (state.deviceAddress != device.address || state.previewDemoMode) return
         val visible = com.podspaw.PodsPawApplication.hasVisibleActivity
         if (!publication.publish(visible, !requestedSilentProbe || state.bleLidOpen)) return
-        val model = PodsRepository.resolveInitialModel(device.address, device.name)
+        val name = runCatching { device.name }.getOrNull()
+        val model = PodsRepository.resolveInitialModel(device.address, name)
         sessionVisible = true
         watchdog?.cancel()
         val samples = buildList {
@@ -219,7 +221,7 @@ class BluetoothAacpClient(
             addAll(stashedReadings.values)
         }
         PodsRepository.onConnected(
-            device.name ?: model.shortName, device.address, model, confirmedData = true,
+            name ?: model.shortName, device.address, model, confirmedData = true,
             initialReadings = samples, initialEar = stashedEar, generation = activeSessionToken,
         )
         DiagnosticsLog.log("AACP", "session=$activeSessionToken published foreground=$visible")
@@ -271,22 +273,19 @@ class BluetoothAacpClient(
      * and stays idle without restarting polling.
      */
     fun cancel(deviceAddress: String? = null, stopBle: Boolean = false) {
-        val currentAddr = connectionRunner.currentAddress
-        val matchesScope = deviceAddress == null ||
-            currentAddr == null ||
-            currentAddr.equals(deviceAddress, ignoreCase = true)
-        connectionRunner.cancel(deviceAddress)
-        if (matchesScope) {
+        synchronized(connectLock) {
+            val current = currentDevice?.address ?: connectionRunner.currentAddress
+            if (deviceAddress != null && current != null && !current.equals(deviceAddress, true)) return
+            connectionRunner.cancel(deviceAddress)
             bleScanner.report()
-            synchronized(connectLock) {
-                activeSessionToken = sessionCounter.incrementAndGet()
-                currentDevice = null
-                watchdog?.cancel()
-                initJob?.cancel()
-                initJob = null
-                resetHeadTrackingState()
-                closeAacp()
-            }
+            activeSessionToken = sessionCounter.incrementAndGet()
+            currentDevice = null
+            watchdog?.cancel()
+            initJob?.cancel()
+            initJob = null
+            clearSilentStashLocked()
+            resetHeadTrackingState()
+            closeAacp()
             if (stopBle) bleScanner.stop()
         }
     }
@@ -331,6 +330,7 @@ class BluetoothAacpClient(
 
     fun stop() {
         cancel(deviceAddress = null, stopBle = true)
+        scope.cancel()
     }
 
     internal fun sendSetting(
@@ -342,7 +342,7 @@ class BluetoothAacpClient(
 
     fun send(
         packet: ByteArray,
-        generation: Long? = null,
+        generation: Long,
         onFailure: (() -> Unit)? = null,
         stillValid: (() -> Boolean)? = null,
     ): Boolean {
@@ -353,16 +353,16 @@ class BluetoothAacpClient(
                     val cmdName = if (packet.size >= 7) ControlCommandId.fromCode(cmdByte)?.name ?: "UNKNOWN" else "SHORT"
                     Log.d(
                         "PodsPawAACP",
-                        "TX CONTROL_COMMAND $cmdName (0x${(cmdByte.toInt() and 0xFF).toString(16)})",
+                        "Queue CONTROL_COMMAND $cmdName (0x${(cmdByte.toInt() and 0xFF).toString(16)})",
                     )
                 }
                 AacpOpcodes.HEAD_TRACKING -> {
-                    Log.d("PodsPawAACP", "TX HEAD_TRACKING (${packet.size}B)")
+                    Log.d("PodsPawAACP", "Queue HEAD_TRACKING (${packet.size}B)")
                 }
                 else -> {
                     Log.d(
                         "PodsPawAACP",
-                        "TX opcode=0x%02X (${packet.size}B)".format(opcode),
+                        "Queue opcode=0x%02X (${packet.size}B)".format(opcode),
                     )
                 }
             }
@@ -371,35 +371,31 @@ class BluetoothAacpClient(
     }
 
     fun setHeadTracking(enabled: Boolean) {
-        headTrackingFallbackJob?.cancel()
-        headTrackingFallbackJob = null
-        headEngine.reset()
-        headTrackingDebugLogged = 0
-        headTrackingSensorPackets = 0
-
-        if (enabled) {
-            headTrackingActive = true
-            sentLegacyHeadTracking = false
-            val sessionToken = activeSessionToken
-            Log.d("PodsPawAACP", "Head tracking start (alternate packet first, session=$sessionToken)")
-            send(AacpPacketCodec.alternateStartHeadTrackingPacket())
-            headTrackingFallbackJob = scope.launch {
-                delay(1000L)
-                if (activeSessionToken != sessionToken || !headTrackingActive) return@launch
-                if (headTrackingSensorPackets == 0 && aacpSocket?.isConnected == true) {
-                    sentLegacyHeadTracking = true
-                    Log.d("PodsPawAACP", "No HEAD_TRACKING sensor frames after 1s; trying legacy start packet")
-                    send(AacpPacketCodec.startHeadTrackingPacket())
+        synchronized(connectLock) {
+            if (!sessionVisible || currentDevice == null || aacpSocket?.isConnected != true ||
+                !hasBluetoothConnectPermission(context) || enabled == headTrackingActive
+            ) return
+            val token = activeSessionToken
+            if (!enabled) {
+                send(AacpPacketCodec.alternateStopHeadTrackingPacket(), token)
+                if (sentLegacyHeadTracking) send(AacpPacketCodec.stopHeadTrackingPacket(), token)
+                resetHeadTrackingState()
+                return
+            }
+            resetHeadTrackingState()
+            headTrackingActive = send(AacpPacketCodec.alternateStartHeadTrackingPacket(), token)
+            if (!headTrackingActive) return
+            headTrackingFallbackJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                delay(1_000)
+                val self = coroutineContext[Job]
+                synchronized(connectLock) {
+                    if (headTrackingFallbackJob !== self || activeSessionToken != token ||
+                        !headTrackingActive || headTrackingSensorPackets > 0 ||
+                        aacpSocket?.isConnected != true || !hasBluetoothConnectPermission(context)
+                    ) return@launch
+                    sentLegacyHeadTracking = send(AacpPacketCodec.startHeadTrackingPacket(), token)
                 }
-            }
-        } else {
-            headTrackingActive = false
-            Log.d("PodsPawAACP", "Head tracking stop (sentLegacy=$sentLegacyHeadTracking)")
-            send(AacpPacketCodec.alternateStopHeadTrackingPacket())
-            if (sentLegacyHeadTracking) {
-                send(AacpPacketCodec.stopHeadTrackingPacket())
-                sentLegacyHeadTracking = false
-            }
+            }.also { it.start() }
         }
     }
 
@@ -450,68 +446,22 @@ class BluetoothAacpClient(
                 aacpOut = out
                 packetWriter.attach(out, sessionToken) { sock.close() }
                 proximityKeys.clear()
-            }
-            if (sessionToken != activeSessionToken) return false
-            headEngine.reset()
-            bleScanner.start()
-
-            // Paced Apple AAP initialization sequence (matches LibrePods AirPodsService).
-            // Sending feature flags / notifications / proximity keys immediately after handshake
-            // without spacing causes AirPods (especially Pro 3) to drop them silently.
-            Log.d("PodsPawAACP", "TX handshake (session=$sessionToken)")
-            val initialization = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                try {
-                    delay(200L)
-                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
-                    Log.d("PodsPawAACP", "TX setFeatureFlags (0xD7)")
-                    send(AacpPacketCodec.setFeatureFlagsPacket())
-                    delay(200L)
-                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
-                    Log.d("PodsPawAACP", "TX requestNotifications")
-                    send(AacpPacketCodec.requestNotificationsPacket())
-                    delay(200L)
-                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
-                    Log.d("PodsPawAACP", "TX enableEqCapability")
-                    send(AacpPacketCodec.enableEqCapabilityPacket())
-                    delay(200L)
-                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
-                    Log.d("PodsPawAACP", "TX requestProximityKeys")
-                    send(AacpPacketCodec.requestProximityKeysPacket())
-                    // A status subscription must never rewrite personal controls.
-
-                    // Follow-up pass so SET_FEATURE_FLAGS (0x4D) and notifications stick reliably
-                    // (needed for Adaptive mode & Conversation Awareness).
-                    delay(2500L)
-                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
-                    val cur = PodsRepository.state.value
-                    val missingBattery = !cur.leftBattery.isAvailable && !cur.rightBattery.isAvailable && !cur.caseBattery.isAvailable
-                    Log.d("PodsPawAACP", "TX init pass 2 (missingBattery=$missingBattery, keys=${proximityKeys.complete})")
-                    send(AacpPacketCodec.setFeatureFlagsPacket())
-                    delay(150L)
-                    if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
-                    send(AacpPacketCodec.requestNotificationsPacket())
-                    if (!proximityKeys.complete) {
-                        delay(150L)
-                        synchronized(connectLock) {
-                            if (activeSessionToken != sessionToken || aacpSocket?.isConnected != true) return@launch
-                            proximityKeys.missingRequest()?.let {
-                                send(it, generation = sessionToken)
+                headEngine.reset()
+                bleScanner.start()
+                if (!send(AacpPacketCodec.handshakePacket(), sessionToken)) return false
+                initJob = scope.launch {
+                    initializeSubscriptions(
+                        generation = sessionToken,
+                        enqueue = { packet, token ->
+                            token == activeSessionToken && sock.isConnected && send(packet, token)
+                        },
+                        missingRequest = {
+                            synchronized(connectLock) {
+                                if (activeSessionToken == sessionToken) proximityKeys.missingRequest() else null
                             }
-                        }
-                    }
-                } catch (ce: CancellationException) {
-                    throw ce
+                        },
+                    )
                 }
-            }
-
-            synchronized(connectLock) {
-                if (sessionToken != activeSessionToken) {
-                    initialization.cancel()
-                    return false
-                }
-                send(AacpPacketCodec.handshakePacket())
-                initJob = initialization
-                initialization.start()
             }
             readLoop(sock.inputStream, sessionToken)
             true
@@ -774,12 +724,12 @@ class BluetoothAacpClient(
     }
 
     private fun closeAacp(expectedSocket: BluetoothSocket? = null) {
-        sideTimeout?.cancel()
-        sideTimeout = null
         if (expectedSocket != null && aacpSocket !== expectedSocket) {
             runCatching { expectedSocket.close() }
             return
         }
+        sideTimeout?.cancel()
+        sideTimeout = null
         proximityKeys.clear()
         packetWriter.detach()
         runCatching { aacpOut?.close() }

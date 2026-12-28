@@ -836,7 +836,11 @@ class PodsService : Service() {
 
         PodsRepository.onSettingWrite = aacpClient::sendSetting
         PodsRepository.onListeningWrite = aacpClient::send
-        PodsRepository.onSetHeadTracking = headGestureCallController::onTrackingPreferenceChanged
+        PodsRepository.onSetHeadTracking = { enabled ->
+            serviceScope.launch(Dispatchers.Main) {
+                headGestureCallController.onTrackingPreferenceChanged(enabled)
+            }
+        }
         PodsRepository.onCallPermissionsChanged = headGestureCallController::start
         PodsRepository.onEarDetectionEvent = mediaController::onEarStateChanged
         PodsRepository.onMediaUnavailable = mediaController::reset
