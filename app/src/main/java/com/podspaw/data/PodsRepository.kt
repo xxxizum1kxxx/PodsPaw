@@ -84,7 +84,7 @@ object PodsRepository {
     private var batteryExpiry: Job? = null
     private var nextExpiry: Long? = null
     private var openHintUntilMs: Long? = null
-    private var observedOpenAt: Long? = null
+    private var observedLidAt: Long? = null
     private var batteries = BatteryReadingMerger()
     private val standbyEvidence = Pro3CaseStandby()
     // Access under the repository lock, for the lifetime of continuous bond monitoring only.
@@ -101,7 +101,7 @@ object PodsRepository {
         batteryExpiry = null
         nextExpiry = null
         openHintUntilMs = null
-        observedOpenAt = null
+        observedLidAt = null
         batteries = BatteryReadingMerger()
         standbyEvidence.reset()
     }
@@ -118,6 +118,10 @@ object PodsRepository {
         val case = batteries.reading(BatteryComponent.CASE, now)
         val standbyUntil = _state.value.caseStandbyUntil?.takeIf { it > now }
         openHintUntilMs = openHintUntilMs?.takeIf { it > now }
+        // The scanner's handler can wake later than the UI after deep sleep. Expiring lid
+        // evidence must neither manufacture a closure nor undo a previously confirmed one.
+        val expiredLid = observedLidAt?.let { now - it !in 0 until LID_CLOSE_TIMEOUT_MS } == true
+        if (expiredLid) observedLidAt = null
         val deadline = listOfNotNull(batteries.nextChange(now), standbyUntil, openHintUntilMs).minOrNull()
         // Keep an earlier alarm when repeated samples only move expiry later. It will recheck
         // the latest observations once. A newly earlier boundary must still preempt this alarm.
@@ -142,10 +146,15 @@ object PodsRepository {
         }
         val before = _state.value
         _state.update {
-            val links = if (it.links.caseOpenHint && openHintUntilMs == null) {
-                it.links.copy(caseOpenHint = false)
-            } else it.links
-            it.copy(links = links, leftBattery = left, rightBattery = right, caseBattery = case, caseStandbyUntil = standbyUntil)
+            val links = when {
+                expiredLid -> it.links.copy(lidKnown = false, caseOpenHint = false)
+                it.links.caseOpenHint && openHintUntilMs == null -> it.links.copy(caseOpenHint = false)
+                else -> it.links
+            }
+            it.copy(
+                links = links, bleLidOpen = !expiredLid && it.bleLidOpen, caseStandbyUntil = standbyUntil,
+                leftBattery = left, rightBattery = right, caseBattery = case,
+            )
         }
         if (before.caseBattery != case && DiagnosticsLog.isEnabled) {
             DiagnosticsLog.log("Battery", "case=${case.percentage} history=${case.historical} nextMs=${deadline?.minus(now)}")
@@ -968,7 +977,7 @@ object PodsRepository {
         val links = current.links
         val now = elapsedMs()
         val known = status.lidReliable && !status.delayed && !current.isConfirmedMax
-        observedOpenAt = status.sampleMs?.takeIf { known && status.lidOpen }
+        observedLidAt = status.sampleMs?.takeIf { known }
         val worn = !status.delayed && (status.leftInEar || status.rightInEar)
         val dismiss = when {
             (known && status.lidOpen) || worn || links.position == BudPosition.OUTSIDE -> false
@@ -1034,7 +1043,7 @@ object PodsRepository {
     @Synchronized
     internal fun hasFreshOpen(address: String): Boolean {
         val current = state.value
-        val at = observedOpenAt ?: return false
+        val at = observedLidAt ?: return false
         return current.deviceAddress == address && current.links.lidKnown && current.bleLidOpen &&
             !current.links.caseDismissed && elapsedMs() - at in 0 until LID_CLOSE_TIMEOUT_MS
     }
@@ -1044,7 +1053,7 @@ object PodsRepository {
         if (state.value.deviceAddress != address) return
         val hadHint = state.value.links.caseOpenHint
         openHintUntilMs = null
-        observedOpenAt = null
+        observedLidAt = null
         _state.update { it.copy(bleLidOpen = false, links = it.links.copy(lidKnown = false, caseOpenHint = false)) }
         if (hadHint) notifyObserver()
     }
@@ -1085,7 +1094,7 @@ object PodsRepository {
         if (state.value.previewDemoMode) return
         standbyEvidence.reset()
         openHintUntilMs = null
-        observedOpenAt = null
+        observedLidAt = null
         if (keepCaseHistory && reason == DisconnectReason.NONE) {
             batteries.endDirect(disconnected = true)
         } else {
@@ -1156,7 +1165,8 @@ object PodsRepository {
         val position = ear.position(before.links.position)
         val now = elapsedMs()
         val inside = ear.position() == BudPosition.INSIDE && !ear.leftInEar && !ear.rightInEar
-        val openHint = before.bleLidOpen || openHintUntilMs?.let { it > now } == true
+        val openHint = openHintUntilMs?.let { it > now } == true ||
+            (before.bleLidOpen && observedLidAt?.let { now - it in 0 until LID_CLOSE_TIMEOUT_MS } == true)
         val suggestStandby = standbyEvidence.position(inside, now, openHint) &&
             AirPodsPro3Quirks.appliesTo(before.timingModel?.id) && !before.caseAtRest
         _state.update { old ->

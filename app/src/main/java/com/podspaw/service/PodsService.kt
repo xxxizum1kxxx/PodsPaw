@@ -419,7 +419,9 @@ class PodsService : Service() {
             val state = PodsRepository.state.value
             val address = session.target ?: return@launch
             if (PodsPawApplication.hasVisibleActivity && state.aacpConnected) return@launch
-            if (!session.releaseIdle(ticket, state.links.music || state.links.calls, state.bleLidOpen)) return@launch
+            if (!session.releaseIdle(ticket, state.links.music || state.links.calls, PodsRepository.hasFreshOpen(address))) {
+                return@launch
+            }
             readRetryJob?.cancel()
             aacpClient.cancel(address)
             if (state.links.caseDismissed) {
@@ -906,7 +908,7 @@ class PodsService : Service() {
                         PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = false) }
                     }
                     resolveDevice(address)?.let { dispatchPendingRead(it) }
-                    if (!PodsRepository.state.value.bleLidOpen && idleJob?.isActive != true) releaseIfIdle()
+                    if (!PodsRepository.hasFreshOpen(address) && idleJob?.isActive != true) releaseIfIdle()
                     syncSurface()
                 }
             },

@@ -410,6 +410,35 @@ class CaseLatencyTest {
         assertFalse(data.links.caseDismissed)
     }
 
+    @Test fun delayedScannerTimerAfterSleepCannotKeepAnOldOpenAlive() {
+        receiveData()
+        repo.onBleProximityUpdate(report(true), discover = true)
+        now += 3_499
+        repo.refreshReadings()
+        assertTrue(data.links.lidKnown && data.bleLidOpen && data.links.caseOpenHint)
+        now++
+        repo.refreshReadings()
+        assertFalse(data.links.lidKnown || data.bleLidOpen || data.links.caseOpenHint)
+        assertTrue(data.aacpConnected && data.displayCaseBattery.isAvailable)
+        assertFalse(data.caseAtRest)
+        repo.onBleProximityUpdate(report(false))
+        assertTrue(data.links.lidKnown && data.links.caseDismissed)
+        now += 3_500
+        repo.refreshReadings()
+        assertFalse(data.links.lidKnown)
+        assertTrue(data.links.caseDismissed)
+    }
+
+    @Test fun inCaseReportsUseElapsedOpenAgeBeforeEitherTimerWakesUp() {
+        receiveData()
+        repo.onBleProximityUpdate(report(true), discover = true)
+        now += 4_000
+        pairAfterRest()
+        assertTrue(data.caseAtRest)
+        assertFalse(data.links.caseDismissed || data.mediaAvailable)
+        assertTrue(data.aacpConnected)
+    }
+
     @Test fun aRecentOpenCancelsTheCurrentPairButNotANewOneAfterRadioSilence() {
         receiveData()
         now += 1_200
