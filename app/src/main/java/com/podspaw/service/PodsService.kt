@@ -332,7 +332,8 @@ class PodsService : Service() {
                 mediaController.reset()
             }
             val renew = profileQueries.beforeSelection(session, SystemClock.elapsedRealtime())
-            session.begin(address, user = manual)
+            if (manual) session.beginFromButton(address, aacpClient.activeDeviceAddress, PodsRepository.state.value)
+            else session.begin(address)
             PodsRepository.selectTarget(address, runCatching { device.name }.getOrNull())
             PodsRepository.updateLinks {
                 it.copy(sessionId = SystemClock.elapsedRealtimeNanos(), caseDismissed = false, musicReleased = false)
