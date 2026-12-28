@@ -2,6 +2,59 @@ package com.podspaw.protocol
 
 import android.os.Build
 
+internal const val LID_CLOSE_TIMEOUT_MS = 3_500L
+internal const val BATTERY_HINT_MS = 10_000L
+
+/**
+ * Compare clocks for diagnostics only. A delayed scan can appear fresh on the
+ * uptime clock by coincidence when the phone slept during the delay.
+ */
+internal fun proximitySampleMs(stampMs: Long, elapsedMs: Long, uptimeMs: Long): Long? {
+    if (stampMs <= 0 || stampMs > elapsedMs) return null
+    val elapsedAge = elapsedMs - stampMs
+    if (elapsedAge <= LID_CLOSE_TIMEOUT_MS) return stampMs
+    if (elapsedAge <= BATTERY_HINT_MS) return null
+    val awakeAge = uptimeMs - stampMs
+    if (awakeAge !in 0..LID_CLOSE_TIMEOUT_MS) return null
+    return elapsedMs - awakeAge
+}
+
+/** One selected device, shared across foreground and balanced registrations. */
+internal class ProximityScanHistory {
+    private var lastNanos = 0L
+    private var lidDeadline: Long? = null
+
+    fun reset(nowNanos: Long) {
+        lastNanos = nowNanos
+        lidDeadline = null
+    }
+
+    /** ScanResult timestamps use time since boot, including sleep. Only verified samples advance the cursor. */
+    fun rejectReason(stampNanos: Long, nowNanos: Long): String? = when {
+        stampNanos < 1_000_000L || stampNanos > nowNanos -> "invalidTime"
+        stampNanos <= lastNanos -> "duplicateOrOlder"
+        nowNanos - stampNanos > BATTERY_HINT_MS * 1_000_000L -> "expired"
+        else -> null
+    }
+
+    /** True when a first timer is needed. Subsequent frames only move its deadline. */
+    fun accepted(stampNanos: Long, delayed: Boolean): Boolean {
+        lastNanos = stampNanos
+        if (delayed) return false
+        val arm = lidDeadline == null
+        lidDeadline = stampNanos / 1_000_000L + LID_CLOSE_TIMEOUT_MS
+        return arm
+    }
+
+    /** A zero return consumes the deadline, including a wake after deep sleep. */
+    fun checkLid(nowMs: Long): Long? {
+        val due = lidDeadline ?: return null
+        if (nowMs < due) return due - nowMs
+        lidDeadline = null
+        return 0L
+    }
+}
+
 /**
  * Listen for the advertisement itself. The complete proximity payload already fits there.
  * Active scanning can hold it while waiting for a scan response that never arrives.
