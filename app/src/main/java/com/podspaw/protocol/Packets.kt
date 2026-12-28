@@ -127,6 +127,9 @@ data class BatteryReading(
 
 internal data class BatteryReport(val readings: List<BatteryReading>, val primary: BatteryComponent?)
 
+/** Known wire codes include 3 (missing). A packet header byte cannot be a position. */
+internal fun isPositionCode(value: Byte): Boolean = value.toInt() in 0..3
+
 data class EarDetectionState(
     val leftInEar: Boolean = false,
     val rightInEar: Boolean = false,
@@ -554,7 +557,7 @@ object AacpPacketCodec {
         decodeEarDetection(payload, primaryIsRight = false)
 
     fun decodeEarDetection(payload: ByteArray, primaryIsRight: Boolean): EarDetectionState? {
-        if (payload.size < 2) return null
+        if (payload.size != 2 || !isPositionCode(payload[0]) || !isPositionCode(payload[1])) return null
         val primary = payload[0].toInt() and 0xFF
         val secondary = payload[1].toInt() and 0xFF
         val leftByte = if (primaryIsRight) secondary else primary
@@ -574,7 +577,7 @@ object AacpPacketCodec {
      * Excludes closed-case housekeeping (`0x02, 0x02`) and disconnected/missing buds (`0x03`).
      */
     fun hasBudOutOfCaseOrInEar(payload: ByteArray): Boolean {
-        if (payload.size < 2) return false
+        if (payload.size != 2 || !isPositionCode(payload[0]) || !isPositionCode(payload[1])) return false
         val b0 = payload[0].toInt() and 0xFF
         val b1 = payload[1].toInt() and 0xFF
         return b0 == 0x00 || b0 == 0x01 || b1 == 0x00 || b1 == 0x01

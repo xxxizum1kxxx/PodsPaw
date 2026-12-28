@@ -48,14 +48,34 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
             // a byte-for-byte copy of a header. Never split them on that pattern.
             val next = if (size == DELIMITED) findHeader(data, start + 4, end) else start + size
             if (next < 0) break
-            if (data[start + 4] == AacpOpcodes.BATTERY_INFO) {
-                // A truncated list followed by a new packet must not borrow bytes
-                // from that packet to fill a missing component or change the primary.
-                val header = findHeader(data, start + 6, minOf(next + 3, end))
-                if (header != -1 && header + 6 <= end && data[header + 5] == 0.toByte()) {
-                    offset = header
+            val opcode = data[start + 4]
+            if (opcode == AacpOpcodes.CONTROL_COMMAND && next <= end && end < next + 2 &&
+                findHeader(data, start + 7, next) == start + 7
+            ) {
+                // A complete header as the entire scalar value is not a valid mode report.
+                // Preserve it even when the new opcode itself has not arrived yet.
+                offset = start + 7
+                continue
+            }
+            if (opcode == AacpOpcodes.BATTERY_INFO || opcode == AacpOpcodes.EAR_DETECTION ||
+                opcode == AacpOpcodes.CONTROL_COMMAND || opcode == AacpOpcodes.CONVERSATION_AWARENESS ||
+                opcode == AacpOpcodes.STEM_PRESS
+            ) {
+                // A truncated field cannot borrow another packet's header as a position or control.
+                val resume = interruptedAt(data, start + 6, next, end)
+                if (resume >= 0) {
+                    offset = resume
                     continue
                 }
+            }
+            if (opcode == AacpOpcodes.EAR_DETECTION && next <= end &&
+                (!isPositionCode(data[start + 6]) || !isPositionCode(data[start + 7]))
+            ) {
+                // Preserve any partial header within the invalid position for the next read.
+                offset = start + 6
+                continue
+            }
+            if (opcode == AacpOpcodes.BATTERY_INFO) {
                 // A doubled header resembles opcode 04 and count 04.
                 if (findHeader(data, start + 4, minOf(start + 8, end)) != -1) {
                     offset = start + 4
@@ -101,6 +121,25 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
             ) return i
         }
         return -1
+    }
+
+    private fun interruptedAt(data: ByteArray, payload: Int, next: Int, end: Int): Int {
+        // A valid DISCONNECTED entry may end in 04 00. Its suffix followed by the first
+        // half of a real header also spells 04 00 04 00. Prefer the declared boundary.
+        if (next + 4 <= end && findHeader(data, next, next + 4) == next &&
+            (next + 6 > end || data[next + 5] == 0.toByte())
+        ) return -1
+        var search = payload
+        var incomplete = -1
+        while (search < next) {
+            val candidate = findHeader(data, search, minOf(next + 3, end))
+            if (candidate < 0 || candidate + 6 > end) break
+            val length = frameSize(data, candidate, end)
+            if (length > 0 && candidate + length <= end) return candidate
+            if (length != INVALID) incomplete = candidate
+            search = candidate + 1
+        }
+        return incomplete
     }
 
     private fun frameSize(data: ByteArray, start: Int, end: Int): Int {

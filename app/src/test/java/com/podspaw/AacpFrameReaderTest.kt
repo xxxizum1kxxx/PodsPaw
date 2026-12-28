@@ -83,6 +83,52 @@ class AacpFrameReaderTest {
         }
     }
 
+    @Test fun truncatedScalarsCannotCreateWearOrAFalseModeFromTheFollowingHeader() {
+        val stem = header + byteArrayOf(0x19, 0, 8, 1)
+        val conversation = header + byteArrayOf(0x4B, 0, 2, 0, 1, 8)
+        for (first in listOf(position, mode, stem, conversation)) {
+            for (second in listOf(position, mode, battery, sensor)) {
+                for (cut in 6 until first.size) {
+                    val reader = AacpStreamFramer()
+                    val prefix = first.copyOf(cut)
+                    checkFrames(reader.read(prefix))
+                    checkFrames(reader.read(second), second)
+                    checkFrames(reader.read(prefix + second), second)
+                }
+            }
+        }
+    }
+
+    @Test fun aSplitNewHeaderNeverCompletesAnEmptyModeValueAsAdaptive() {
+        for (cut in 1 until position.size) {
+            val reader = AacpStreamFramer()
+            checkFrames(reader.read(mode.copyOf(7) + position.copyOf(cut)))
+            checkFrames(reader.read(position.copyOfRange(cut, position.size)), position)
+        }
+    }
+
+    @Test fun aDisconnectedBudSuffixOverlappingTheNextHeaderDoesNotDiscardEitherPacket() {
+        val report = header + byteArrayOf(4, 0, 2, 2, 1, 77, 2, 1, 4, 0, -1, 4, 0)
+        for (next in listOf(mode, position, battery, sensor)) {
+            val reader = AacpStreamFramer()
+            checkFrames(reader.read(report + next), report, next)
+        }
+    }
+
+    @Test fun invalidPositionCodesCannotAuthorizeAudioOrConsumeASplitHeader() {
+        for (code in listOf(4, 20, 254, 255)) {
+            for (payload in listOf(byteArrayOf(code.toByte(), 0), byteArrayOf(0, code.toByte()))) {
+                assertNull(AacpPacketCodec.decodeEarDetection(payload))
+                assertTrue(!AacpPacketCodec.hasBudOutOfCaseOrInEar(payload))
+            }
+        }
+        for (cut in 6 until position.size) {
+            val reader = AacpStreamFramer()
+            val frames = (position.copyOf(cut) + mode).flatMap { reader.read(byteArrayOf(it)) }
+            checkFrames(frames, mode)
+        }
+    }
+
     @Test fun invalidCountsAndMismatchedLengthsCannotChangeThePrimary() {
         val reader = AacpStreamFramer()
         for (count in listOf(0, 1, 2, 4, 5, 255)) {
