@@ -41,6 +41,10 @@ val PodsUiState.ancRestriction: AncRestriction?
         val ear = earDetection
         return when {
             wearingBoth -> null
+            // A lost side can leave OUTSIDE latched. Do not treat a primary swap or an invalid
+            // report as confirmed zero wear and unlock a stale stereo mode.
+            !ear.wearingLeft && !ear.wearingRight &&
+                (!ear.leftKnown || !ear.rightKnown || ear.leftInEar || ear.rightInEar) -> AncRestriction.CHECKING
             !ear.wearingLeft && !ear.wearingRight -> AncRestriction.WEAR_REQUIRED
             listeningSync.pendingOneBud != null || !listeningSync.oneBudKnown -> AncRestriction.CHECKING
             controls.ancWithOneBud -> null
@@ -81,8 +85,10 @@ internal fun PodsUiState.canRequestMode(mode: ListeningMode): Boolean =
         ancRestriction?.blocks(mode) != true && supportsMode(mode)
 
 /** Use the original mask order, even when the current mode has just become unavailable. */
-internal fun PodsUiState.nextListeningMode(): ListeningMode? =
-    nextListeningMode(listeningSync.pendingMode ?: visibleMode ?: listeningMode)
+internal fun PodsUiState.nextListeningMode(): ListeningMode? = when (ancRestriction) {
+    AncRestriction.CHECKING, AncRestriction.ONE_BUD_DISABLED -> null
+    else -> nextListeningMode(listeningSync.pendingMode ?: visibleMode ?: listeningMode)
+}
 
 internal fun PodsUiState.nextListeningMode(from: ListeningMode): ListeningMode? {
     val modes = ListeningMode.entries

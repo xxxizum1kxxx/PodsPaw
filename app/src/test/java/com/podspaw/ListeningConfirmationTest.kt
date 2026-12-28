@@ -3,6 +3,9 @@ package com.podspaw
 import com.podspaw.data.ListeningIssue
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.ancRestriction
+import com.podspaw.data.canRequestMode
+import com.podspaw.data.dashboardMode
+import com.podspaw.data.nextListeningMode
 import com.podspaw.data.visibleMode
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.ControlCommandId
@@ -181,6 +184,47 @@ class ListeningConfirmationTest {
         assertFalse(checks.single()())
         assertNull(sync.pendingMode)
         assertEquals(TRANSPARENCY, state.listeningMode)
+    }
+
+    @Test fun lostWearDuringARequestCancelsAdaptiveWithoutReplayingItOnRecovery() = trial {
+        repo.setListeningMode(ADAPTIVE)
+        repo.updateEarDetection(EarDetectionState(leftKnown = false, rightKnown = false))
+        assertTrue(state.isConnected)
+        assertFalse(checks.single()())
+        assertNull(sync.pendingMode)
+        report(ADAPTIVE)
+        advanceTimeBy(151)
+        assertEquals(TRANSPARENCY, state.dashboardMode)
+        assertFalse(state.canRequestMode(OFF))
+        assertFalse(state.canRequestMode(ADAPTIVE))
+        assertNull(state.nextListeningMode(TRANSPARENCY))
+        assertNull(state.nextListeningMode())
+        repo.cycleListeningMode()
+        assertEquals(1, checks.size)
+        repo.updateEarDetection(both)
+        assertFalse(checks.single()())
+        assertEquals(ADAPTIVE, state.dashboardMode)
+    }
+
+    @Test fun losingTheOnlyWornSideDoesNotUnlockItsOldStereoEcho() = trial {
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
+        report(ADAPTIVE)
+        advanceTimeBy(151)
+        repo.updateEarDetection(single)
+        for (lost in listOf(
+            single.copy(rightKnown = false, rightInEar = false),
+            EarDetectionState(leftKnown = false, rightKnown = false),
+            single.copy(rightInCase = true),
+        )) {
+            repo.updateEarDetection(lost)
+            assertFalse(state.canRequestMode(ADAPTIVE))
+            assertFalse(state.canRequestMode(OFF))
+            assertTrue(state.dashboardMode == null || state.dashboardMode == TRANSPARENCY)
+        }
+        repo.updateEarDetection(EarDetectionState())
+        assertTrue(state.canRequestMode(ADAPTIVE))
+        assertFalse(state.canRequestMode(ANC))
+        assertTrue(checks.isEmpty())
     }
 
     @Test fun queueRejectionAndAsynchronousFailureEndTheRequest() = trial {
