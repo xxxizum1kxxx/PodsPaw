@@ -20,7 +20,8 @@ internal class BluetoothSession {
     private var startedOnWear = false
     private var attempts = 0
     private var startedAt: Long? = null
-    private var musicConnecting = false
+    private var systemMusic: Pair<String, Long>? = null
+    private var musicReleased = false
     private var failedAt: Long? = null
     private var consumedOpen = false
     private var sawClose = false
@@ -30,8 +31,10 @@ internal class BluetoothSession {
 
     fun begin(address: String, user: Boolean = false) {
         if (target == address && !user) return
+        val pending = systemMusic?.takeIf { it.first == address }
         invalidate()
         target = address
+        systemMusic = pending
         manual = user
         suppressed = false
         consumedOpen = false
@@ -45,6 +48,7 @@ internal class BluetoothSession {
         if (stopAutomatic) sawClose = false
         manual = false
         outside = false
+        musicReleased = false
         resetAudio()
         if (!stopAutomatic) {
             target = null
@@ -97,9 +101,10 @@ internal class BluetoothSession {
         if (out || bothInside) wear.clear()
         if (bothInside) {
             outside = false
+            musicReleased = false
             // Returning to the case ends the user's earlier connect attempt, including late callbacks.
             manual = false
-            resetAudio()
+            resetAudio(keepSystemAttempt = true)
         } else if (out) {
             outside = true
         }
@@ -143,24 +148,35 @@ internal class BluetoothSession {
     // Android can keep a music request pending across several failed data reads.
     // An in-flight request does not authorize audio without fresh use evidence.
     private fun waitingForMusic(now: Long): Boolean =
-        musicConnecting && startedAt?.let { now - it in 0..SYSTEM_ATTEMPT_MS } == true
+        systemMusic?.let { it.first == target && now - it.second in 0..SYSTEM_ATTEMPT_MS } == true
 
-    fun canSubmitMusic(now: Long): Boolean = startedAt != null && !suppressed && !waitingForMusic(now)
+    fun canSubmitMusic(now: Long): Boolean =
+        startedAt != null && !suppressed && !musicReleased && !waitingForMusic(now)
 
     private fun justFailed(now: Long): Boolean =
         failedAt?.let { now - it in 0..LID_CLOSE_TIMEOUT_MS } == true
 
-    fun musicStartedConnecting(address: String) {
-        if (address == target && !suppressed && startedAt != null) musicConnecting = true
+    fun musicStartedConnecting(address: String, now: Long) {
+        if (suppressed || target != null && target != address) return
+        val old = systemMusic
+        if (old?.first != address || now - old.second !in 0..SYSTEM_ATTEMPT_MS) systemMusic = address to now
+    }
+
+    /** Don't reclaim an established route on repeated reports of the same removal from the case. */
+    fun releasedBySystem(now: Long) {
+        if (!manual && (outside || hasRecentWear(now))) musicReleased = true
+        resetAudio()
     }
 
     /** Only a failed connection, never a playback disconnect, can release the reserved retry. */
     fun musicDisconnected(address: String, now: Long, wasConnecting: Boolean): Boolean {
-        if (address != target || !musicConnecting) return false
+        if (systemMusic?.first != address) return false
         val pending = waitingForMusic(now)
-        musicConnecting = false
-        val start = startedAt ?: return false
-        if (!wasConnecting || !pending || manual || attempts != 1 || now - start < RETRY_MS) return false
+        systemMusic = null
+        if (!wasConnecting || !pending || suppressed || musicReleased) return false
+        // Android can initiate a connection before either a position report or our first request.
+        val start = startedAt ?: return manual || outside || hasRecentWear(now)
+        if (manual || attempts != 1 || now - start < RETRY_MS) return false
         failedAt = now
         return true
     }
@@ -173,21 +189,21 @@ internal class BluetoothSession {
     fun finishManual() {
         // The manual attempt can expire while the case is closed. The next removal
         // needs its own budget even if the first position report omits one earbud.
-        if (manual && !outside) resetAudio()
+        if (manual && !outside) resetAudio(keepSystemAttempt = true)
         manual = false
     }
 
-    fun resetAudio() {
+    fun resetAudio(keepSystemAttempt: Boolean = false) {
         if (startedAt != null) audioGeneration++
         startedOnWear = false
-        musicConnecting = false
+        if (!keepSystemAttempt) systemMusic = null
         failedAt = null
         startedAt = null
         attempts = 0
     }
 
     fun requestAudio(now: Long, connectedOrConnecting: Boolean, retry: Boolean = false): Boolean {
-        if (suppressed || target == null || connectedOrConnecting || waitingForMusic(now)) return false
+        if (suppressed || musicReleased || target == null || connectedOrConnecting || waitingForMusic(now)) return false
         if (!outside && !manual && !hasRecentWear(now)) return false
         val start = startedAt
         if (start == null) {

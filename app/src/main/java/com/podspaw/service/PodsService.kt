@@ -186,7 +186,8 @@ class PodsService : Service() {
                     )
                     if (profile == BluetoothProfile.A2DP) {
                         when (state) {
-                            BluetoothProfile.STATE_CONNECTING -> session.musicStartedConnecting(candidate.address)
+                            BluetoothProfile.STATE_CONNECTING ->
+                                session.musicStartedConnecting(candidate.address, SystemClock.elapsedRealtime())
                             BluetoothProfile.STATE_DISCONNECTED -> {
                                 val previous = intent.getIntExtra(BluetoothProfile.EXTRA_PREVIOUS_STATE, -1)
                                 if (session.musicDisconnected(
@@ -519,6 +520,9 @@ class PodsService : Service() {
         if (session.suppressed) return
         val music = BluetoothProfile.A2DP in profiles
         val calls = BluetoothProfile.HEADSET in profiles
+        if (!music && PodsRepository.state.value.links.music) {
+            session.releasedBySystem(SystemClock.elapsedRealtime())
+        }
         PodsRepository.updateLinks {
             it.copy(music = music, calls = calls, requestingMusic = !music && it.requestingMusic,
                 musicUnavailable = !music && it.musicUnavailable, routed = music && it.routed)
@@ -613,7 +617,7 @@ class PodsService : Service() {
                     return@withProfile
                 }
                 BluetoothProfile.STATE_CONNECTING -> {
-                    session.musicStartedConnecting(address)
+                    session.musicStartedConnecting(address, SystemClock.elapsedRealtime())
                     DiagnosticsLog.log("Service", "System already connecting music")
                     return@withProfile
                 }

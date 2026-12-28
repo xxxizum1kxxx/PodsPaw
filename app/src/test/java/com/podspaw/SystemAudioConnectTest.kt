@@ -57,7 +57,7 @@ class SystemAudioConnectTest {
         assertFalse(session.canSubmitMusic(0))
         assertTrue(session.requestAudio(1, false))
         assertTrue(session.canSubmitMusic(2))
-        session.musicStartedConnecting("A")
+        session.musicStartedConnecting("A", 2)
         assertFalse(session.canSubmitMusic(3))
         assertFalse(session.requestAudio(4_001, false, retry = true))
         assertTrue(session.musicDisconnected("A", 5_000, true))
@@ -81,5 +81,51 @@ class SystemAudioConnectTest {
         assertFalse(request.current(s, 5))
         s.begin("a", user = true)
         assertFalse(request.canSuggestSettings(s, 6, true))
+    }
+
+    @Test fun systemCanBeFirstEvenBeforeTargetSelectionOrTheButton() {
+        for (manual in listOf(true, false)) {
+            val s = BluetoothSession()
+            s.musicStartedConnecting("A", 100)
+            s.begin("A", user = manual)
+            if (!manual) s.onPosition(true, false)
+            assertFalse(s.requestAudio(110, false))
+            assertFalse(s.canSubmitMusic(111))
+            assertTrue(s.musicDisconnected("A", 115, true))
+            assertTrue(s.requestAudio(116, false))
+            assertFalse(s.requestAudio(117, false))
+        }
+    }
+
+    @Test fun aMissingSystemResultHasABoundedDeviceSpecificLifetime() {
+        val s = BluetoothSession()
+        s.begin("A")
+        s.musicStartedConnecting("A", 0)
+        s.onPosition(true, false)
+        s.musicStartedConnecting("A", 24_999)
+        assertFalse(s.requestAudio(25_000, false))
+        assertTrue(s.requestAudio(25_001, false))
+        s.musicStartedConnecting("A", 25_002)
+        s.begin("B", user = true)
+        assertTrue(s.requestAudio(25_003, false))
+    }
+
+    @Test fun repeatedOutsideReportsCannotUndoTheSystemReleasingAnEstablishedProfile() {
+        for (manual in listOf(true, false)) {
+            val s = BluetoothSession()
+            s.begin("A")
+            s.onPosition(true, false)
+            s.resetAudio() // Android established music.
+            s.releasedBySystem(100)
+            repeat(3) {
+                s.onPosition(true, false)
+                assertFalse(s.requestAudio(110 + it.toLong(), false))
+            }
+            if (manual) s.begin("A", user = true) else {
+                s.onPosition(false, true)
+                s.onPosition(true, false)
+            }
+            assertTrue(s.requestAudio(200, false))
+        }
     }
 }

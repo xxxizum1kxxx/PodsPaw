@@ -185,7 +185,7 @@ class ProximityConnectionPolicyTest {
         val time = 10_000L
         assertTrue(session.observeWear(wearing(time), time))
         assertTrue(session.requestAudio(time, false))
-        session.musicStartedConnecting("A")
+        session.musicStartedConnecting("A", time)
         session.endReading(time + 2_704)
         session.observeWear(wearing(time + 3_980), time + 3_982)
         assertFalse(session.requestAudio(time + 4_000, false, retry = true))
@@ -196,7 +196,7 @@ class ProximityConnectionPolicyTest {
         assertTrue(session.musicDisconnected("A", time + 15_097, true))
         assertTrue(session.requestAudio(time + 15_099, false))
         assertFalse(session.musicDisconnected("A", time + 15_150, true))
-        session.musicStartedConnecting("A")
+        session.musicStartedConnecting("A", time + 15_200)
         assertFalse(session.musicDisconnected("A", time + 15_300, true))
         assertFalse(session.requestAudio(time + 15_310, false))
         assertFalse(session.requestAudio(time + 19_100, false, retry = true))
@@ -207,7 +207,7 @@ class ProximityConnectionPolicyTest {
             val s = BluetoothSession().apply { begin("A") }
             assertTrue(s.observeWear(wearing(100), 100))
             assertTrue(s.requestAudio(100, false))
-            s.musicStartedConnecting("A")
+            s.musicStartedConnecting("A", 100)
             if (mode == "inside") s.onPosition(false, true)
             if (mode == "user") s.invalidate(stopAutomatic = true)
             val at = if (mode == "adapter") 30_000L else 15_000L
@@ -224,11 +224,11 @@ class ProximityConnectionPolicyTest {
     @Test fun quickFailureLeavesTheOriginalTimerAndSuccessDisarmsIt() {
         session.onPosition(true, false)
         assertTrue(session.requestAudio(100, false))
-        session.musicStartedConnecting("A")
+        session.musicStartedConnecting("A", 100)
         assertFalse(session.musicDisconnected("A", 1_000, true))
         assertFalse(session.requestAudio(1_001, false))
         assertTrue(session.requestAudio(4_100, false, retry = true))
-        session.musicStartedConnecting("A")
+        session.musicStartedConnecting("A", 4_100)
         session.resetAudio()
         assertFalse(session.musicDisconnected("A", 9_000, true))
         assertFalse(session.requestAudio(9_001, false, retry = true))
