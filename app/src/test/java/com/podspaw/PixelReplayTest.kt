@@ -51,6 +51,23 @@ class PixelReplayTest {
         assertEquals(listOf(70289L, 86059L), conflicts)
     }
 
+    @Test fun pixelWearOnlyHandoffKeepsTheRightEarUntilThePrimaryUpdate93msLater() {
+        val resolver = EarSideResolver()
+        val right = EarDetectionState(rightInEar = true)
+        val left = EarDetectionState(leftInEar = true)
+        val both = EarDetectionState(leftInEar = true, rightInEar = true)
+        assertEquals(both, resolver.observe(both, 0))
+        assertEquals(right, resolver.observe(right, 6157))
+        assertEquals(right, resolver.observe(left, 7200))
+        assertEquals(right, resolver.primaryChanged(7293))
+        assertEquals(right, resolver.observe(right, 7497))
+        assertNull(resolver.deadline)
+        assertEquals(right.copy(leftInCase = true), resolver.observe(right.copy(leftInCase = true), 7626))
+        assertEquals(EarDetectionState(), resolver.observe(EarDetectionState(), 8000))
+        assertEquals(left, resolver.observe(left, 8010))
+        assertNull(resolver.deadline)
+    }
+
     @Test fun unresolvedSwapExpiresOnceAndRealChangesStayImmediate() {
         val resolver = EarSideResolver()
         val left = EarDetectionState(rightInCase = true)

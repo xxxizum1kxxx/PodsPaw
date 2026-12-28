@@ -550,7 +550,11 @@ class BluetoothAacpClient(
             val token = activeSessionToken
             DiagnosticsLog.log("AACP", "session=$token waiting for primary update")
             sideTimeout = scope.launch {
-                delay((end - now).coerceAtLeast(1))
+                while (true) {
+                    val remaining = end - PodsRepository.elapsedMs()
+                    if (remaining <= 0) break
+                    delay(remaining)
+                }
                 synchronized(connectLock) {
                     if (token == activeSessionToken && sides.deadline == end) {
                         sideTimeout = null

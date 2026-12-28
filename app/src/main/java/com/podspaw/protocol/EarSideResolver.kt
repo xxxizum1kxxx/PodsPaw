@@ -13,11 +13,15 @@ internal class EarSideResolver {
 
     fun observe(value: EarDetectionState, now: Long): EarDetectionState {
         val old = stable
-        val swapped = old != null && old.leftKnown && old.rightKnown &&
-            value.leftKnown && value.rightKnown &&
-            old.leftInCase != old.rightInCase && old.leftInCase == value.rightInCase &&
+        if (old == null || !old.leftKnown || !old.rightKnown || !value.leftKnown || !value.rightKnown) {
+            return accept(value)
+        }
+        val caseSwap = old.leftInCase != old.rightInCase && old.leftInCase == value.rightInCase &&
             old.rightInCase == value.leftInCase
-        if (!swapped) return accept(value)
+        val wearSwap = !old.leftInCase && !old.rightInCase && !value.leftInCase && !value.rightInCase &&
+            old.leftInEar != old.rightInEar && old.leftInEar == value.rightInEar &&
+            old.rightInEar == value.leftInEar
+        if (!caseSwap && !wearSwap) return accept(value)
         if (deadline == null) deadline = now + WINDOW_MS
         pending = value
         // The pending frame may already say that a bud was removed from the ear.
