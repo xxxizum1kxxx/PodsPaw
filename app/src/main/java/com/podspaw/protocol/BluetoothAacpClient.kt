@@ -87,6 +87,8 @@ class BluetoothAacpClient(
 
     fun onScanVisibilityChanged(visible: Boolean) = bleScanner.onVisibilityChanged(visible)
 
+    internal fun canRecognizeNearby(address: String): Boolean = bleScanner.canRecognize(address)
+
     fun refreshVisibility(address: String) {
         synchronized(connectLock) {
             if (currentDevice?.address == address) publishIfReady()

@@ -3,9 +3,11 @@ package com.podspaw
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.atDelivery
+import com.podspaw.service.mayProbeOnReturn
 import com.podspaw.service.mayRequestAudio
 import org.junit.Assert.*
 import org.junit.Test
@@ -208,6 +210,23 @@ class ProximityConnectionPolicyTest {
         leftInEar = false, rightInEar = false, leftCharging = true, rightCharging = true,
         lidReliable = true, lidOpen = true, caseBattery = 82,
     )
+
+    @Test fun foregroundReturnCannotJumpAheadOfRecognizablePro3Signals() {
+        val model = AirPodsModels.AirPodsPro3.id
+        assertFalse(session.mayProbeOnReturn("A", pending, model, canRecognize = true))
+        assertTrue(session.mayProbeOnReturn("A", pending, model, canRecognize = false))
+        assertTrue(session.mayProbeOnReturn("A", pending, AirPodsModels.AirPodsPro2USBC.id, true))
+        assertFalse(session.mayProbeOnReturn("B", pending, model, false))
+        val sending = pending.copy(links = BluetoothLinks(requestingMusic = true))
+        assertFalse(session.mayProbeOnReturn("A", sending, model, false))
+        val closed = pending.copy(links = BluetoothLinks(caseDismissed = true))
+        assertFalse(session.mayProbeOnReturn("A", closed, model, false))
+        session.invalidate(stopAutomatic = true)
+        assertFalse(session.mayProbeOnReturn("A", pending, model, false))
+        session.begin("A", user = true)
+        assertFalse(session.mayProbeOnReturn("A", pending, model, false))
+        assertTrue(session.requestAudio(1_000, false))
+    }
 
     @Test fun pixelColdRemovalDoesNotStartADataReadBeforeWear() {
         // Elapsed from the first 23:56:29.203 scan. The original early probe was

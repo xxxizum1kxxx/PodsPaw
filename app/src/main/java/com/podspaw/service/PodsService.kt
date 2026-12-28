@@ -43,6 +43,7 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.data.closedWithBudsInside
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BluetoothAacpClient
 import com.podspaw.protocol.BluetoothDeviceCandidate
 import com.podspaw.protocol.BluetoothEventCoordinator
@@ -60,6 +61,20 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.util.Locale
+
+/** A return to the home screen is not a new signal from the earbuds. */
+internal fun BluetoothSession.mayProbeOnReturn(
+    address: String,
+    state: PodsUiState,
+    modelId: String,
+    canRecognize: Boolean,
+): Boolean {
+    if (suppressed || manual || state.previewDemoMode || target != null && target != address) return false
+    if (state.deviceAddress == address && (state.caseAtRest || state.links.requestingMusic)) return false
+    // An existing audio connection is queried separately, even when we wait for a scan.
+    // Keep the startup fallback for first use and scanners without an identity.
+    return modelId != AirPodsModels.AirPodsPro3.id || !canRecognize
+}
 
 /** A proximity report only bridges the gap until a direct position is available. */
 internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long): Boolean {
@@ -303,6 +318,10 @@ class PodsService : Service() {
     }
 
     private fun readDevice(device: BluetoothDevice, silent: Boolean, presence: Boolean = false) {
+        // Final profile callbacks can arrive after the case closed but before
+        // Android delivers the disconnect. Do not reopen a socket in that gap.
+        val state = PodsRepository.state.value
+        if (silent && !session.manual && state.deviceAddress == device.address && state.links.caseDismissed) return
         if (!prepare(device)) return
         // A selected device actually appeared. Give foreground feedback even if its first
         // direct reply is still in flight. Startup probes and background wakes stay silent.
@@ -921,9 +940,15 @@ class PodsService : Service() {
                 if (enabled()) {
                     queryConnectedProfiles()
                     if (!startedFromBackground && intent != null && aacpClient.activeDeviceAddress == null) {
-                        // A foreground return can miss the original ACL edge. Never claim a connection
-                        // from a paired entry alone or request audio without a fresh position.
-                        aacpClient.findPairedAirPods()?.let { readDevice(it, silent = true) }
+                        aacpClient.findPairedAirPods()?.let { device ->
+                            val model = PodsRepository.resolveInitialModel(device.address, toCandidate(device)?.name)
+                            val probe = session.mayProbeOnReturn(
+                                device.address, PodsRepository.state.value, model.id,
+                                aacpClient.canRecognizeNearby(device.address),
+                            )
+                            if (probe) readDevice(device, silent = true)
+                            else DiagnosticsLog.log("Service", "Foreground scan or profile query, no speculative read")
+                        }
                     }
                 }
             }

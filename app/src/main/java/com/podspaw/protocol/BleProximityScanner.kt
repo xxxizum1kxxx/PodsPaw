@@ -225,6 +225,11 @@ class BleProximityScanner(
         }
     }
 
+    /** Registration and a known identity are both necessary to wait for this device. */
+    @Synchronized
+    internal fun canRecognize(address: String): Boolean =
+        callback != null && owner.equals(address, ignoreCase = true) && irk != null
+
     @Synchronized
     fun select(address: String?) {
         if (owner == address) return
