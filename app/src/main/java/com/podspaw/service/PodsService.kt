@@ -66,7 +66,9 @@ internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long): Bo
     if (suppressed || target == null || target != state.deviceAddress || state.previewDemoMode || state.caseAtRest) return false
     return when (state.links.position) {
         BudPosition.INSIDE -> false
-        BudPosition.OUTSIDE -> manual || (outside && state.aacpConnected)
+        // The reader can publish OUTSIDE just before its main-thread position callback.
+        // Keep a pending wear request valid across that handoff, without granting another one.
+        BudPosition.OUTSIDE -> manual || (state.aacpConnected && (outside || hasRecentWear(now)))
         BudPosition.UNKNOWN -> manual || hasRecentWear(now)
     }
 }

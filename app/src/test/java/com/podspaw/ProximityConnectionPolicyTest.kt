@@ -85,6 +85,23 @@ class ProximityConnectionPolicyTest {
         assertFalse(session.observeWear(scan, 10_000))
     }
 
+    @Test fun androidCallbackBetweenTheDataUpdateAndTheMainThreadPositionStillConnects() {
+        assertTrue(session.observeWear(wearing(100), 105))
+        assertTrue(session.requestAudio(106, false))
+        val inFlight = session.audioGeneration
+        val direct = pending.copy(aacpConnected = true)
+        val outside = direct.withLinkState(direct.links.copy(position = BudPosition.OUTSIDE))
+        // Incoming device data has updated the repository, but the service callback is queued.
+        assertFalse(session.outside)
+        assertTrue(session.mayRequestAudio(outside, 145))
+        assertFalse(session.mayRequestAudio(outside.copy(aacpConnected = false), 145))
+        val inside = direct.withLinkState(direct.links.copy(position = BudPosition.INSIDE))
+        assertFalse(session.mayRequestAudio(inside, 145))
+        session.onPosition(out = true, bothInside = false)
+        assertEquals(inFlight, session.audioGeneration)
+        assertFalse(session.requestAudio(147, false))
+    }
+
     @Test fun directPositionAndSessionChangesVetoPendingQueries() {
         assertTrue(session.observeWear(wearing(100), 100))
         val before = session.audioGeneration

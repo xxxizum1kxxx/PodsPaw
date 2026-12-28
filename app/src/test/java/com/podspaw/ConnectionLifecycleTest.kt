@@ -9,6 +9,7 @@ import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
+import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.ListeningMode
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,6 +46,33 @@ class ConnectionLifecycleTest {
         }
         AppSettings.set(AppSettings.previewDemoModelId, AirPodsModels.AirPodsPro3.id)
         PodsRepository.onDisconnected(DisconnectReason.NONE)
+    }
+
+    @Test
+    fun earlyMusicCannotWriteControlsUntilDirectDataConfirmsUse() {
+        val address = "AA:33:33:44:55:66"
+        val model = AirPodsModels.AirPodsPro3
+        PodsRepository.selectTarget(address, model.name)
+        PodsRepository.markReading(address)
+        PodsRepository.updateLinks { it.copy(music = true, routed = true, sessionId = 9L) }
+        fun assertReadOnly() {
+            val state = PodsRepository.state.value
+            assertTrue(state.links.music)
+            assertFalse(state.isConnected || state.mediaAvailable || state.acceptsControl(9L))
+            PodsRepository.setListeningMode(ListeningMode.TRANSPARENCY)
+            assertTrue(sentAacp.isEmpty())
+        }
+        assertReadOnly()
+        PodsRepository.finishReading(address, failed = true)
+        assertReadOnly()
+        PodsRepository.onConnected(model.name, address, model, confirmedData = true)
+        assertReadOnly()
+        val inside = EarDetectionState(leftInCase = true, rightInCase = true)
+        PodsRepository.updateEarDetection(inside.copy(leftInCase = false, leftInEar = true))
+        assertTrue(PodsRepository.state.value.acceptsControl(9L))
+        assertTrue(PodsRepository.state.value.mediaAvailable)
+        PodsRepository.updateEarDetection(inside)
+        assertReadOnly()
     }
 
     @Test
