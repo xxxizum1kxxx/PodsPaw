@@ -23,6 +23,12 @@ import com.podspaw.protocol.HeadOrientationSample
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.StemPressBudType
 import com.podspaw.protocol.StemPressType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,7 +56,44 @@ object PodsRepository {
 
     private const val LISTENING_MODE_SETTLE_MS = 1_800L
 
-    private var aacpCaseLive: Boolean = false
+    private val expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var batteryExpiry: Job? = null
+    private var nextExpiry: Long? = null
+    private var batteries = BatteryReadingMerger()
+
+    internal var elapsedMs: () -> Long = {
+        runCatching { android.os.SystemClock.elapsedRealtime() }.getOrElse { System.nanoTime() / 1_000_000 }
+    }
+
+    @Synchronized
+    private fun clearReadings() {
+        batteryExpiry?.cancel()
+        nextExpiry = null
+        batteries = BatteryReadingMerger()
+    }
+
+    @Synchronized
+    fun refreshReadings() {
+        if (_state.value.previewDemoMode) return
+        val now = elapsedMs()
+        val left = batteries.reading(BatteryComponent.LEFT, now)
+        val right = batteries.reading(BatteryComponent.RIGHT, now)
+        val case = batteries.reading(BatteryComponent.CASE, now)
+        val deadline = batteries.nextChange(now)
+        if (deadline != nextExpiry || batteryExpiry?.isActive != true) {
+            batteryExpiry?.cancel()
+            nextExpiry = deadline
+            batteryExpiry = deadline?.let {
+                expiryScope.launch {
+                    delay((it - now).coerceAtLeast(1))
+                    refreshReadings()
+                }
+            }
+        }
+        val before = _state.value
+        _state.update { it.copy(leftBattery = left, rightBattery = right, caseBattery = case) }
+        if (before != _state.value) notifyObserver()
+    }
     @Volatile private var pendingLocalListeningMode: ListeningMode? = null
     @Volatile private var pendingLocalListeningModeUntilMs: Long = 0L
     internal var clockMs: () -> Long = { System.currentTimeMillis() }
@@ -404,7 +447,7 @@ object PodsRepository {
     }
 
     fun onConnected(name: String, address: String?, model: AirPodsModelSpec) {
-        aacpCaseLive = false
+        clearReadings()
         pendingLocalListeningMode = null
         pendingLocalListeningModeUntilMs = 0L
         _state.update {
@@ -459,51 +502,39 @@ object PodsRepository {
         notifyObserver()
     }
 
+    @Synchronized
     fun onBleProximityUpdate(status: BleProximityStatus) {
-        _state.update { current ->
-            val bleLeft = status.leftBattery?.let {
-                BatteryReading(
-                    BatteryComponent.LEFT, it,
-                    if (status.leftCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING,
-                )
-            }
-            val bleRight = status.rightBattery?.let {
-                BatteryReading(
-                    BatteryComponent.RIGHT, it,
-                    if (status.rightCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING,
-                )
-            }
-            val bleCase = status.caseBattery?.let {
-                BatteryReading(
-                    BatteryComponent.CASE, it,
-                    if (status.caseCharging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING,
-                )
-            }
-            if (current.aacpConnected) {
-                // Fill missing battery components without overriding live AACP readings.
-                // When AACP reports the case disconnected, allow live (non-cached) BLE updates
-                // to refresh the case level and charging badge.
-                val nextCase = when {
-                    aacpCaseLive -> current.caseBattery
-                    !current.caseBattery.isAvailable -> bleCase ?: current.caseBattery
-                    !status.caseFromCache && bleCase != null -> bleCase
-                    else -> current.caseBattery
-                }
-                current.copy(
-                    bleLidOpen = status.lidOpen,
-                    bleExactPrecision = status.exactPrecision,
-                    leftBattery = if (current.leftBattery.isAvailable) current.leftBattery else (bleLeft ?: current.leftBattery),
-                    rightBattery = if (current.rightBattery.isAvailable) current.rightBattery else (bleRight ?: current.rightBattery),
-                    caseBattery = nextCase,
-                )
-            } else {
-                current.copy(
-                    bleLidOpen = status.lidOpen,
-                    bleExactPrecision = status.exactPrecision,
-                )
-            }
+        val current = state.value
+        if (current.previewDemoMode || !status.address.equals(current.deviceAddress, true) &&
+            current.deviceAddress != null && (current.aacpConnected || current.links.discovered)
+        ) return
+        _state.update { it.copy(
+            bleLidOpen = status.lidOpen,
+            bleExactPrecision = status.exactPrecision,
+            links = it.links.copy(lidKnown = true),
+        ) }
+        if (!current.aacpConnected && !current.links.discovered) return
+        val now = elapsedMs()
+        val source = if (status.exactPrecision) BatteryReadingMerger.Source.PRECISE else BatteryReadingMerger.Source.COARSE
+        fun add(component: BatteryComponent, level: Int?, charging: Boolean) {
+            if (level == null) return
+            val state = if (charging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING
+            batteries.record(BatteryReading(component, level, state), source, status.sampleMs ?: now)
         }
-        notifyObserver()
+        add(BatteryComponent.LEFT, status.leftBattery, status.leftCharging)
+        add(BatteryComponent.RIGHT, status.rightBattery, status.rightCharging)
+        if (!status.caseFromCache) add(BatteryComponent.CASE, status.caseBattery, status.caseCharging)
+        if (status.caseFromCache && status.caseBattery != null && status.sampleMs != null) {
+            batteries.restoreCase(status.caseBattery, status.sampleMs)
+        }
+        refreshReadings()
+    }
+
+    fun onLidUnknown(address: String) {
+        _state.update {
+            if (it.deviceAddress == address) it.copy(bleLidOpen = false, links = it.links.copy(lidKnown = false))
+            else it
+        }
     }
 
     fun onHeadOrientation(sample: HeadOrientationSample) {
@@ -538,7 +569,7 @@ object PodsRepository {
     }
 
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {
-        aacpCaseLive = false
+        clearReadings()
         pendingLocalListeningMode = null
         pendingLocalListeningModeUntilMs = 0L
         val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
@@ -568,28 +599,10 @@ object PodsRepository {
         notifyObserver()
     }
 
-    fun updateBatteries(readings: List<BatteryReading>) {
-        _state.update { current ->
-            var left = current.leftBattery
-            var right = current.rightBattery
-            var case = current.caseBattery
-            readings.forEach { r ->
-                when (r.component) {
-                    BatteryComponent.LEFT, BatteryComponent.HEADSET -> left = r
-                    BatteryComponent.RIGHT -> right = r
-                    BatteryComponent.CASE -> {
-                        aacpCaseLive = r.isAvailable
-                        // Match LibrePods battery.hpp: keep last valid case level when lid shuts
-                        // and AACP reports the case as disconnected.
-                        if (r.isAvailable || !case.isAvailable) {
-                            case = r
-                        }
-                    }
-                }
-            }
-            current.copy(leftBattery = left, rightBattery = right, caseBattery = case)
-        }
-        notifyObserver()
+    @Synchronized
+    fun updateBatteries(readings: List<BatteryReading>, observedMs: Long = elapsedMs()) {
+        readings.forEach { batteries.record(it, BatteryReadingMerger.Source.DIRECT, observedMs) }
+        refreshReadings()
     }
 
     fun updateEarDetection(ear: EarDetectionState) {

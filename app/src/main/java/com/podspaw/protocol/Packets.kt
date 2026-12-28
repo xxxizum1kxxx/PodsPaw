@@ -116,9 +116,11 @@ data class BatteryReading(
     val component: BatteryComponent,
     val level: Int,
     val status: BatteryStatus,
+    val approximate: Boolean = false,
+    val historical: Boolean = false,
 ) {
     val isAvailable: Boolean get() = status != BatteryStatus.DISCONNECTED && level in 0..100
-    val isCharging: Boolean get() = status == BatteryStatus.CHARGING || status == BatteryStatus.OPTIMIZED_CHARGING
+    val isCharging: Boolean get() = !historical && (status == BatteryStatus.CHARGING || status == BatteryStatus.OPTIMIZED_CHARGING)
     val isOptimizedCharging: Boolean get() = status == BatteryStatus.OPTIMIZED_CHARGING
 }
 

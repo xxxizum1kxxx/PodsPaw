@@ -45,7 +45,7 @@ class BluetoothAacpClient(
         isGestureDetectionEnabled = { PodsRepository.state.value.controls.headGesturesEnabled },
         onGesture = { gesture -> PodsRepository.onHeadGesture(gesture) },
     )
-    private val bleScanner = BleProximityScanner(context) { status -> PodsRepository.onBleProximityUpdate(status) }
+    private val bleScanner = BleProximityScanner(context, PodsRepository::onLidUnknown) { status -> PodsRepository.onBleProximityUpdate(status) }
 
     private val connectLock = Any()
     private val sessionCounter = AtomicLong(0L)
@@ -133,6 +133,7 @@ class BluetoothAacpClient(
         }
 
         val address = device.address ?: return false
+        bleScanner.select(address)
         // If switching to a different AirPods address, abort the previous blocking socket first
         // so the superseded session cannot clobber the new socket or overwrite state on exit.
         val normalized = BoundedConnectionRunner.normalizeAddress(address)
@@ -193,8 +194,10 @@ class BluetoothAacpClient(
             reportDisconnectedIfNotDemo(DisconnectReason.BLUETOOTH_OFF)
             return
         }
+        val paired = findPairedAirPods(adapter)
+        bleScanner.select(activeDeviceAddress ?: paired?.address)
         bleScanner.start()
-        if (findPairedAirPods(adapter) == null) {
+        if (paired == null) {
             reportDisconnectedIfNotDemo(DisconnectReason.NO_PAIRED_DEVICE)
         }
     }
@@ -258,7 +261,9 @@ class BluetoothAacpClient(
     private fun findPairedAirPods(adapter: BluetoothAdapter): BluetoothDevice? {
         if (!adapter.isEnabled) return null
         return runCatching {
-            adapter.bondedDevices?.firstOrNull { device -> isAirPodsDevice(device) }
+            val candidates = adapter.bondedDevices.orEmpty().filter { isAirPodsDevice(it) }
+            val preferred = com.podspaw.core.settings.AppSettings.lastDeviceAddress.value
+            candidates.firstOrNull { it.address.equals(preferred, true) } ?: candidates.singleOrNull()
         }.onFailure { t ->
             DiagnosticsLog.log("AACP", "Bonded device scan failed: ${t.message}")
         }.getOrNull()
@@ -605,6 +610,7 @@ class BluetoothAacpClient(
                 if (keys.isNotEmpty()) {
                     hasReceivedProximityKeys = true
                     bleScanner.setProximityKeys(
+                        address = currentDevice?.address ?: return,
                         irkBytes = keys[ProximityKeyType.IRK],
                         encKeyBytes = keys[ProximityKeyType.ENC_KEY],
                     )

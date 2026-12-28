@@ -29,6 +29,7 @@ data class BleProximityStatus(
     val exactPrecision: Boolean,
     val caseFromCache: Boolean = false,
     val lastSeenMs: Long = System.currentTimeMillis(),
+    val sampleMs: Long? = runCatching { android.os.SystemClock.elapsedRealtime() }.getOrNull(),
 )
 
 /**
@@ -144,6 +145,7 @@ object AppleProximityDecoder {
  */
 class BleProximityScanner(
     private val context: Context,
+    private val onLidUnknown: (String) -> Unit = {},
     private val onStatus: (BleProximityStatus) -> Unit,
 ) {
     private var scanner: BluetoothLeScanner? = null
@@ -151,30 +153,43 @@ class BleProximityScanner(
     private val trustedAddresses = mutableSetOf<String>()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var lidCloseRunnable: Runnable? = null
-    private var lastVerifiedStatus: BleProximityStatus? = null
-    private var lastValidCaseBattery: Int? = null
+    private var owner: String? = null
+    private var lastSample = -1L
     private val lastLoggedSummary = mutableMapOf<String, String>()
     @Volatile private var irk: ByteArray? = null
     @Volatile private var encKey: ByteArray? = null
 
-    fun setProximityKeys(irkBytes: ByteArray?, encKeyBytes: ByteArray?) {
-        irk = irkBytes
-        encKey = encKeyBytes
+    @Synchronized
+    fun select(address: String?) {
+        if (owner == address) return
+        owner = address
         trustedAddresses.clear()
-        val sp = context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE).edit()
-        if (irkBytes != null) sp.putString("IRK", Base64.getEncoder().encodeToString(irkBytes))
-        if (encKeyBytes != null) sp.putString("ENC_KEY", Base64.getEncoder().encodeToString(encKeyBytes))
-        sp.apply()
+        lastLoggedSummary.clear()
+        lastSample = -1L
+        lidCloseRunnable?.let(handler::removeCallbacks)
+        lidCloseRunnable = null
+        val sp = context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE)
+        fun load(name: String) = address?.let {
+            sp.getString("$name:$it", null)?.let { raw -> runCatching { Base64.getDecoder().decode(raw) }.getOrNull() }
+        }
+        irk = load("IRK")
+        encKey = load("ENC_KEY")
     }
 
-    private fun loadKeysIfNeeded() {
-        val sp = context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE)
-        if (irk == null) {
-            sp.getString("IRK", null)?.let { runCatching { irk = Base64.getDecoder().decode(it) } }
+    @Synchronized
+    fun setProximityKeys(address: String, irkBytes: ByteArray?, encKeyBytes: ByteArray?) {
+        if (owner != address) return
+        val sp = context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE).edit()
+        if (irkBytes != null) {
+            if (irk?.contentEquals(irkBytes) != true) trustedAddresses.clear()
+            irk = irkBytes
+            sp.putString("IRK:$address", Base64.getEncoder().encodeToString(irkBytes))
         }
-        if (encKey == null) {
-            sp.getString("ENC_KEY", null)?.let { runCatching { encKey = Base64.getDecoder().decode(it) } }
+        if (encKeyBytes != null) {
+            encKey = encKeyBytes
+            sp.putString("ENC_KEY:$address", Base64.getEncoder().encodeToString(encKeyBytes))
         }
+        sp.apply()
     }
 
     @SuppressLint("MissingPermission")
@@ -186,7 +201,6 @@ class BleProximityScanner(
             DiagnosticsLog.log("BLE", "Scan start deferred: missing BLUETOOTH_SCAN permission")
             return false
         }
-        loadKeysIfNeeded()
         val adapter = context.getSystemService(BluetoothManager::class.java)?.adapter ?: return false
         if (!adapter.isEnabled) return false
         val leScanner = adapter.bluetoothLeScanner ?: return false
@@ -204,16 +218,17 @@ class BleProximityScanner(
 
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                handleScanResult(result)
+                if (callback === this) handleScanResult(result)
             }
 
             override fun onBatchScanResults(results: MutableList<ScanResult>) {
                 for (result in results) {
-                    handleScanResult(result)
+                    if (callback === this) handleScanResult(result)
                 }
             }
 
             override fun onScanFailed(errorCode: Int) {
+                if (callback !== this) return
                 DiagnosticsLog.log("BLE", "Scan failed: error=$errorCode")
                 callback = null
                 scanner = null
@@ -250,54 +265,32 @@ class BleProximityScanner(
         }
     }
 
-    private fun scheduleLidCloseTimeout() {
-        lidCloseRunnable?.let { handler.removeCallbacks(it) }
-        val r = Runnable {
-            val prev = lastVerifiedStatus ?: return@Runnable
-            if (prev.lidOpen) {
-                val closed = prev.copy(lidOpen = false, lastSeenMs = System.currentTimeMillis())
-                lastVerifiedStatus = closed
-                onStatus(closed)
-            }
-        }
-        lidCloseRunnable = r
-        handler.postDelayed(r, LID_CLOSE_TIMEOUT_MS)
-    }
-
+    @Synchronized
     private fun handleScanResult(result: ScanResult) {
+        val target = owner ?: return
         val data = result.scanRecord?.getManufacturerSpecificData(AppleProximityDecoder.APPLE_MANUFACTURER_ID)
             ?: return
         val addr = result.device.address ?: return
-        val storedIrk = irk
-        if (storedIrk != null && addr !in trustedAddresses) {
-            if (!BluetoothCryptography.verifyRpa(addr, storedIrk)) return
+        if (!addr.equals(target, true) && addr !in trustedAddresses) {
+            if (!BluetoothCryptography.verifyRpa(addr, irk ?: return)) return
+            if (trustedAddresses.size >= 32) trustedAddresses.clear()
             trustedAddresses += addr
         }
-        val decoded = AppleProximityDecoder.decode(addr, data, encKey) ?: return
-        val merged = if (decoded.caseBattery != null) {
-            lastValidCaseBattery = decoded.caseBattery
-            decoded
-        } else {
-            val cachedCase = lastValidCaseBattery
-            if (cachedCase != null) {
-                decoded.copy(caseBattery = cachedCase, caseCharging = false, caseFromCache = true)
-            } else {
-                decoded.copy(caseCharging = false)
-            }
-        }
-        lastVerifiedStatus = merged
-        if (merged.lidOpen) {
-            scheduleLidCloseTimeout()
-        } else {
-            lidCloseRunnable?.let { handler.removeCallbacks(it) }
-            lidCloseRunnable = null
-        }
+        val sample = result.timestampNanos / 1_000_000
+        val age = android.os.SystemClock.elapsedRealtime() - sample
+        if (sample <= lastSample || age !in 0..LID_CLOSE_TIMEOUT_MS) return
+        val merged = AppleProximityDecoder.decode(target, data, encKey)?.copy(sampleMs = sample) ?: return
+        lastSample = sample
+        lidCloseRunnable?.let(handler::removeCallbacks)
+        lidCloseRunnable = Runnable {
+            if (target == owner && sample == lastSample) onLidUnknown(target)
+        }.also { handler.postDelayed(it, LID_CLOSE_TIMEOUT_MS - age) }
         val summary = "L=${merged.leftBattery}(c=${merged.leftCharging}) R=${merged.rightBattery}(c=${merged.rightCharging}) " +
             "C=${merged.caseBattery}(c=${merged.caseCharging},cache=${merged.caseFromCache}) " +
             "lid=${merged.lidOpen} exact=${merged.exactPrecision}"
-        if (lastLoggedSummary[addr] != summary) {
-            lastLoggedSummary[addr] = summary
-            DiagnosticsLog.log("BLE", "ADV $addr $summary")
+        if (lastLoggedSummary[target] != summary) {
+            lastLoggedSummary[target] = summary
+            DiagnosticsLog.log("BLE", "ADV $target $summary")
         }
         onStatus(merged)
     }
