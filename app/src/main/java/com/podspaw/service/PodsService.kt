@@ -174,7 +174,7 @@ class PodsService : Service() {
                 -> {
                     val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
                     if (state != BluetoothProfile.STATE_CONNECTED && state != BluetoothProfile.STATE_CONNECTING &&
-                        state != BluetoothProfile.STATE_DISCONNECTED
+                        state != BluetoothProfile.STATE_DISCONNECTED && state != BluetoothProfile.STATE_DISCONNECTING
                     ) return
                     val device = extractBluetoothDevice(intent) ?: return
                     val candidate = toCandidate(device, disconnect = state == BluetoothProfile.STATE_DISCONNECTED) ?: return
@@ -188,6 +188,7 @@ class PodsService : Service() {
                         BluetoothProfile.HEADSET
                     }
                     profileQueries.onBroadcast(profile, candidate.address)
+                    if (state == BluetoothProfile.STATE_DISCONNECTING) return
                     bluetoothCoordinator.onAudioProfileConnectionStateChanged(
                         profile = profile,
                         state = state,
@@ -684,12 +685,12 @@ class PodsService : Service() {
     @SuppressLint("MissingPermission")
     private fun requestA2dpConnect(device: BluetoothDevice) {
         val address = device.address ?: return
-        val attempt = AudioAttempt(session, address, SystemClock.elapsedRealtime())
-        fun current(): Boolean = enabled() && attempt.current(session, SystemClock.elapsedRealtime()) &&
+        val attempt = profileQueries.checkMusic(session, address, SystemClock.elapsedRealtime())
+        fun current(): Boolean = enabled() && profileQueries.current(attempt, session, SystemClock.elapsedRealtime()) &&
             !audioBlocked && hasBluetoothPermissions(this)
         fun eligible(): Boolean = current() && !PodsRepository.state.value.links.music &&
             device.stillPaired() && mayRequestAudio() && session.canSubmitMusic(SystemClock.elapsedRealtime()) &&
-            attempt.current(session, SystemClock.elapsedRealtime())
+            profileQueries.current(attempt, session, SystemClock.elapsedRealtime())
 
         if (!current() || !mayRequestAudio()) return
         withProfile(BluetoothProfile.A2DP, onUnavailable = {

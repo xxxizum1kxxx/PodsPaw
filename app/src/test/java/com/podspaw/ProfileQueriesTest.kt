@@ -74,6 +74,36 @@ class ProfileQueriesTest {
         assertTrue(lookups.confirmsAbsent("A", listOf("B"), BluetoothProfile.STATE_DISCONNECTED))
     }
 
+    @Test fun aNewBroadcastPreventsTheOldListFromAdoptingTheOtherDevice() {
+        session.begin("A")
+        val old = lookups.start(media, session, 0)!!
+        assertEquals("B", old.select(listOf("B"), "B"))
+        lookups.onBroadcast(media, "b")
+        assertTrue(lookups.take(old, media, session, 1))
+        assertEquals("A", old.select(listOf("A", "B"), "B"))
+        assertNull(old.select(listOf("B"), "B"))
+        val fresh = lookups.start(media, session, 2)!!
+        assertEquals("B", fresh.select(listOf("B"), "B"))
+    }
+
+    @Test fun onlyTheLatestMusicCheckCanActAndANewerTargetBroadcastInvalidatesIt() {
+        session.begin("A")
+        val first = lookups.checkMusic(session, "A", 10)
+        lookups.onBroadcast(call, "A")
+        lookups.onBroadcast(media, "B")
+        assertTrue(lookups.current(first, session, 11))
+        lookups.onBroadcast(media, "a")
+        assertFalse(lookups.current(first, session, 12))
+        val second = lookups.checkMusic(session, "A", 13)
+        val last = lookups.checkMusic(session, "A", 14)
+        assertFalse(lookups.current(second, session, 15))
+        assertTrue(lookups.current(last, session, 15))
+        assertFalse(lookups.current(last, session, 1_514))
+        val replaced = lookups.checkMusic(session, "A", 1_515)
+        lookups.beforeSelection(session, 1_516)
+        assertFalse(lookups.current(replaced, session, 1_517))
+    }
+
     @Test fun timedChecksStayOnTheOriginalPairEvenWhenCombinedWithABroaderQuery() {
         assertNull(lookups.start(media, session, 0, targetOnly = true))
         session.begin("A")

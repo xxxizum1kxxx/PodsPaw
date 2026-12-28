@@ -28,6 +28,13 @@ internal class ProfileQueries {
     }
 
     private val pending = mutableMapOf<Int, Request>()
+    private var musicCheck: AudioAttempt? = null
+
+    fun checkMusic(session: BluetoothSession, address: String, now: Long): AudioAttempt =
+        AudioAttempt(session, address, now).also { musicCheck = it }
+
+    fun current(attempt: AudioAttempt, session: BluetoothSession, now: Long): Boolean =
+        attempt === musicCheck && attempt.current(session, now)
 
     fun start(profile: Int, session: BluetoothSession, now: Long, targetOnly: Boolean = false): Request? {
         if (session.suppressed || targetOnly && session.target == null) return null
@@ -48,14 +55,21 @@ internal class ProfileQueries {
     }
 
     fun onBroadcast(profile: Int, address: String) {
+        if (profile == BluetoothProfile.A2DP && musicCheck?.address.equals(address, true)) musicCheck = null
         val request = pending[profile] ?: return
-        if (request.address == null || address.equals(request.address, true)) discard(request)
+        if (request.address == null || address.equals(request.address, true)) {
+            discard(request)
+        } else {
+            // An old list can still describe the target. It can no longer justify a handoff.
+            request.limitToTarget()
+        }
     }
 
     /** Renew the other half of a startup lookup for the actual selection, never adopt a stale reply. */
     fun beforeSelection(session: BluetoothSession, now: Long): List<Int> {
         val renew = pending.values.filter { it.address == null && it.valid(session, now) }.map { it.profile }
         pending.clear()
+        musicCheck = null
         return renew
     }
 
