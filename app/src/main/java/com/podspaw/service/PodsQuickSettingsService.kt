@@ -31,6 +31,7 @@ class PodsQuickSettingsService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        PodsRepository.refreshReadings()
         updateTile()
         stateJob?.cancel()
         stateJob = scope.launch {

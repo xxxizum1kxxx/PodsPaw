@@ -1,6 +1,7 @@
 package com.podspaw
 
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
@@ -21,6 +22,24 @@ class BatteryExpiryTest {
     private val box = BatteryReading(BatteryComponent.CASE, 81, BatteryStatus.CHARGING)
     private val left = BatteryReading(BatteryComponent.LEFT, 73, BatteryStatus.NOT_CHARGING)
     private var sleep = 0L
+
+    @Test fun widgetsCannotShowLiveChargeAfterEitherKindOfStandby() {
+        val visible = PodsUiState(leftBattery = left, caseBattery = box)
+        assertEquals("L 73%  C 81%", visible.formatBatterySummary("L", "R", "C"))
+        for (state in listOf(
+            visible.copy(links = visible.links.copy(caseDismissed = true)),
+            visible.copy(caseStandbyUntil = 5_000),
+        )) {
+            val widget = state.forSystemSurface()
+            assertFalse(widget.leftBattery.isAvailable || widget.rightBattery.isAvailable)
+            assertTrue(widget.caseBattery.historical)
+            assertFalse(widget.caseBattery.isCharging)
+            assertEquals(state.displayCaseBattery, widget.caseBattery)
+            assertEquals("", state.formatBatterySummary("L", "R", "C"))
+            assertTrue(state.caseBattery.isCharging)
+        }
+        assertSame(visible, visible.forSystemSurface())
+    }
 
     private fun virtualTime(test: TestScope.() -> Unit) = runTest {
         val originalScope = repo.expiryScope

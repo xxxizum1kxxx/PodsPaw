@@ -132,10 +132,16 @@ data class PodsUiState(
     internal val canToggleDemo: Boolean
         get() = previewDemoMode || (!aacpConnected && !isConnected && !links.music && !links.calls && !links.requestingMusic)
 
-    /** Widgets, notifications and the system tile must never publish simulated hardware. */
-    internal fun forSystemSurface(): PodsUiState = if (!previewDemoMode) this else PodsUiState(
-        phoneBatteryLevel = phoneBatteryLevel, phoneBatteryCharging = phoneBatteryCharging,
-    )
+    /** Android surfaces must agree with the dashboard, without changing the live observations. */
+    internal fun forSystemSurface(): PodsUiState = when {
+        previewDemoMode -> PodsUiState(
+            phoneBatteryLevel = phoneBatteryLevel, phoneBatteryCharging = phoneBatteryCharging,
+        )
+        caseAtRest -> copy(
+            leftBattery = displayLeftBattery, rightBattery = displayRightBattery, caseBattery = displayCaseBattery,
+        )
+        else -> this
+    }
 
     val caseAtRest: Boolean get() = !isConnected && !previewDemoMode && (links.caseDismissed || caseStandbyUntil != null)
 
@@ -189,8 +195,11 @@ data class PodsUiState(
         rightLabel: String,
         caseLabel: String,
     ): String = buildList {
-        if (leftBattery.isAvailable) add("$leftLabel ${leftBattery.percentage}")
-        if (rightBattery.isAvailable) add("$rightLabel ${rightBattery.percentage}")
-        if (caseBattery.isAvailable && !caseBattery.historical) add("$caseLabel ${caseBattery.percentage}")
+        val left = displayLeftBattery
+        val right = displayRightBattery
+        val box = displayCaseBattery
+        if (left.isAvailable) add("$leftLabel ${left.percentage}")
+        if (right.isAvailable) add("$rightLabel ${right.percentage}")
+        if (box.isAvailable && !box.historical) add("$caseLabel ${box.percentage}")
     }.joinToString("  ")
 }

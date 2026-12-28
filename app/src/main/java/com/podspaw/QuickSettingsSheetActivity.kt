@@ -82,6 +82,11 @@ import kotlinx.coroutines.launch
  */
 class QuickSettingsSheetActivity : ComponentActivity() {
 
+    override fun onStart() {
+        super.onStart()
+        PodsRepository.refreshReadings()
+    }
+
     private fun disableWindowTransition(opening: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val type = if (opening) OVERRIDE_TRANSITION_OPEN else OVERRIDE_TRANSITION_CLOSE

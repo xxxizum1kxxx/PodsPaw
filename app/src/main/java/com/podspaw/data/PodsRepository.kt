@@ -973,8 +973,10 @@ object PodsRepository {
     @Synchronized
     fun onLidUnknown(address: String) {
         if (state.value.deviceAddress != address) return
+        val hadHint = state.value.links.caseOpenHint
         openHintUntilMs = null
         _state.update { it.copy(bleLidOpen = false, links = it.links.copy(lidKnown = false, caseOpenHint = false)) }
+        if (hadHint) notifyObserver()
     }
 
     fun onHeadOrientation(sample: HeadOrientationSample) {

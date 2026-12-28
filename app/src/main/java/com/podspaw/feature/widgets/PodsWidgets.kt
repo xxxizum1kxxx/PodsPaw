@@ -31,6 +31,7 @@ class BatteryWidget : AppWidgetProvider() {
 
 class NoiseControlWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        PodsRepository.refreshReadings()
         PodsWidgetUpdater.updateNoiseWidgets(context, manager, ids, PodsRepository.state.value.forSystemSurface())
     }
 }
