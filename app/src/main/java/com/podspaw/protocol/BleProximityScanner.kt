@@ -158,6 +158,20 @@ class BleProximityScanner(
     private var lidCloseRunnable: Runnable? = null
     private var owner: String? = null
     private var lastSample = -1L
+    private var scanRound = 0
+    private val outcomes = linkedMapOf<String, Int>()
+
+    private fun count(reason: String) {
+        if (!DiagnosticsLog.isEnabled) return
+        val n = (outcomes[reason] ?: 0) + 1
+        outcomes[reason] = n
+        if (n == 1 || outcomes.values.sum() % 16 == 0) report()
+    }
+
+    @Synchronized
+    fun report() {
+        if (outcomes.isNotEmpty()) DiagnosticsLog.log("BLE", "round=$scanRound callbacks=${outcomes.values.sum()} $outcomes")
+    }
     private val lastLoggedSummary = mutableMapOf<String, String>()
     @Volatile private var irk: ByteArray? = null
     @Volatile private var encKey: ByteArray? = null
@@ -174,6 +188,9 @@ class BleProximityScanner(
     @Synchronized
     fun select(address: String?) {
         if (owner == address) return
+        report()
+        outcomes.clear()
+        scanRound++
         owner = address
         trustedAddresses.clear()
         lastLoggedSummary.clear()
@@ -270,6 +287,7 @@ class BleProximityScanner(
 
     @SuppressLint("MissingPermission")
     fun stop() {
+        report()
         lidCloseRunnable?.let { handler.removeCallbacks(it) }
         lidCloseRunnable = null
         val cb = callback
@@ -283,19 +301,23 @@ class BleProximityScanner(
 
     @Synchronized
     private fun handleScanResult(result: ScanResult) {
-        val target = owner ?: return
+        val target = owner ?: return count("noTarget")
         val data = result.scanRecord?.getManufacturerSpecificData(AppleProximityDecoder.APPLE_MANUFACTURER_ID)
-            ?: return
-        val addr = result.device.address ?: return
+            ?: return count("noPayload")
+        val addr = result.device.address ?: return count("noAddress")
         if (!addr.equals(target, true) && addr !in trustedAddresses) {
-            if (!BluetoothCryptography.verifyRpa(addr, irk ?: return)) return
+            val identity = irk ?: return count("noIdentity")
+            if (!BluetoothCryptography.verifyRpa(addr, identity)) return count("unmatched")
             if (trustedAddresses.size >= 32) trustedAddresses.clear()
             trustedAddresses += addr
         }
         val sample = result.timestampNanos / 1_000_000
         val age = android.os.SystemClock.elapsedRealtime() - sample
-        if (sample <= lastSample || age !in 0..LID_CLOSE_TIMEOUT_MS) return
-        val merged = AppleProximityDecoder.decode(target, data, encKey)?.copy(sampleMs = sample) ?: return
+        if (sample <= lastSample) return count("duplicateOrOlder")
+        if (age !in 0..LID_CLOSE_TIMEOUT_MS) return count("expired")
+        val merged = AppleProximityDecoder.decode(target, data, encKey)?.copy(sampleMs = sample)
+            ?: return count("invalid")
+        count("accepted")
         lastSample = sample
         lidCloseRunnable?.let(handler::removeCallbacks)
         lidCloseRunnable = Runnable {

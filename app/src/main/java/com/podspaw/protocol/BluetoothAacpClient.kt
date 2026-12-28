@@ -232,6 +232,7 @@ class BluetoothAacpClient(
             currentAddr.equals(deviceAddress, ignoreCase = true)
         connectionRunner.cancel(deviceAddress)
         if (matchesScope) {
+            bleScanner.report()
             synchronized(connectLock) {
                 activeSessionToken = sessionCounter.incrementAndGet()
                 currentDevice = null
