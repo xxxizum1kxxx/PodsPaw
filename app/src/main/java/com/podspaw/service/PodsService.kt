@@ -44,6 +44,7 @@ import com.podspaw.data.closedWithBudsInside
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
 import com.podspaw.protocol.quirks.AirPodsPro3Quirks
+import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.BluetoothAacpClient
 import com.podspaw.protocol.BluetoothDeviceCandidate
 import com.podspaw.protocol.BluetoothEventCoordinator
@@ -70,7 +71,7 @@ internal fun BluetoothSession.mayProbeOnReturn(
     canRecognize: Boolean,
 ): Boolean {
     if (suppressed || manual || state.previewDemoMode || target != null && target != address) return false
-    if (state.deviceAddress == address && (state.caseAtRest || state.links.requestingMusic)) return false
+    if (state.deviceAddress == address && (state.links.caseDismissed || state.links.requestingMusic)) return false
     // An existing audio connection is queried separately, even when we wait for a scan.
     // Keep the startup fallback for first use and scanners without an identity.
     return !AirPodsPro3Quirks.preferScan(timingModelId, canRecognize)
@@ -78,7 +79,7 @@ internal fun BluetoothSession.mayProbeOnReturn(
 
 /** A proximity report only bridges the gap until a direct position is available. */
 internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long): Boolean {
-    if (suppressed || target == null || target != state.deviceAddress || state.previewDemoMode || state.caseAtRest) return false
+    if (suppressed || target == null || target != state.deviceAddress || state.previewDemoMode || state.links.caseDismissed) return false
     return when (state.links.position) {
         BudPosition.INSIDE -> false
         // The reader can publish OUTSIDE just before its main-thread position callback.
@@ -333,8 +334,8 @@ class PodsService : Service() {
         }
     }
 
-    private fun dispatchPendingRead(device: BluetoothDevice, opening: Boolean = false) {
-        if (session.target != device.address) return
+    private fun dispatchPendingRead(device: BluetoothDevice) {
+        if (session.target != device.address || !enabled()) return
         session.reads.selectTiming(PodsRepository.timingModelFor(device.address))
         val now = SystemClock.elapsedRealtime()
         val wait = session.reads.delayMs(now) ?: return
@@ -356,11 +357,12 @@ class PodsService : Service() {
             }
             return
         }
-        val state = PodsRepository.state.value
-        if (!session.reads.consume(now) || !enabled() || session.target != device.address ||
-            state.caseAtRest || state.aacpConnected || aacpClient.activeDeviceAddress != null
-        ) return
-        readDevice(device, silent = !opening && !state.links.caseOpenHint, presence = true)
+        val read = session.takeReadyRead(
+            device.address, PodsRepository.state.value, now,
+            eligible = enabled() && hasBluetoothPermissions(this),
+            busy = aacpClient.activeDeviceAddress != null,
+        ) ?: return
+        readDevice(device, silent = read == ReadIntent.SILENT, presence = true)
     }
 
     private fun releaseIfIdle() {
@@ -411,22 +413,27 @@ class PodsService : Service() {
         if (!session.isCurrentSample(ticket, sample)) return trace("oldSession")
         val now = SystemClock.elapsedRealtime()
         val status = scan.atDelivery(now) ?: return trace("expiredAtDelivery")
-        if (status.delayed && PodsRepository.state.value.links.caseDismissed) return trace("afterClose")
+        val before = PodsRepository.state.value
+        if (session.target != null && session.target != status.address) return trace("otherDevice")
+        if (status.delayed && before.deviceAddress == status.address && before.links.caseDismissed) {
+            return trace("afterClose")
+        }
         if (status.delayed && !session.acceptHint(
                 status.address, ticket, sample,
                 PodsPawApplication.hasVisibleActivity, PodsRepository.state.value.aacpConnected,
             )
         ) return trace("ignoredLateHint")
-        if (session.target != null && session.target != status.address) return trace("otherDevice")
         val device = resolveDevice(status.address) ?: return trace("unresolved")
+        val hasCase = PodsRepository.timingModelFor(status.address)?.formFactor != AirPodsFormFactor.MAX
         if (session.suppressed) {
-            if (!status.lidReliable || !session.observeLid(status.lidOpen)) return trace("suppressed")
+            if (!hasCase || !status.lidReliable || !session.observeLid(status.lidOpen)) return trace("suppressed")
             session.invalidate()
         }
-        val closedInCase = status.closedWithBudsInside(PodsRepository.state.value.links.position)
+        val position = before.links.position.takeIf { before.deviceAddress == status.address } ?: BudPosition.UNKNOWN
+        val closedInCase = hasCase && status.closedWithBudsInside(position)
         if (session.target == null && closedInCase) return trace("idleClosed")
         if (!prepare(device)) return trace("notEligible")
-        val openEdge = status.lidReliable && session.observeLid(status.lidOpen)
+        val openEdge = hasCase && status.lidReliable && session.observeLid(status.lidOpen)
         val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading && !closedInCase
         val previous = PodsRepository.state.value
         PodsRepository.onBleProximityUpdate(status, discover = openEdge || foregroundSample)
@@ -443,7 +450,7 @@ class PodsService : Service() {
         // request window, never publish a position, enable controls or start playback.
         var wearBegan = false
         if (current.links.position == BudPosition.UNKNOWN && !status.delayed) {
-            if (closedInCase || current.caseAtRest || (status.leftCharging && status.rightCharging)) {
+            if (current.links.caseDismissed || (status.leftCharging && status.rightCharging)) {
                 if (!session.manual) {
                     session.onPosition(out = false, bothInside = true)
                     if (current.links.requestingMusic) {
@@ -458,8 +465,7 @@ class PodsService : Service() {
             }
         }
         when {
-            closedInCase || current.caseAtRest -> {
-                session.reads.close()
+            session.closeReadIfDismissed(current) -> {
                 readRetryJob?.cancel()
             }
             status.delayed -> {
@@ -485,7 +491,7 @@ class PodsService : Service() {
                     // Upgrade an existing silent probe without replacing its socket.
                     readDevice(device, silent = false)
                 } else if (!active) {
-                    dispatchPendingRead(device, opening = openEdge)
+                    dispatchPendingRead(device)
                 }
             }
         }

@@ -1,0 +1,167 @@
+package com.podspaw
+
+import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.AirPodsDeviceInfo
+import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.BatteryStatus
+import com.podspaw.protocol.BleProximityStatus
+import com.podspaw.protocol.BluetoothSession
+import com.podspaw.protocol.EarDetectionState
+import com.podspaw.service.ReadIntent
+import com.podspaw.service.closeReadIfDismissed
+import com.podspaw.service.mayProbeOnReturn
+import com.podspaw.service.mayRequestAudio
+import com.podspaw.service.takeReadyRead
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+
+class CaseReadIsolationTest {
+    private val repo = PodsRepository
+    private val oldClock = repo.elapsedMs
+    private val session = BluetoothSession()
+    private var now = 10_000L
+    private val data get() = repo.state.value
+    private val inside = EarDetectionState(leftInCase = true, rightInCase = true)
+    private val model = AirPodsModels.AirPodsPro3
+    private fun scan(reliable: Boolean = false, open: Boolean = false) = BleProximityStatus(
+        "A", model.name, 100, 99, 81, true, true, false, false, false, open, true,
+        lidReliable = reliable, sampleMs = now,
+    )
+
+    @Before fun setUp() {
+        repo.onDisconnected()
+        repo.stopObservingPairings()
+        repo.elapsedMs = { now }
+    }
+
+    @After fun tearDown() {
+        repo.onDisconnected()
+        repo.stopObservingPairings()
+        repo.elapsedMs = oldClock
+    }
+
+    private fun enterCase(standby: Boolean) {
+        session.begin("A")
+        repo.selectTarget("A", model.name)
+        repo.updateLinks { it.copy(sessionId = session.generation, music = true, calls = true) }
+        session.reads.started(now)
+        repo.onConnected(model.name, "A", model, confirmedData = true, initialEar = inside,
+            initialReadings = listOf(BatteryComponent.LEFT, BatteryComponent.RIGHT).map {
+                BatteryReading(it, 100, BatteryStatus.CHARGING) to now
+            })
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = "A3065"))
+        session.reads.answered()
+        now += 1_300
+        if (standby) repo.updateEarDetection(inside)
+        now += 165
+        repo.updateEarDetection(inside)
+        assertEquals(standby, data.caseAtRest)
+        assertFalse(session.mayRequestAudio(data, now))
+        assertTrue(data.links.music && data.links.calls)
+        assertFalse(data.mediaAvailable)
+    }
+
+    private fun endReader() {
+        repo.finishReading("A", false)
+        session.reads.ended(now)
+        session.endReading(now)
+        assertTrue(data.links.music && data.links.calls)
+        assertFalse(data.aacpConnected)
+    }
+
+    @Test fun batteryOnlyAfterVisualStandbyRetainsTheSameRetryAsNoStandby() {
+        for (hint in listOf(false, true)) for (wait in listOf(100L, 5_001L)) {
+            enterCase(hint)
+            now += 20
+            repo.onBleProximityUpdate(scan(), discover = true)
+            assertFalse(session.closeReadIfDismissed(data))
+            assertEquals(hint, data.caseAtRest)
+            assertNull(session.reads.delayMs(now))
+            endReader()
+            now += wait
+            repo.refreshReadings()
+            assertEquals(hint && wait < 5_000, data.caseAtRest)
+            assertNull(session.reads.delayMs(now))
+            val packet = scan()
+            repo.onBleProximityUpdate(packet, discover = true)
+            assertFalse(session.closeReadIfDismissed(data))
+            session.reads.selectTiming(repo.timingModelFor("A"))
+            session.reads.observe(packet, now, opening = false, worn = false, visible = true)
+            val remaining = (750 - wait).coerceAtLeast(0)
+            assertEquals(remaining, session.reads.delayMs(now))
+            now += remaining
+            assertEquals(ReadIntent.SILENT, session.takeReadyRead("A", data, now, true, false))
+            assertNull(session.takeReadyRead("A", data, now, true, false))
+            assertFalse(session.requestAudio(now, false))
+            assertFalse(session.mayRequestAudio(data, now))
+            session.invalidate()
+            repo.onDisconnected()
+            now += 20_000
+        }
+    }
+
+    @Test fun aLateBatteryHintCanRecoverOnceUntilARealClose() {
+        enterCase(standby = true)
+        repo.onBleProximityUpdate(scan(), discover = true)
+        assertFalse(session.closeReadIfDismissed(data))
+        endReader()
+        val sample = now + 1
+        now += 5_100
+        repo.refreshReadings()
+        assertTrue(session.reads.allowsHint(sample, now))
+        assertTrue(session.acceptHint("A", session.generation, sample, true, false))
+        assertTrue(session.retryFromHint("A", session.generation, true, false))
+        assertFalse(session.retryFromHint("A", session.generation, true, false))
+        repo.onBleProximityUpdate(scan(reliable = true), discover = true)
+        assertTrue(session.closeReadIfDismissed(data))
+        now += 5_100
+        repo.onBleProximityUpdate(scan(), discover = true)
+        assertTrue(session.closeReadIfDismissed(data))
+        assertFalse(session.reads.allowsHint(now - 4_000, now))
+        assertFalse(session.mayProbeOnReturn("A", data, model.id, false))
+        assertFalse(session.mayRequestAudio(data, now))
+    }
+
+    @Test fun aConfirmedHeadsetHasNoEarbudCaseEvenIfTheRawLidBitChanges() {
+        val max = AirPodsModels.AirPodsMax
+        session.begin("A")
+        repo.selectTarget("A", max.name)
+        repo.onConnected(max.name, "A", max, confirmedData = true)
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = max.modelNumbers.first()))
+        for (open in listOf(false, true, false)) {
+            now++
+            repo.onBleProximityUpdate(scan(true, open).copy(modelName = max.name), discover = true)
+            assertFalse(data.links.lidKnown || data.bleLidOpen || data.links.caseOpenHint)
+            assertFalse(session.closeReadIfDismissed(data))
+        }
+    }
+
+    @Test fun aRetainedOpenLabelDoesNotElevateSilentReadsAndBusyChecksDoNotConsumeTheSample() {
+        session.begin("A")
+        val label = PodsUiState(deviceAddress = "A", links = BluetoothLinks(caseOpenHint = true))
+        session.reads.observe(scan(), now, false, false, true)
+        assertNull(session.takeReadyRead("A", label, now, false, false))
+        assertNull(session.takeReadyRead("A", label, now, true, true))
+        assertNull(session.takeReadyRead("B", label, now, true, false))
+        assertNull(session.takeReadyRead("A", label.copy(deviceAddress = "B"), now, true, false))
+        assertNull(session.takeReadyRead("A", label.copy(aacpConnected = true), now, true, false))
+        assertNull(session.takeReadyRead("A", label.copy(previewDemoMode = true), now, true, false))
+        assertEquals(ReadIntent.SILENT, session.takeReadyRead("A", label, now, true, false))
+        now++
+        session.reads.observe(scan(true, true), now, true, false, true)
+        val open = label.copy(links = label.links.copy(lidKnown = true), bleLidOpen = true)
+        assertEquals(ReadIntent.OPEN, session.takeReadyRead("A", open, now, true, false))
+        now++
+        session.reads.observe(scan(), now, false, false, true)
+        assertNull(session.takeReadyRead("A", label, now + 3_501, true, false))
+        session.invalidate(stopAutomatic = true)
+        assertFalse(session.mayProbeOnReturn("A", label, model.id, false))
+        assertNull(session.takeReadyRead("A", label, now, true, false))
+    }
+}

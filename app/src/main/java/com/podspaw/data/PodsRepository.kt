@@ -922,11 +922,11 @@ object PodsRepository {
         ) return
         val links = current.links
         val now = elapsedMs()
-        val known = status.lidReliable && !status.delayed
+        val known = status.lidReliable && !status.delayed && !current.isConfirmedMax
         val worn = !status.delayed && (status.leftInEar || status.rightInEar)
         val dismiss = when {
             (known && status.lidOpen) || worn || links.position == BudPosition.OUTSIDE -> false
-            status.closedWithBudsInside(links.position) && current.model.formFactor != AirPodsFormFactor.MAX -> true
+            !current.isConfirmedMax && status.closedWithBudsInside(links.position) -> true
             else -> links.caseDismissed
         }
         // The two earbuds can alternate reliable lid reports with battery-only reports.
