@@ -63,6 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** A return to the home screen is not a new signal from the earbuds. */
 internal fun BluetoothSession.mayProbeOnReturn(
@@ -682,25 +683,55 @@ class PodsService : Service() {
         session.finishManual()
     }
 
+    private data class MusicCheck(
+        val state: Int,
+        val submission: SystemAudioConnect.Result? = null,
+    )
+
     @SuppressLint("MissingPermission")
     private fun requestA2dpConnect(device: BluetoothDevice) {
         val address = device.address ?: return
         val attempt = profileQueries.checkMusic(session, address, SystemClock.elapsedRealtime())
         fun current(): Boolean = enabled() && profileQueries.current(attempt, session, SystemClock.elapsedRealtime()) &&
             !audioBlocked && hasBluetoothPermissions(this)
-        fun eligible(): Boolean = current() && !PodsRepository.state.value.links.music &&
-            device.stillPaired() && mayRequestAudio() && session.canSubmitMusic(SystemClock.elapsedRealtime()) &&
-            profileQueries.current(attempt, session, SystemClock.elapsedRealtime())
 
         if (!current() || !mayRequestAudio()) return
-        withProfile(BluetoothProfile.A2DP, onUnavailable = {
-            // No proof that the profile is disconnected. Only the existing bounded retry may try again.
-            if (current()) DiagnosticsLog.log("Service", "Cannot check the music profile")
-        }) { proxy ->
-            if (!current()) return@withProfile
-            val state = runCatching { proxy.getConnectionState(device) }.getOrNull() ?: return@withProfile
-            if (!current()) return@withProfile
-            when (state) {
+        withProfile(
+            profile = BluetoothProfile.A2DP,
+            access = ProfileAccess.connect,
+            current = ::current,
+            onUnavailable = {
+                // No proof that the profile is disconnected. Only the existing bounded retry may try again.
+                if (current()) DiagnosticsLog.log("Service", "Cannot check the music profile")
+            },
+            read = { proxy ->
+                val state = proxy.getConnectionState(device)
+                if (state != BluetoothProfile.STATE_DISCONNECTED) {
+                    MusicCheck(state)
+                } else {
+                    val result = SystemAudioConnect.submit(
+                        sdk = Build.VERSION.SDK_INT,
+                        associated = CompanionDeviceBridge.isAssociated(applicationContext, address),
+                        eligible = {
+                            // A slow lookup must not outlive a return to the case or a newer system decision.
+                            device.stillPaired() && withContext(Dispatchers.Main.immediate) {
+                                current() && !PodsRepository.state.value.links.music && mayRequestAudio() &&
+                                    session.canSubmitMusic(SystemClock.elapsedRealtime())
+                            } && !serviceDestroyed && profileQueries.stillApproved(
+                                attempt, session, PodsRepository.state.value, SystemClock.elapsedRealtime(),
+                            )
+                        },
+                        companionConnect = { BluetoothDevice::class.java.getMethod("connect").invoke(device) as? Int },
+                        legacyMusic = {
+                            proxy.javaClass.getMethod("connect", BluetoothDevice::class.java).invoke(proxy, device) as? Boolean
+                        },
+                    )
+                    DiagnosticsLog.log("Service", "Music request=$result")
+                    MusicCheck(state, result)
+                }
+            },
+        ) { check ->
+            when (check.state) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     toCandidate(device)?.let {
                         bluetoothCoordinator.onProfileConnectedDevices(listOf(it), BluetoothProfile.A2DP)
@@ -712,24 +743,11 @@ class PodsService : Service() {
                     DiagnosticsLog.log("Service", "System already connecting music")
                     return@withProfile
                 }
-                BluetoothProfile.STATE_DISCONNECTED -> if (!mayRequestAudio()) return@withProfile
-                else -> return@withProfile
             }
-
-            val result = SystemAudioConnect.submit(
-                sdk = Build.VERSION.SDK_INT,
-                associated = CompanionDeviceBridge.isAssociated(this, address),
-                eligible = ::eligible,
-                companionConnect = { BluetoothDevice::class.java.getMethod("connect").invoke(device) as? Int },
-                legacyMusic = {
-                    proxy.javaClass.getMethod("connect", BluetoothDevice::class.java).invoke(proxy, device) as? Boolean
-                },
-            )
-            DiagnosticsLog.log("Service", "Music request=$result")
             // Acceptance does not establish the profile or the active media route.
-            if (result != SystemAudioConnect.Result.BLOCKED && result != SystemAudioConnect.Result.UNAVAILABLE) {
-                return@withProfile
-            }
+            if (check.submission != SystemAudioConnect.Result.BLOCKED &&
+                check.submission != SystemAudioConnect.Result.UNAVAILABLE
+            ) return@withProfile
             if (!current() || !mayRequestAudio() || PodsRepository.state.value.links.music) return@withProfile
             markMusicUnavailable()
             if (attempt.canSuggestSettings(session, SystemClock.elapsedRealtime(), PodsPawApplication.hasVisibleActivity)) {
@@ -778,23 +796,39 @@ class PodsService : Service() {
         queryProfile(BluetoothProfile.HEADSET)
     }
 
+    private data class ProfileSnapshot(
+        val devices: List<BluetoothDevice>,
+        val eligible: List<BluetoothDevice>,
+        val absentTarget: BluetoothDevice?,
+        val targetState: Int?,
+    )
+
     /** A failed bind, a late callback and an unreadable list all mean "unknown", never "disconnected". */
     @SuppressLint("MissingPermission")
     private fun queryProfile(profile: Int, targetOnly: Boolean = false) {
         if (!enabled() || !hasBluetoothPermissions(this)) return
         val request = profileQueries.start(profile, session, SystemClock.elapsedRealtime(), targetOnly) ?: return
-        withProfile(profile, onUnavailable = { profileQueries.discard(request) }) { proxy ->
-            if (!profileQueries.take(request, profile, session, SystemClock.elapsedRealtime()) ||
-                !enabled() || !hasBluetoothPermissions(this)
-            ) return@withProfile
-            val devices = runCatching { proxy.connectedDevices }.getOrNull() ?: return@withProfile
-            val target = request.address
-            if (target != null && devices.none { it.address == target }) {
-                val device = resolveDevice(target) ?: return@withProfile
-                val state = runCatching { proxy.getConnectionState(device) }.getOrNull()
-                if (!request.valid(session, SystemClock.elapsedRealtime()) ||
-                    !profileQueries.confirmsAbsent(target, devices.map { it.address }, state)
-                ) return@withProfile
+        val target = request.address
+        withProfile(
+            profile = profile,
+            access = if (profile == BluetoothProfile.A2DP) ProfileAccess.music else ProfileAccess.calls,
+            current = { enabled() && profileQueries.current(request, session, SystemClock.elapsedRealtime()) },
+            onUnavailable = { profileQueries.discard(request) },
+            read = { proxy ->
+                val devices = proxy.connectedDevices.toList()
+                val missing = target?.takeIf { address -> devices.none { it.address == address } }?.let(::resolveDevice)
+                val state = missing?.let(proxy::getConnectionState)
+                ProfileSnapshot(devices, devices.filter(BluetoothAacpClient::isAirPodsDevice), missing, state)
+            },
+        ) { snapshot ->
+            // Consume only on the main thread after the last system call. A broadcast or
+            // replacement while the worker was blocked must still be able to revoke this result.
+            if (!profileQueries.take(request, profile, session, SystemClock.elapsedRealtime())) return@withProfile
+            if (target != null && snapshot.devices.none { it.address == target }) {
+                val device = snapshot.absentTarget ?: return@withProfile
+                if (!profileQueries.confirmsAbsent(target, snapshot.devices.map { it.address }, snapshot.targetState)) {
+                    return@withProfile
+                }
                 val previouslyConnected = PodsRepository.state.value.links.music
                 bluetoothCoordinator.onProfileAbsent(target, profile)
                 if (request.recheckButton(session, SystemClock.elapsedRealtime(), previouslyConnected)) {
@@ -803,10 +837,9 @@ class PodsService : Service() {
                 }
                 if (PodsRepository.state.value.links.requestingMusic || session.manual) return@withProfile
             }
-            val eligible = devices.filter(BluetoothAacpClient::isAirPodsDevice)
-            val address = request.select(eligible.map { it.address }, AppSettings.lastDeviceAddress.value)
+            val address = request.select(snapshot.eligible.map { it.address }, AppSettings.lastDeviceAddress.value)
                 ?: return@withProfile
-            val match = eligible.first { it.address == address }
+            val match = snapshot.eligible.first { it.address == address }
             val candidate = toCandidate(match) ?: return@withProfile
             if (!request.valid(session, SystemClock.elapsedRealtime()) ||
                 !prepare(match, musicConfirmed = profile == BluetoothProfile.A2DP)
@@ -815,34 +848,41 @@ class PodsService : Service() {
         }
     }
 
-    /** The framework delivers ServiceListener callbacks on the main looper. Close even stale proxies. */
     @SuppressLint("MissingPermission")
-    private fun withProfile(profile: Int, onUnavailable: () -> Unit, read: (BluetoothProfile) -> Unit) {
-        val adapter = getSystemService(BluetoothManager::class.java)?.adapter
-        if (adapter == null || !adapter.isEnabled || !hasBluetoothPermissions(this)) return onUnavailable()
-        var finished = false
-        fun failed() {
-            if (finished) return
-            finished = true
-            onUnavailable()
-        }
-        val listener = object : BluetoothProfile.ServiceListener {
-            override fun onServiceConnected(connectedProfile: Int, proxy: BluetoothProfile) {
-                try {
-                    if (finished) return
-                    if (connectedProfile != profile || serviceDestroyed) return failed()
-                    finished = true
-                    read(proxy)
-                } finally {
-                    runCatching { adapter.closeProfileProxy(connectedProfile, proxy) }
+    private fun <R : Any> withProfile(
+        profile: Int,
+        access: ProfileAccess,
+        current: () -> Boolean,
+        onUnavailable: () -> Unit,
+        read: suspend (BluetoothProfile) -> R?,
+        accept: (R) -> Unit,
+    ) {
+        val context = applicationContext
+        val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return onUnavailable()
+        access.start(
+            owner = serviceScope,
+            bind = { deliver ->
+                val listener = object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(connectedProfile: Int, proxy: BluetoothProfile) {
+                        if (connectedProfile != profile) {
+                            runCatching { adapter.closeProfileProxy(connectedProfile, proxy) }
+                            onServiceDisconnected(connectedProfile)
+                            return
+                        }
+                        context.mainExecutor.execute { deliver(proxy) }
+                    }
+                    override fun onServiceDisconnected(disconnectedProfile: Int) {
+                        context.mainExecutor.execute { deliver(null) }
+                    }
                 }
-            }
-            override fun onServiceDisconnected(disconnectedProfile: Int) = failed()
-        }
-        if (!runCatching { adapter.getProfileProxy(applicationContext, listener, profile) }.getOrDefault(false)) {
-            DiagnosticsLog.log("Service", "Profile lookup unavailable for profile=$profile")
-            failed()
-        }
+                adapter.isEnabled && adapter.getProfileProxy(context, listener, profile)
+            },
+            close = { adapter.closeProfileProxy(profile, it) },
+            current = { current() && hasBluetoothPermissions(context) },
+            read = read,
+            accept = accept,
+            unavailable = onUnavailable,
+        )
     }
 
     override fun onCreate() {

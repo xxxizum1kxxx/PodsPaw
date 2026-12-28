@@ -1,6 +1,9 @@
 package com.podspaw
 
 import android.bluetooth.BluetoothProfile
+import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.BudPosition
+import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.BluetoothDeviceCandidate
 import com.podspaw.protocol.BluetoothEventCoordinator
@@ -114,6 +117,27 @@ class ProfileQueriesTest {
             assertNull(request.select(listOf("B"), "B"))
             assertEquals("A", request.select(listOf("B", "A"), "B"))
         }
+    }
+
+    @Test fun aWorkerResumingAfterApprovalCanOnlyVetoAnObsoleteMusicSubmission() {
+        val links = BluetoothLinks(requestingMusic = true)
+        val state = PodsUiState(deviceAddress = "A", links = links)
+        session.begin("A", pressedAt = 0)
+        assertTrue(session.requestAudio(9_500, false))
+        val attempt = lookups.checkMusic(session, "A", 9_500)
+        assertTrue(lookups.stillApproved(attempt, session, state, 9_999))
+        assertFalse(lookups.stillApproved(attempt, session, state, 10_000))
+        for (changed in listOf(
+            state.copy(deviceAddress = "B"), state.copy(previewDemoMode = true),
+            state.copy(links = links.copy(position = BudPosition.INSIDE)),
+            state.copy(links = links.copy(caseDismissed = true)), state.copy(links = links.copy(music = true)),
+            state.copy(links = links.copy(requestingMusic = false)),
+        )) assertFalse(lookups.stillApproved(attempt, session, changed, 9_999))
+        lookups.onBroadcast(media, "A")
+        assertFalse(lookups.stillApproved(attempt, session, state, 9_999))
+        val next = lookups.checkMusic(session, "A", 9_999)
+        session.onPosition(false, true)
+        assertFalse(lookups.stillApproved(next, session, state, 9_999))
     }
 
     @Test fun staleMusicCanBeCorrectedForTheSameButtonButNeverAfterAnInCaseReply() {

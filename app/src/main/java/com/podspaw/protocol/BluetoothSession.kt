@@ -7,6 +7,7 @@ internal class BluetoothSession {
     @Volatile var generation = 0L
         private set
     private var buttonAt: Long? = null
+    val manualStartedAt: Long? get() = buttonAt
     val manual: Boolean get() = buttonAt != null
 
     fun manualActive(now: Long): Boolean = buttonAt?.let { freshButton(it, now) } == true
@@ -20,7 +21,7 @@ internal class BluetoothSession {
     var reads = ProximityReads()
         private set
     private val wear = WearEvidence()
-    var audioGeneration = 0L
+    @Volatile var audioGeneration = 0L
         private set
     private var startedOnWear = false
     private var attempts = 0

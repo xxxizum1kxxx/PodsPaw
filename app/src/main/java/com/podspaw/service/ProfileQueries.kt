@@ -1,6 +1,8 @@
 package com.podspaw.service
 
 import android.bluetooth.BluetoothProfile
+import com.podspaw.data.BudPosition
+import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BluetoothSession
 
 /** Main-thread ownership of short, passive system profile lookups. Never holds a proxy or device. */
@@ -28,13 +30,19 @@ internal class ProfileQueries {
     }
 
     private val pending = mutableMapOf<Int, Request>()
-    private var musicCheck: AudioAttempt? = null
+    @Volatile private var musicCheck: AudioAttempt? = null
 
     fun checkMusic(session: BluetoothSession, address: String, now: Long): AudioAttempt =
         AudioAttempt(session, address, now).also { musicCheck = it }
 
     fun current(attempt: AudioAttempt, session: BluetoothSession, now: Long): Boolean =
         attempt === musicCheck && attempt.current(session, now)
+
+    /** Veto a revoked approval on the worker after dispatch from the main thread. */
+    fun stillApproved(attempt: AudioAttempt, session: BluetoothSession, state: PodsUiState, now: Long): Boolean =
+        attempt === musicCheck && attempt.fresh(session, now) && state.deviceAddress == attempt.address &&
+            !state.previewDemoMode && state.links.requestingMusic && !state.links.music &&
+            !state.links.caseDismissed && state.links.position != BudPosition.INSIDE
 
     fun start(profile: Int, session: BluetoothSession, now: Long, targetOnly: Boolean = false): Request? {
         if (session.suppressed || targetOnly && session.target == null) return null
@@ -49,6 +57,9 @@ internal class ProfileQueries {
 
     fun take(request: Request, profile: Int, session: BluetoothSession, now: Long): Boolean =
         pending.remove(request.profile, request) && profile == request.profile && request.valid(session, now)
+
+    fun current(request: Request, session: BluetoothSession, now: Long): Boolean =
+        pending[request.profile] === request && request.valid(session, now)
 
     fun discard(request: Request) {
         pending.remove(request.profile, request)
