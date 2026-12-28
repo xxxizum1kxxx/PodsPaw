@@ -523,11 +523,13 @@ class PodsService : Service() {
                         visible = PodsPawApplication.hasVisibleActivity,
                     )
                 }
-                if (openEdge && active) {
-                    // Upgrade an existing silent probe without replacing its socket.
-                    readDevice(device, silent = false)
-                } else if (!active) {
-                    dispatchPendingRead(device)
+                when {
+                    !active -> dispatchPendingRead(device)
+                    openEdge -> readDevice(device, silent = false)
+                    // A reply may have arrived during a gap in reliable lid reports. The next
+                    // confirmed open can publish that reply even though it isn't a new opening.
+                    !current.aacpConnected && PodsRepository.hasFreshOpen(status.address) ->
+                        aacpClient.refreshVisibility(status.address)
                 }
             }
         }

@@ -105,6 +105,33 @@ class CaseReadIsolationTest {
         assertTrue(second.publish(false, repo.hasFreshOpen("A")))
     }
 
+    @Test fun aRepeatOpenAfterAGapCanPublishTheExistingAnswerWithoutRenewingARead() {
+        for (expired in listOf(false, true)) {
+            session.begin("A")
+            repo.selectTarget("A", model.name)
+            val reader = ReadPublication(now)
+            assertTrue(session.observeLid(true))
+            repo.onBleProximityUpdate(scan(true, true), discover = true)
+            session.reads.started(now)
+            if (expired) now += 3_500 else {
+                now++
+                repo.onBleProximityUpdate(scan())
+            }
+            reader.answer()
+            session.reads.answered()
+            assertFalse(reader.publish(false, repo.hasFreshOpen("A")))
+            now++
+            assertFalse(session.observeLid(true))
+            repo.onBleProximityUpdate(scan(true, true))
+            assertTrue(reader.publish(false, repo.hasFreshOpen("A")))
+            assertFalse(reader.publish(false, repo.hasFreshOpen("A")))
+            assertNull(session.reads.delayMs(now))
+            assertFalse(session.mayRequestAudio(data, now))
+            session.invalidate()
+            repo.onDisconnected()
+        }
+    }
+
     @Test fun deadlinesApplyToFirstAnswerOnlyAndDismissalDefeatsOlderButtonIntent() {
         val reader = ReadPublication(10_000)
         assertEquals(1L, reader.remainingMs(17_999))
