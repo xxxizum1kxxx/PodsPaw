@@ -86,7 +86,7 @@ class AacpFrameReaderTest {
     @Test fun truncatedScalarsCannotCreateWearOrAFalseModeFromTheFollowingHeader() {
         val stem = header + byteArrayOf(0x19, 0, 8, 1)
         val conversation = header + byteArrayOf(0x4B, 0, 2, 0, 1, 8)
-        for (first in listOf(position, mode, stem, conversation)) {
+        for (first in listOf(position, mode, stem, conversation, HardwareCustomEq(true).toPacket())) {
             for (second in listOf(position, mode, battery, sensor)) {
                 for (cut in 6 until first.size) {
                     val reader = AacpStreamFramer()
@@ -94,6 +94,20 @@ class AacpFrameReaderTest {
                     checkFrames(reader.read(prefix))
                     checkFrames(reader.read(second), second)
                     checkFrames(reader.read(prefix + second), second)
+                }
+            }
+        }
+    }
+
+    @Test fun legitimateEqValuesCanOverlapTheBeginningOfTheNextHeader() {
+        for (eq in listOf(HardwareCustomEq(true, 4, 0, 4), HardwareCustomEq(false, 50, 4, 0))) {
+            val packet = eq.toPacket()
+            for (next in listOf(position, mode, battery, sensor)) {
+                val stream = packet + next
+                for (cut in 1 until stream.size) {
+                    val reader = AacpStreamFramer()
+                    val result = reader.read(stream.copyOf(cut)) + reader.read(stream.copyOfRange(cut, stream.size))
+                    checkFrames(result, packet, next)
                 }
             }
         }

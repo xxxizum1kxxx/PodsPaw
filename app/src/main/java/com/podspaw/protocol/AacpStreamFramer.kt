@@ -59,7 +59,7 @@ class AacpStreamFramer(private val maxBufferBytes: Int = 8192) {
             }
             if (opcode == AacpOpcodes.BATTERY_INFO || opcode == AacpOpcodes.EAR_DETECTION ||
                 opcode == AacpOpcodes.CONTROL_COMMAND || opcode == AacpOpcodes.CONVERSATION_AWARENESS ||
-                opcode == AacpOpcodes.STEM_PRESS
+                opcode == AacpOpcodes.STEM_PRESS || opcode == AacpOpcodes.CUSTOM_EQ
             ) {
                 // A truncated field cannot borrow another packet's header as a position or control.
                 val resume = interruptedAt(data, start + 6, next, end)
