@@ -14,6 +14,15 @@ internal class BatteryReadingMerger {
     private val observed = mutableMapOf<Pair<BatteryComponent, Source>, Long>()
     private var lastCase: Sample? = null
 
+    /** Keep the original case observation time. Losing one link need not invalidate the other. */
+    fun endDirect(disconnected: Boolean = false) {
+        if (disconnected) {
+            samples.clear()
+        } else {
+            samples.keys.removeAll { it.second == Source.DIRECT }
+        }
+    }
+
     fun restoreCase(level: Int, time: Long) {
         if (lastCase == null) lastCase = Sample(
             BatteryReading(CASE, level, BatteryStatus.NOT_CHARGING, historical = true), time, Source.COARSE,
@@ -39,7 +48,7 @@ internal class BatteryReadingMerger {
     private fun choose(part: BatteryComponent, now: Long): Sample? {
         val candidates = samples.filterKeys { it.first == part }.values
         val fresh = candidates.filter { now - it.time < lifetime(part) }
-        val pool = fresh.ifEmpty { if (part == CASE) return null else candidates }
+        val pool = fresh.ifEmpty { return null }
         val precise = pool.filter { it.source != Source.COARSE }
         val valid = precise.ifEmpty { pool }
         val newest = valid.maxByOrNull { it.time } ?: return null

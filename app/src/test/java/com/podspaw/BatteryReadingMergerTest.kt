@@ -26,6 +26,16 @@ class BatteryReadingMergerTest {
         assertFalse(merger.reading(CASE, 620000).isAvailable)
     }
 
+    @Test fun directLossLeavesIndependentFreshSamplesButNeverRevivesOldOnes() {
+        merger.record(box, DIRECT, 0)
+        merger.record(box.copy(level = 70), COARSE, 10)
+        merger.record(BatteryReading(RIGHT, 85, CHARGING), PRECISE, 10)
+        merger.endDirect()
+        assertEquals(70, merger.reading(CASE, 20).level)
+        assertTrue(merger.reading(CASE, 20).approximate)
+        assertFalse(merger.reading(RIGHT, 300010).isAvailable)
+    }
+
     @Test fun lossClearsBadgeAndCacheCannotRenew() {
         merger.record(box, DIRECT, 0)
         merger.record(box.copy(status = DISCONNECTED), DIRECT, 1000)

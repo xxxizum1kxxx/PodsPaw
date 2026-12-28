@@ -564,7 +564,7 @@ class PodsService : Service() {
                 } else {
                     aacpClient.cancel(address)
                     if (!PodsRepository.state.value.previewDemoMode) {
-                        PodsRepository.onDisconnected()
+                        PodsRepository.onDisconnected(keepCaseHistory = !session.suppressed)
                     }
                 }
                 mediaController.reset()

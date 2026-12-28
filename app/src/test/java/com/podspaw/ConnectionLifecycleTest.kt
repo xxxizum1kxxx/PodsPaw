@@ -7,6 +7,8 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
+import com.podspaw.protocol.BatteryReading
+import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.ListeningMode
 import org.junit.After
@@ -62,6 +64,35 @@ class ConnectionLifecycleTest {
         PodsRepository.selectTarget("other", "Other")
         PodsRepository.onConnected("Pro 3", address, AirPodsModels.AirPodsPro3, confirmedData = true)
         assertFalse(PodsRepository.state.value.aacpConnected)
+    }
+
+    @Test
+    fun physicalDisconnectKeepsOnlyFadedCaseUntilOriginalDeadline() {
+        val previousClock = PodsRepository.elapsedMs
+        try {
+            var now = 100L
+            PodsRepository.elapsedMs = { now }
+            PodsRepository.selectTarget("A", "Pro 3")
+            val box = BatteryReading(BatteryComponent.CASE, 67, BatteryStatus.CHARGING)
+            PodsRepository.updateBatteries(listOf(box, box.copy(component = BatteryComponent.LEFT)))
+            now += 500
+            PodsRepository.finishReading("A", failed = false)
+            assertTrue(PodsRepository.state.value.caseBattery.historical)
+            PodsRepository.onDisconnected(keepCaseHistory = true)
+            val state = PodsRepository.state.value
+            assertFalse(state.leftBattery.isAvailable)
+            assertEquals(67, state.caseBattery.level)
+            assertFalse(state.caseBattery.isCharging)
+            now = 300100L
+            PodsRepository.refreshReadings()
+            assertFalse(PodsRepository.state.value.caseBattery.isAvailable)
+            PodsRepository.updateBatteries(listOf(box))
+            PodsRepository.onDisconnected(keepCaseHistory = true)
+            PodsRepository.selectTarget("B", "Other")
+            assertFalse(PodsRepository.state.value.caseBattery.isAvailable)
+        } finally {
+            PodsRepository.elapsedMs = previousClock
+        }
     }
 
     @Test

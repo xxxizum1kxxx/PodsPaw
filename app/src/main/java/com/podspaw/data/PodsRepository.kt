@@ -473,6 +473,8 @@ object PodsRepository {
     @Synchronized
     fun finishReading(address: String, failed: Boolean) {
         if (state.value.deviceAddress != address || state.value.previewDemoMode) return
+        batteries.endDirect()
+        refreshReadings()
         _state.update { old ->
             old.copy(
                 aacpConnected = false,
@@ -632,8 +634,13 @@ object PodsRepository {
     }
 
     @Synchronized
-    fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE) {
-        clearReadings()
+    fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE, keepCaseHistory: Boolean = false) {
+        if (keepCaseHistory && reason == DisconnectReason.NONE) {
+            batteries.endDirect(disconnected = true)
+        } else {
+            clearReadings()
+        }
+        val caseHistory = batteries.reading(BatteryComponent.CASE, elapsedMs())
         pendingLocalListeningMode = null
         pendingLocalListeningModeUntilMs = 0L
         val clearUnpairedIdentity = reason == DisconnectReason.NO_PAIRED_DEVICE
@@ -650,7 +657,7 @@ object PodsRepository {
                 earDetection = EarDetectionState(),
                 leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
                 rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
-                caseBattery = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
+                caseBattery = caseHistory,
                 controls = it.controls.copy(
                     headTrackingEnabled = false,
                     headPitchDeg = 0f,
@@ -662,6 +669,7 @@ object PodsRepository {
             )
         }
         autoEq.onAirPodsConnectionChanged(connected = false, eqModelKey = null)
+        if (caseHistory.isAvailable) refreshReadings()
         DiagnosticsLog.log("Pods", "Disconnected ($reason)")
         notifyObserver()
     }
