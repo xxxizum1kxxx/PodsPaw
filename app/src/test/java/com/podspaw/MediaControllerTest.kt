@@ -343,6 +343,34 @@ class MediaControllerTest {
         }
     }
 
+    @Test fun staleSpeechAndWearEventsCannotCrossAQuickRewearOnTheSameReader() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        state = state.copy(earDetection = one, links = state.links.copy(controlId = 2))
+        val current = requireNotNull(MediaTarget.from(state))
+        controller.onConversationAwarenessStatus(owner, 1)
+        controller.onEarStateChanged(owner, one)
+        assertTrue(audio.keys.isEmpty())
+        controller.establishBaseline(current, one)
+        controller.onConversationAwarenessStatus(current, 1)
+        controller.onConversationAwarenessStatus(owner, 3)
+        controller.reset(owner)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+        controller.onConversationAwarenessStatus(current, 3)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+    }
+
+    @Test fun aQuickRewearAllowsOnlyVolumeCleanupFromTheOldUse() {
+        speech(true)
+        audio.next()
+        state = state.copy(earDetection = one, links = state.links.copy(controlId = 2))
+        audio.next()
+        assertEquals(9, audio.level)
+        controller.reset(owner)
+        audio.drain()
+        assertEquals(10, audio.level)
+        assertTrue(audio.keys.isEmpty())
+    }
+
     @Test fun aQueuedVolumeStepJustBeforeTheInCasePauseLeavesRestorationForCleanup() {
         val original = state
         for (change in listOf("same", "volume", "session", "route")) {
@@ -363,7 +391,7 @@ class MediaControllerTest {
             // The next volume step was already due when the reader posted ear and cleanup work.
             audio.next()
             assertTrue(audio.queue.isEmpty())
-            controller.onEarStateChanged(owner, inside)
+            controller.onEarStateChanged(requireNotNull(MediaTarget.from(state, finalPause = true)), inside)
             assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
             when (change) {
                 "volume" -> audio.level = 7

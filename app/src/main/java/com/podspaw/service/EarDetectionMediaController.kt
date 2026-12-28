@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.view.KeyEvent
 import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.BudPosition
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
@@ -207,10 +208,15 @@ class EarDetectionMediaController internal constructor(
 
     @Synchronized
     internal fun onEarStateChanged(owner: MediaTarget, state: EarDetectionState) {
-        if (!owner.accepts(currentState(), state)) return
+        val snapshot = currentState()
+        if (!owner.accepts(snapshot, state)) return
         if (!AppSettings.earDetectionAutoPlayPause.value) return resetEarDetection()
         val am = playback ?: return
-        establishBaseline(owner, state)
+        if (snapshot.links.position == BudPosition.INSIDE) {
+            // Returning to the case revokes controls immediately. Use the prior baseline only
+            // for this last removal, and never after another use has begun.
+            if (!owner.sameReader(playbackOwner)) return
+        } else establishBaseline(owner, state)
         if (!transitionEngine.changesWear(state)) return
         val playing = am.playing() ?: return resetPlayback()
         if (!isTargetMediaOutput(owner.address) || !allowsMedia()) return resetPlayback()
@@ -362,7 +368,7 @@ class EarDetectionMediaController internal constructor(
                 if (!allowsMedia()) return@synchronized interruptForCall()
                 val state = currentState()
                 val owner = MediaTarget.from(state)
-                if (owner == null && !state.previewDemoMode && state.deviceAddress == ramp.owner.address &&
+                if (owner != ramp.owner && !state.previewDemoMode && state.deviceAddress == ramp.owner.address &&
                     state.links.sessionId == ramp.owner.session && ramp.matches(ramp.owner, current)
                 ) {
                     // The reader has already revoked playback, but its final ear pause and reset

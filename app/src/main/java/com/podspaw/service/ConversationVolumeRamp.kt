@@ -9,8 +9,10 @@ internal fun EarDetectionState.wornCount(): Int? {
     return (if (leftInEar) 1 else 0) + (if (rightInEar) 1 else 0)
 }
 
-/** Identity of one routed playback session. A reconnect to the same device is a new session. */
-internal data class MediaTarget(val address: String, val session: Long) {
+/** One use of a routed reader. A quick case return can end use without closing that reader. */
+internal data class MediaTarget(val address: String, val session: Long, private val activation: Long = session) {
+    fun sameReader(other: MediaTarget?) = other != null && address == other.address && session == other.session
+
     /** A later report may correct the primary side without changing the wear transition. */
     fun accepts(current: PodsUiState, ear: EarDetectionState? = null): Boolean {
         if (ear == null) return from(current) == this
@@ -26,7 +28,7 @@ internal data class MediaTarget(val address: String, val session: Long) {
                 (!state.isConnected && !(finalPause && links.position == BudPosition.INSIDE)) || links.sessionId == 0L
             ) return null
             val address = state.deviceAddress?.takeIf { it.isNotBlank() } ?: return null
-            return MediaTarget(address, links.sessionId)
+            return MediaTarget(address, links.sessionId, state.controlSession)
         }
     }
 }
