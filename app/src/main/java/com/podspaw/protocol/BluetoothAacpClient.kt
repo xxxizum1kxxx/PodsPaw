@@ -278,7 +278,9 @@ class BluetoothAacpClient(
         val paired = active ?: if (session.suppressed) candidates.firstOrNull { it.address == suppressed }
             else selectPaired(candidates)
         bleScanner.select(paired?.address, automatic = AppSettings.autoConnectEnabled.value, refresh = true)
-        if (paired == null && candidates.isEmpty() && !session.suppressed) {
+        if (paired != null) {
+            PodsRepository.onPairedDeviceAvailable()
+        } else if (candidates.isEmpty()) {
             reportDisconnectedIfNotDemo(DisconnectReason.NO_PAIRED_DEVICE)
         }
         return paired

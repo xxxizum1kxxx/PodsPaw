@@ -48,6 +48,17 @@ class ConnectionLifecycleTest {
         PodsRepository.onDisconnected(DisconnectReason.NONE)
     }
 
+    @Test fun restoringTheRadioOrPermissionRestoresTheButtonWithoutInitiatingARead() {
+        for (reason in DisconnectReason.entries) {
+            PodsRepository.onDisconnected(reason)
+            val before = PodsRepository.state.value
+            PodsRepository.onPairedDeviceAvailable()
+            val expected = if (reason == DisconnectReason.CONNECTION_FAILED) reason else DisconnectReason.NONE
+            assertEquals(before.copy(disconnectReason = expected), PodsRepository.state.value)
+            assertTrue(sentAacp.isEmpty())
+        }
+    }
+
     @Test
     fun earlyMusicCannotWriteControlsUntilDirectDataConfirmsUse() {
         val address = "AA:33:33:44:55:66"

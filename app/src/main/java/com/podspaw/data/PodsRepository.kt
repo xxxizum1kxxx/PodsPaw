@@ -673,6 +673,20 @@ object PodsRepository {
         }
     }
 
+    /** A successful passive check clears obsolete setup instructions, never a real read failure. */
+    @Synchronized
+    internal fun onPairedDeviceAvailable() {
+        val current = state.value
+        if (current.previewDemoMode || current.aacpConnected) return
+        when (current.disconnectReason) {
+            DisconnectReason.MISSING_PERMISSION, DisconnectReason.BLUETOOTH_OFF, DisconnectReason.NO_PAIRED_DEVICE -> {
+                _state.update { it.copy(disconnectReason = DisconnectReason.NONE) }
+                notifyObserver()
+            }
+            else -> Unit
+        }
+    }
+
     @Synchronized
     fun selectTarget(address: String, name: String?) {
         val previous = state.value
