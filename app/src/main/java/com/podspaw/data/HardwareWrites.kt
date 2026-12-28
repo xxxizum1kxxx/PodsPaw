@@ -8,6 +8,8 @@ import com.podspaw.protocol.PacketWriteOutcome
  */
 internal class HardwareWrites {
     class Edit(val field: HardwareSetting<*>, val desired: PodsUiState) {
+        // Only the writer's final permission check can set this, under the repository lock.
+        var started = false
         // The queue may be drained while the caller holds the repository lock.
         @Volatile var outcome: PacketWriteOutcome? = null
     }
@@ -27,9 +29,26 @@ internal class HardwareWrites {
         return edit
     }
 
-    /** A real report retires earlier optimistic values, including callbacks already queued. */
-    fun reported(field: HardwareSetting<*>) {
-        histories.remove(field)
+    /** A reply cannot acknowledge a packet that is still waiting in the sender's queue. */
+    fun reported(field: HardwareSetting<*>, received: PodsUiState): PodsUiState {
+        val history = histories[field] ?: return received
+        val pending = history.pending
+        val sent = pending.indexOfLast {
+            it.started || it.outcome == PacketWriteOutcome.WRITTEN || it.outcome == PacketWriteOutcome.UNCERTAIN
+        }
+        if (sent >= 0) {
+            // A matching report may beat a flush callback. Keep that callback for local effects
+            // such as updating the Android alias, but never let it undo a different report.
+            val keep = !field.changed(pending[sent].desired, received)
+            pending.subList(0, if (keep) sent else sent + 1).clear()
+        }
+        if (pending.isEmpty()) {
+            histories.remove(field)
+            return received
+        }
+        history.flushed = history.flushed && !field.changed(history.fallback, received)
+        history.fallback = received
+        return field.restore(pending.last().desired, received)
     }
 
     /** Callbacks can run out of order on the dispatcher, although socket writes are FIFO. */
@@ -52,7 +71,12 @@ internal class HardwareWrites {
         return Resolution(pending.lastOrNull()?.desired ?: history.fallback, pending.isEmpty() && history.flushed)
     }
 
-    fun completed(): List<Edit> = histories.values.flatMap { history ->
-        history.pending.filter { it.outcome != null }
+    fun retire(): List<Edit> = histories.values.flatMap { history ->
+        history.pending.filter { edit ->
+            // A waiting channel receiver may already own the packet without having run the
+            // final check. It cannot pass that check once this reader is retired.
+            if (!edit.started && edit.outcome == null) edit.outcome = PacketWriteOutcome.NOT_SENT
+            edit.outcome != null
+        }
     }
 }

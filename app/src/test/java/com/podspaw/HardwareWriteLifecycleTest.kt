@@ -9,6 +9,8 @@ import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.PacketWriteOutcome
 import com.podspaw.protocol.PacketWriteOutcome.*
+import com.podspaw.protocol.AacpPacketWriter
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -91,6 +93,82 @@ class HardwareWriteLifecycleTest {
         assertFalse(controls.volumeSwipe)
         assertEquals(0, controls.muteCallAction)
         assertEquals(1, controls.endCallAction)
+    }
+
+    @Test fun earlierEchoDoesNotEraseQueuedSliderOrItsRollbackPoint() = session {
+        for (outcome in listOf(WRITTEN, UNCERTAIN, NOT_SENT)) {
+            repo.applyRemoteControlCommand(ControlCommandId.CHIME_VOLUME, byteArrayOf(80))
+            repo.setChimeVolume(60)
+            val first = writes.last()
+            assertTrue(first.valid())
+            first.complete(WRITTEN)
+            repo.setChimeVolume(40)
+            val newer = writes.last()
+            repo.applyRemoteControlCommand(ControlCommandId.CHIME_VOLUME, byteArrayOf(60))
+            assertEquals(40, controls.chimeVolume)
+            if (outcome != NOT_SENT) assertTrue(newer.valid())
+            newer.complete(outcome)
+            runCurrent()
+            assertEquals(if (outcome == NOT_SENT) 60 else 40, controls.chimeVolume)
+            repo.applyRemoteControlCommand(ControlCommandId.CHIME_VOLUME, byteArrayOf(39))
+            assertEquals(39, controls.chimeVolume)
+        }
+    }
+
+    @Test fun queuedRenameAndEqKeepTheLatestDeviceReportAsTheirOwnFallback() = session {
+        repo.renameDevice("Queued")
+        val rename = writes.last()
+        repo.updateHardwareEq(HardwareCustomEq(true, low = 32))
+        val eq = writes.last()
+        val received = HardwareCustomEq(true, low = 51)
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(name = "Original"))
+        repo.updateHardwareEq(received, fromRemote = true)
+        assertEquals("Queued", repo.state.value.deviceName)
+        assertEquals(32, repo.state.value.hardwareEq.low)
+        assertTrue(rename.valid())
+        rename.complete(WRITTEN)
+        eq.complete(NOT_SENT)
+        runCurrent()
+        assertEquals(listOf("Queued"), aliases)
+        assertEquals(received, repo.state.value.hardwareEq)
+        repo.renameDevice("Observed")
+        val echo = writes.last()
+        assertTrue(echo.valid())
+        echo.complete(WRITTEN)
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(name = "Observed"))
+        runCurrent()
+        assertEquals(listOf("Queued", "Observed"), aliases)
+    }
+
+    @Test fun aWaitingReceiverCannotCarryAnUnstartedEditThroughTeardown() = session {
+        val writer = AacpPacketWriter(backgroundScope)
+        val output = ByteArrayOutputStream()
+        writer.attach(output, 11)
+        repo.onSettingWrite = { packet, generation, done, valid ->
+            writer.enqueueTracked(packet, generation, done, valid)
+        }
+        runCurrent()
+        repo.setChimeVolume(47)
+        writer.detach()
+        repo.finishReading(address, false)
+        assertEquals(80, controls.chimeVolume)
+        runCurrent()
+        assertEquals(0, output.size())
+        assertEquals(80, controls.chimeVolume)
+    }
+
+    @Test fun retirementKeepsAnInFlightEditWithoutClaimingConfirmation() = session {
+        repo.setChimeVolume(30)
+        assertTrue(writes.last().valid())
+        repo.setChimeVolume(45)
+        val waiting = writes.last()
+        repo.finishReading(address, false)
+        assertEquals(30, controls.chimeVolume)
+        assertFalse(waiting.valid())
+        writes.first().complete(UNCERTAIN)
+        waiting.complete(NOT_SENT)
+        runCurrent()
+        assertEquals(30, controls.chimeVolume)
     }
 
     @Test fun overlappingSlidersRestoreTheMostRecentSurvivingValueInEitherOrder() = session {

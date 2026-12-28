@@ -78,7 +78,8 @@ internal object HardwareSettings {
     )
     val calls = control(
         ControlCommandId.CALL_MANAGEMENT_CONFIG, ControlsConfig::muteCallAction,
-        { copy(muteCallAction = it, endCallAction = 1 - it) }, { AacpPacketCodec.encodeCallManagement(flipped = it == 1) },
+        { copy(answerCallAction = 0, muteCallAction = it, endCallAction = 1 - it) },
+        { AacpPacketCodec.encodeCallManagement(flipped = it == 1) },
     )
     val sleep = control(
         ControlCommandId.SLEEP_DETECTION_CONFIG, ControlsConfig::pauseOnSleep,

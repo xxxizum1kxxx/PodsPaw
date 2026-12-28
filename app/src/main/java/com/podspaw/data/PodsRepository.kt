@@ -154,9 +154,7 @@ object PodsRepository {
         if (before != _state.value) notifyObserver()
     }
     private fun resetCommands() {
-        // detach() synchronously marks queued packets as unsent. Consume those outcomes before
-        // discarding the old session, even if their non-blocking callbacks have not run yet.
-        hardwareWrites.completed().forEach { finishSetting(it, retiring = true) }
+        hardwareWrites.retire().forEach { finishSetting(it, retiring = true) }
         hardwareWrites = HardwareWrites()
         readerModels = ReaderModels()
         readGeneration = 0L
@@ -346,10 +344,12 @@ object PodsRepository {
         val before = state.value
         if (fromRemote) {
             if (before.previewDemoMode || !before.aacpConnected) return
-            hardwareWrites.reported(field)
+            val display = hardwareWrites.reported(field, field.edit(before, value))
+            _state.update { field.restore(display, it) }
+            return
         } else if (!before.isConnected || !field.supportedBy(before)) return
         _state.update { field.edit(it, value) }
-        if (!fromRemote && !before.previewDemoMode) writeSetting(field, before, state.value)
+        if (!before.previewDemoMode) writeSetting(field, before, state.value)
     }
 
     private fun writeSetting(field: HardwareSetting<*>, before: PodsUiState, edited: PodsUiState) {
@@ -367,7 +367,16 @@ object PodsRepository {
             send != null -> send(field.packet(edited), readGeneration, { result ->
                 request.outcome = result
                 listeningScope.launch { finishSetting(request) }
-            }, valid)
+            }) {
+                // Serialize the last eligibility check with retirement, never the actual I/O.
+                synchronized(this@PodsRepository) {
+                    if (!valid() || request.outcome != null) false
+                    else {
+                        request.started = true
+                        true
+                    }
+                }
+            }
             readGeneration == 0L && onSendAacpPacket?.invoke(field.packet(edited)) != null -> {
                 request.outcome = PacketWriteOutcome.WRITTEN
                 finishSetting(request)
@@ -515,7 +524,6 @@ object PodsRepository {
             if (id == ControlCommandId.ONE_BUD_ANC_MODE) receiveOneBud(-1)
             return
         }
-        HardwareSettings.commands[id]?.let(hardwareWrites::reported)
         val first = value.firstOrNull() ?: return
         val uFirst = first.toInt() and 0xFF
         val enabled = first == 0x01.toByte()
@@ -536,48 +544,22 @@ object PodsRepository {
                 setPersonalizedVolume(enabled, fromRemote = true)
             ControlCommandId.PPE_TOGGLE_CONFIG ->
                 setPpeWorkspaceProtection(enabled, fromRemote = true)
-            ControlCommandId.ALLOW_OFF_OPTION ->
-                _state.update { it.copy(controls = it.controls.copy(allowOffListeningMode = enabled)) }
+            ControlCommandId.ALLOW_OFF_OPTION -> editSetting(HardwareSettings.allowOff, enabled, true)
             ControlCommandId.ONE_BUD_ANC_MODE -> receiveOneBud(uFirst)
-            ControlCommandId.VOLUME_SWIPE_MODE ->
-                _state.update { it.copy(controls = it.controls.copy(volumeSwipe = enabled)) }
-            ControlCommandId.VOLUME_SWIPE_INTERVAL ->
-                _state.update { it.copy(controls = it.controls.copy(volumeSwipeSpeed = (uFirst - 1).coerceIn(0, 2))) }
-            ControlCommandId.DOUBLE_CLICK_INTERVAL ->
-                _state.update { it.copy(controls = it.controls.copy(pressSpeed = uFirst.coerceIn(0, 2))) }
-            ControlCommandId.CLICK_HOLD_INTERVAL ->
-                _state.update { it.copy(controls = it.controls.copy(holdDuration = uFirst.coerceIn(0, 2))) }
-            ControlCommandId.CHIME_VOLUME ->
-                _state.update { it.copy(controls = it.controls.copy(chimeVolume = uFirst.coerceIn(0, 100))) }
-            ControlCommandId.MIC_MODE ->
-                _state.update { it.copy(controls = it.controls.copy(micMode = uFirst.coerceIn(0, 2))) }
-            ControlCommandId.LISTENING_MODE_CONFIGS ->
-                _state.update { it.copy(controls = it.controls.copy(listeningCycleMask = uFirst and 0x0F)) }
-            ControlCommandId.SLEEP_DETECTION_CONFIG ->
-                _state.update { it.copy(controls = it.controls.copy(pauseOnSleep = enabled)) }
-            ControlCommandId.DYNAMIC_END_OF_CHARGE ->
-                _state.update { it.copy(controls = it.controls.copy(optimizedBatteryCharging = enabled)) }
-            ControlCommandId.EAR_DETECTION_CONFIG ->
-                _state.update { it.copy(controls = it.controls.copy(earDetectionHardwareEnabled = enabled)) }
-            ControlCommandId.AUTOMATIC_CONNECTION_CONFIG ->
-                _state.update { it.copy(controls = it.controls.copy(autoConnectHardwareEnabled = enabled)) }
-            ControlCommandId.CROWN_ROTATION_DIRECTION ->
-                _state.update { it.copy(controls = it.controls.copy(crownRotationReversed = first == 0x01.toByte())) }
-            ControlCommandId.CALL_MANAGEMENT_CONFIG -> {
-                val muteByte = value.getOrNull(1)
-                if (muteByte == 0x02.toByte() || muteByte == 0x03.toByte()) {
-                    val flipped = muteByte == 0x02.toByte()
-                    _state.update {
-                        it.copy(
-                            controls = it.controls.copy(
-                                answerCallAction = 0,
-                                muteCallAction = if (flipped) 1 else 0,
-                                endCallAction = if (flipped) 0 else 1,
-                            ),
-                        )
-                    }
-                }
-            }
+            ControlCommandId.VOLUME_SWIPE_MODE -> editSetting(HardwareSettings.swipe, enabled, true)
+            ControlCommandId.VOLUME_SWIPE_INTERVAL -> editSetting(HardwareSettings.swipeSpeed, uFirst - 1, true)
+            ControlCommandId.DOUBLE_CLICK_INTERVAL -> editSetting(HardwareSettings.press, uFirst, true)
+            ControlCommandId.CLICK_HOLD_INTERVAL -> editSetting(HardwareSettings.hold, uFirst, true)
+            ControlCommandId.CHIME_VOLUME -> editSetting(HardwareSettings.chime, uFirst, true)
+            ControlCommandId.MIC_MODE -> editSetting(HardwareSettings.mic, uFirst, true)
+            ControlCommandId.LISTENING_MODE_CONFIGS -> editSetting(HardwareSettings.cycle, uFirst and 0x0F, true)
+            ControlCommandId.SLEEP_DETECTION_CONFIG -> editSetting(HardwareSettings.sleep, enabled, true)
+            ControlCommandId.DYNAMIC_END_OF_CHARGE -> editSetting(HardwareSettings.optimized, enabled, true)
+            ControlCommandId.EAR_DETECTION_CONFIG -> editSetting(HardwareSettings.earDetection, enabled, true)
+            ControlCommandId.AUTOMATIC_CONNECTION_CONFIG -> editSetting(HardwareSettings.automaticConnection, enabled, true)
+            ControlCommandId.CROWN_ROTATION_DIRECTION -> editSetting(HardwareSettings.crown, enabled, true)
+            ControlCommandId.CALL_MANAGEMENT_CONFIG ->
+                editSetting(HardwareSettings.calls, if (value[1] == 0x02.toByte()) 1 else 0, true)
             else -> Unit
         }
     }
@@ -894,7 +876,9 @@ object PodsRepository {
     fun onDeviceInfoReceived(info: AirPodsDeviceInfo, conflict: Boolean = false) {
         val before = state.value
         if (before.previewDemoMode || !before.aacpConnected) return
-        if (info.name.isNotBlank()) hardwareWrites.reported(HardwareSettings.name)
+        val displayName = if (info.name.isNotBlank()) {
+            hardwareWrites.reported(HardwareSettings.name, before.copy(deviceName = info.name)).deviceName
+        } else before.deviceName
         val direct = readerModels.observe(info.modelNumber)
         val evidence = when {
             conflict || readerModels.conflict || before.modelEvidence == ModelEvidence.CONFLICT -> ModelEvidence.CONFLICT
@@ -907,7 +891,7 @@ object PodsRepository {
         if (!allowStandby) standbyEvidence.reset()
         _state.update {
             it.copy(
-                deviceName = info.name.ifBlank { it.deviceName },
+                deviceName = displayName,
                 caseStandbyUntil = it.caseStandbyUntil.takeIf { allowStandby },
                 model = matched,
                 modelEvidence = evidence,
