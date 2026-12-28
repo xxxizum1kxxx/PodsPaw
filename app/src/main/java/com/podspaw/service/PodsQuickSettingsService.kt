@@ -46,7 +46,7 @@ class PodsQuickSettingsService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        val state = PodsRepository.state.value
+        val state = PodsRepository.state.value.forSystemSurface()
         if (state.isConnected) {
             if (AppSettings.qsClickBehavior.value == "sheet") {
                 launchQuickSettingsSheet()
@@ -85,7 +85,7 @@ class PodsQuickSettingsService : TileService() {
 
     private fun updateTile() {
         val tile = qsTile ?: return
-        val state = PodsRepository.state.value
+        val state = PodsRepository.state.value.forSystemSurface()
         tile.label = getString(R.string.qs_tile_anc_label)
         if (!state.isConnected) {
             tile.state = Tile.STATE_INACTIVE

@@ -232,6 +232,70 @@ class ConnectionLifecycleTest {
     }
 
     @Test
+    fun simulatedControlsCannotUseRealTransportPreferencesOrSystemSurfaces() {
+        val repo = PodsRepository
+        repo.selectTarget("A", "Real")
+        repo.updateLinks { it.copy(sessionId = 42, discovered = true) }
+        val savedName = AppSettings.lastDeviceName.value
+        val savedGestures = AppSettings.headGesturesEnabled.value
+        val savedOff = AppSettings.allowOffListeningMode.value
+        val originalProfile = repo.autoEq.state.value.activeProfile
+        val sideEffects = mutableListOf<String>()
+        repo.onRenameAlias = { sideEffects += "rename" }
+        repo.onSetHeadTracking = { sideEffects += "track" }
+        repo.onDisconnectRequested = { sideEffects += "disconnect" }
+        try {
+            repo.toggleDemoPreview(AirPodsModels.AirPodsPro3)
+            repo.renameDevice("Test")
+            repo.updateControls { it.copy(
+                headTrackingEnabled = true, headGesturesEnabled = !savedGestures, allowOffListeningMode = !savedOff,
+            ) }
+            repo.setPpeWorkspaceProtection(true)
+            repo.onConnected("Real", "A", AirPodsModels.AirPodsPro2USBC)
+            repo.onDisconnected(DisconnectReason.BLUETOOTH_OFF)
+            val demo = repo.state.value
+            assertTrue(demo.previewDemoMode)
+            assertTrue(demo.controls.ppeWorkspaceProtection)
+            assertEquals("Test", demo.deviceName)
+            assertNull(demo.deviceAddress)
+            assertEquals(0L, demo.links.sessionId)
+            assertFalse(demo.mediaAvailable)
+            assertFalse(repo.autoEq.state.value.airPodsConnected)
+            assertFalse(repo.autoEq.state.value.shouldAttachBackend)
+            assertFalse(demo.forSystemSurface().isConnected)
+            assertFalse(demo.forSystemSurface().caseBattery.isAvailable)
+            repo.requestDisconnect()
+            assertFalse(repo.state.value.previewDemoMode)
+            assertFalse(repo.state.value.controls.ppeWorkspaceProtection)
+            assertEquals(savedGestures, AppSettings.headGesturesEnabled.value)
+            assertEquals(savedOff, AppSettings.allowOffListeningMode.value)
+            assertEquals(savedName, AppSettings.lastDeviceName.value)
+            assertEquals(originalProfile, repo.autoEq.state.value.activeProfile)
+            assertTrue(sentAacp.isEmpty())
+            assertTrue(sideEffects.isEmpty())
+        } finally {
+            repo.onRenameAlias = null
+            repo.onSetHeadTracking = null
+            repo.onDisconnectRequested = null
+        }
+    }
+
+    @Test
+    fun demoNeverDisplacesALiveDataOrAudioSession() {
+        val repo = PodsRepository
+        repo.selectTarget("A", "Real")
+        repo.updateLinks { it.copy(calls = true) }
+        repo.toggleDemoPreview()
+        assertFalse(repo.state.value.previewDemoMode)
+        repo.updateLinks { it.copy(calls = false) }
+        repo.onConnected("Real", "A", AirPodsModels.AirPodsPro3, confirmedData = true)
+        val before = repo.state.value
+        assertTrue(before.dataOnly)
+        repo.toggleDemoPreview()
+        assertEquals(before, repo.state.value)
+    }
+
+    @Test
     fun demoPreviewPreservesInteractiveControlsAndCleansUpOnExit() {
         PodsRepository.toggleDemoPreview(AirPodsModels.AirPodsPro2USBC)
         assertTrue(PodsRepository.state.value.previewDemoMode)

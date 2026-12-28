@@ -242,6 +242,7 @@ class BluetoothAacpClient(
      */
     @SuppressLint("MissingPermission")
     fun evaluateInitialConnectionState() {
+        if (PodsRepository.state.value.previewDemoMode) return
         if (!PodsService.hasBluetoothPermissions(context)) {
             bleScanner.stop()
             PodsRepository.stopObservingPairings()

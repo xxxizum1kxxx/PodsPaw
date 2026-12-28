@@ -114,6 +114,7 @@ class AutoEqController(
     workerDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
 ) {
     private val lock = Any()
+    private var profileBeforeDemo: AutoEqProfile? = null
     private val _state = MutableStateFlow(AutoEqUiState())
     val state: StateFlow<AutoEqUiState> = _state.asStateFlow()
 
@@ -717,10 +718,11 @@ class AutoEqController(
         }
     }
 
-    fun onAirPodsConnectionChanged(connected: Boolean, eqModelKey: String?) {
+    fun onAirPodsConnectionChanged(connected: Boolean, eqModelKey: String?, preview: Boolean = false) {
         val changed = synchronized(lock) {
             val current = _state.value
-            val matched = if (connected && current.autoMatch && eqModelKey != null) {
+            if (preview && profileBeforeDemo == null) profileBeforeDemo = current.activeProfile
+            val matched = if ((connected || preview) && current.autoMatch && eqModelKey != null) {
                 val rememberedId = current.modelProfileSelection[eqModelKey]
                 val remembered = rememberedId?.let { id ->
                     current.customProfiles.find { it.id == id }
@@ -729,12 +731,13 @@ class AutoEqController(
                 val defaultFactory = BuiltInEqCatalog.defaultForModel(eqModelKey)
                 remembered ?: resolveBuiltInProfile(defaultFactory.id, current.builtInOverrides) ?: defaultFactory
             } else {
-                current.activeProfile
+                profileBeforeDemo ?: current.activeProfile
             }
+            if (!preview) profileBeforeDemo = null
             val next = current.copy(
-                airPodsConnected = connected,
+                airPodsConnected = connected && !preview,
                 connectionStateKnown = true,
-                routedToAirPods = if (connected) current.routedToAirPods else false,
+                routedToAirPods = if (connected && !preview) current.routedToAirPods else false,
                 activeProfile = matched,
             )
             if (next == current) return

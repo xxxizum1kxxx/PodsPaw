@@ -884,10 +884,31 @@ class PodsService : Service() {
             AppSettings.earDetectionAutoPlayPause.state.drop(1).collect { mediaController.resetEarDetection() }
         }
 
-        serviceScope.launch {
+        // Never enter the client's connection lock synchronously from a repository update.
+        serviceScope.launch(Dispatchers.Main) {
             var prevConnected = false
+            var preview = false
             PodsRepository.state.collect { st ->
                 headGestureCallController.onPodsStateChanged(st)
+                if (preview != st.previewDemoMode) {
+                    preview = st.previewDemoMode
+                    if (preview) {
+                        // Only a silent probe can still be pending when the preview becomes available.
+                        audioJob?.cancel()
+                        idleJob?.cancel()
+                        readRetryJob?.cancel()
+                        cancelManualReconnectTimeout()
+                        aacpClient.cancel(stopBle = true)
+                        if (!session.suppressed) session.invalidate()
+                    } else if (enabled()) {
+                        aacpClient.evaluateInitialConnectionState()
+                        queryConnectedProfiles()
+                    }
+                }
+                if (preview) {
+                    prevConnected = false
+                    return@collect
+                }
                 if (st.isConnected && !prevConnected) {
                     evaluateAudioRoute()
                 }
@@ -971,7 +992,7 @@ class PodsService : Service() {
 
     @Synchronized
     private fun promoteToForegroundIfNeeded(
-        state: PodsUiState = PodsRepository.state.value,
+        state: PodsUiState = PodsRepository.state.value.forSystemSurface(),
         activeEqCurve: TargetCurve? = PodsRepository.activeEqCurve(),
         activeEqCustomName: String? = PodsRepository.activeEqCustomName(),
     ): Notification? {
@@ -1010,7 +1031,7 @@ class PodsService : Service() {
 
     @Synchronized
     private fun syncSurface() {
-        val state = PodsRepository.state.value
+        val state = PodsRepository.state.value.forSystemSurface()
         val eqCurve = PodsRepository.activeEqCurve()
         val eqCustomName = PodsRepository.activeEqCustomName()
         var fallbackLiveNotification: Notification? = null
@@ -1202,7 +1223,7 @@ class PodsService : Service() {
             device: BluetoothDevice,
             fromBackground: Boolean = !PodsPawApplication.hasVisibleActivity,
         ) {
-            if (!AppSettings.autoConnectEnabled.value) return
+            if (!AppSettings.autoConnectEnabled.value || PodsRepository.state.value.previewDemoMode) return
             val intent = Intent(context, PodsService::class.java)
                 .setAction(ACTION_CONNECT_DEVICE)
                 .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
@@ -1211,6 +1232,7 @@ class PodsService : Service() {
 
         /** Only the dashboard and quick sheet's explicit connection buttons grant manual intent. */
         fun requestReconnect(context: Context) {
+            if (PodsRepository.state.value.previewDemoMode) return
             if (!hasBluetoothPermissions(context)) {
                 PodsRepository.onDisconnected(DisconnectReason.MISSING_PERMISSION)
                 return

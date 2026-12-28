@@ -207,6 +207,7 @@ private fun CompatibilityAndPreviewSection(shortWindow: Boolean) {
         Column {
             val savedDemoModelId by AppSettings.previewDemoModelId.state.collectAsState()
             val liveModel = rememberPodsSlice { it.model }
+            val canToggleDemo = rememberPodsSlice { it.canToggleDemo }
             var showModelPicker by remember { mutableStateOf(false) }
             val selectedModel = if (health.previewDemoMode) {
                 liveModel
@@ -226,6 +227,7 @@ private fun CompatibilityAndPreviewSection(shortWindow: Boolean) {
                     title = stringResource(R.string.action_preview_demo),
                     subtitle = stringResource(R.string.settings_preview_mode_sub),
                     checked = health.previewDemoMode,
+                    enabled = canToggleDemo,
                     onCheckedChange = { enabled ->
                         if (enabled != health.previewDemoMode) {
                             PodsRepository.toggleDemoPreview(selectedModel)

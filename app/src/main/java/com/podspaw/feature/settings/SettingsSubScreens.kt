@@ -178,14 +178,15 @@ private fun ConnectionAndWearGroup() {
     val earPlayPause by AppSettings.earDetectionAutoPlayPause.state.collectAsState()
     val lastDeviceAddress by AppSettings.lastDeviceAddress.state.collectAsState()
     val activeAddress = rememberPodsSlice { it.deviceAddress }
+    val demo = rememberPodsSlice { it.previewDemoMode }
     val targetAddress = activeAddress?.takeIf { it.isNotBlank() } ?: lastDeviceAddress.takeIf { it.isNotBlank() }
 
-    val cdmSupported = remember(context, isPreview) {
-        isPreview || CompanionDeviceBridge.isSupported(context)
+    val cdmSupported = remember(context, isPreview, demo) {
+        !demo && (isPreview || CompanionDeviceBridge.isSupported(context))
     }
-    var cdmLinked by remember(context, targetAddress, isPreview) {
+    var cdmLinked by remember(context, targetAddress, isPreview, demo) {
         mutableStateOf(
-            if (isPreview) false else CompanionDeviceBridge.isAssociated(context, targetAddress),
+            if (isPreview || demo) false else CompanionDeviceBridge.isAssociated(context, targetAddress),
         )
     }
     val linkedToast = stringResource(R.string.settings_companion_linked_toast)
@@ -194,6 +195,7 @@ private fun ConnectionAndWearGroup() {
     val cdmLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
+        if (PodsRepository.state.value.previewDemoMode) return@rememberLauncherForActivityResult
         val nowLinked = CompanionDeviceBridge.isAssociated(context, targetAddress)
         cdmLinked = nowLinked
         if (result.resultCode == Activity.RESULT_OK || nowLinked) {
@@ -202,8 +204,8 @@ private fun ConnectionAndWearGroup() {
         }
     }
 
-    DisposableEffect(lifecycleOwner, context, targetAddress, isPreview) {
-        if (isPreview) return@DisposableEffect onDispose {}
+    DisposableEffect(lifecycleOwner, context, targetAddress, isPreview, demo) {
+        if (isPreview || demo) return@DisposableEffect onDispose {}
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 cdmLinked = CompanionDeviceBridge.isAssociated(context, targetAddress)
@@ -221,6 +223,7 @@ private fun ConnectionAndWearGroup() {
             GroupedSwitchRow(
                 title = stringResource(R.string.settings_auto_connect),
                 checked = autoConnect,
+                enabled = !demo,
                 onCheckedChange = { enabled ->
                     AppSettings.set(AppSettings.autoConnectEnabled, enabled)
                     PodsRepository.updateControls { it.copy(autoConnectHardwareEnabled = enabled) }
@@ -272,6 +275,7 @@ private fun ConnectionAndWearGroup() {
             GroupedSwitchRow(
                 title = stringResource(R.string.settings_ear_play_pause),
                 checked = earPlayPause,
+                enabled = !demo,
                 onCheckedChange = { enabled ->
                     AppSettings.set(AppSettings.earDetectionAutoPlayPause, enabled)
                     PodsRepository.updateControls { it.copy(earDetectionHardwareEnabled = enabled) }

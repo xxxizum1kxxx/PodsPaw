@@ -25,13 +25,13 @@ import com.podspaw.service.PodsService
 class BatteryWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         PodsRepository.refreshReadings()
-        PodsWidgetUpdater.updateBatteryWidgets(context, manager, ids, PodsRepository.state.value)
+        PodsWidgetUpdater.updateBatteryWidgets(context, manager, ids, PodsRepository.state.value.forSystemSurface())
     }
 }
 
 class NoiseControlWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        PodsWidgetUpdater.updateNoiseWidgets(context, manager, ids, PodsRepository.state.value)
+        PodsWidgetUpdater.updateNoiseWidgets(context, manager, ids, PodsRepository.state.value.forSystemSurface())
     }
 }
 

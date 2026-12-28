@@ -165,6 +165,7 @@ object PodsRepository {
     fun setListeningMode(mode: ListeningMode, fromRemote: Boolean = false) {
         val current = state.value
         if (fromRemote) {
+            if (!current.aacpConnected || current.previewDemoMode) return
             DiagnosticsLog.log("Listening", "Reported $mode pending=${current.listeningSync.pendingMode}")
             stereoReport = current.wearingBoth || current.isConfirmedMax
             val request = modeRequest
@@ -451,11 +452,12 @@ object PodsRepository {
             it.copy(controls = confirmed)
         }
         if (singleChanged && !state.value.previewDemoMode) requestOneBud(after.ancWithOneBud)
+        if (original.previewDemoMode) return
 
         val edited = original.copy(controls = after)
         for (field in HardwareSettings.controls) {
             if (!field.changed(original, edited)) continue
-            if (!original.previewDemoMode) writeSetting(field, original, edited)
+            writeSetting(field, original, edited)
         }
         if (after.headGesturesEnabled != before.headGesturesEnabled) {
             AppSettings.set(AppSettings.headGesturesEnabled, after.headGesturesEnabled)
@@ -591,6 +593,10 @@ object PodsRepository {
     }
 
     fun requestDisconnect() {
+        if (state.value.previewDemoMode) {
+            toggleDemoPreview()
+            return
+        }
         DiagnosticsLog.log("Pods", "Manual disconnect requested")
         onDisconnectRequested?.invoke()
     }
@@ -774,7 +780,7 @@ object PodsRepository {
         initialEar: EarDetectionState? = null,
         generation: Long = 0L,
     ) {
-        if (confirmedData && (state.value.deviceAddress != address || state.value.previewDemoMode)) return
+        if (state.value.previewDemoMode || confirmedData && state.value.deviceAddress != address) return
         val before = state.value
         if (!confirmedData) clearReadings()
         for ((reading, observed) in initialReadings) {
@@ -992,6 +998,7 @@ object PodsRepository {
 
     @Synchronized
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE, keepCaseHistory: Boolean = false) {
+        if (state.value.previewDemoMode) return
         standbyEvidence.reset()
         openHintUntilMs = null
         if (keepCaseHistory && reason == DisconnectReason.NONE) {
@@ -1031,6 +1038,7 @@ object PodsRepository {
 
     @Synchronized
     fun updateBatteries(readings: List<BatteryReading>, observedMs: Long = elapsedMs()) {
+        if (state.value.previewDemoMode) return
         standbyEvidence.battery(readings, observedMs)
         if (state.value.caseStandbyUntil != null && readings.any {
                 (it.component == BatteryComponent.LEFT || it.component == BatteryComponent.RIGHT) && !it.isCharging
@@ -1093,9 +1101,10 @@ object PodsRepository {
 
     private fun applyDemoPreviewModel(model: AirPodsModelSpec) {
         resetCommands()
+        clearReadings()
         val isMax = model.formFactor == AirPodsFormFactor.MAX
         _state.update {
-            it.copy(
+            it.withoutDevice().copy(
                 connectionState = ConnectionState.CONNECTED,
                 disconnectReason = DisconnectReason.NONE,
                 aacpConnected = true,
@@ -1126,53 +1135,38 @@ object PodsRepository {
                 listeningMode = if (Capability.LISTENING_MODE in model.capabilities) ListeningMode.ANC else ListeningMode.OFF,
                 conversationalAwareness = Capability.CONVERSATION_AWARENESS in model.capabilities,
                 personalizedVolume = Capability.ADAPTIVE_VOLUME in model.capabilities,
-                controls = it.controls.copy(
-                    headTrackingEnabled = false,
-                    headPitchDeg = 0f,
-                    headYawDeg = 0f,
-                    headRollDeg = 0f,
-                    headCalibrated = false,
-                    lastHeadGesture = null,
-                    ppeWorkspaceProtection = false,
-                    crownRotationReversed = false,
-                ),
-                links = it.links.copy(caseDismissed = false),
-                caseStandbyUntil = null,
                 listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true),
                 previewDemoMode = true,
             )
         }
-        autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = model.eqModelKey)
+        autoEq.onAirPodsConnectionChanged(connected = false, eqModelKey = model.eqModelKey, preview = true)
         DiagnosticsLog.log("Demo", "Preview model → ${model.name} (eq=${model.eqModelKey})")
         notifyObserver()
     }
 
     /** Load a realistic preview state for testing UI without paired physical AirPods. */
+    @Synchronized
     fun toggleDemoPreview(model: AirPodsModelSpec = selectedDemoModel()) {
+        if (!state.value.canToggleDemo) return
         val next = !_state.value.previewDemoMode
         if (next) {
             AppSettings.set(AppSettings.previewDemoModelId, model.id)
             applyDemoPreviewModel(model)
         } else {
-            onDisconnected(DisconnectReason.NONE)
+            clearReadings()
+            resetCommands()
             _state.update {
-                it.copy(
-                    deviceName = "",
-                    deviceAddress = null,
-                    modelNumber = null,
-                    firmwareVersion = null,
-                    hardwareRevision = null,
-                    serialNumber = null,
-                    leftBattery = BatteryReading(BatteryComponent.LEFT, 0, BatteryStatus.DISCONNECTED),
-                    rightBattery = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED),
-                    caseBattery = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED),
-                    previewDemoMode = false,
+                val empty = it.withoutDevice()
+                empty.copy(
+                    controls = empty.controls.copy(headGesturesEnabled = AppSettings.headGesturesEnabled.value),
                 )
             }
+            autoEq.onAirPodsConnectionChanged(connected = false, eqModelKey = null)
             notifyObserver()
         }
     }
 
+    @Synchronized
     fun selectDemoPreviewModel(model: AirPodsModelSpec) {
         AppSettings.set(AppSettings.previewDemoModelId, model.id)
         if (_state.value.previewDemoMode) {

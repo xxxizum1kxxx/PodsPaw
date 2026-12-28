@@ -128,6 +128,15 @@ data class PodsUiState(
     internal val isConfirmedMax: Boolean
         get() = (if (previewDemoMode) model else timingModel)?.formFactor == AirPodsFormFactor.MAX
 
+    /** A simulated connection must never take ownership of an actual playback or call session. */
+    internal val canToggleDemo: Boolean
+        get() = previewDemoMode || (!aacpConnected && !isConnected && !links.music && !links.calls && !links.requestingMusic)
+
+    /** Widgets, notifications and the system tile must never publish simulated hardware. */
+    internal fun forSystemSurface(): PodsUiState = if (!previewDemoMode) this else PodsUiState(
+        phoneBatteryLevel = phoneBatteryLevel, phoneBatteryCharging = phoneBatteryCharging,
+    )
+
     val caseAtRest: Boolean get() = !isConnected && !previewDemoMode && (links.caseDismissed || caseStandbyUntil != null)
 
     val displayLeftBattery: BatteryReading
