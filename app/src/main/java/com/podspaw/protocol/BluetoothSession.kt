@@ -15,6 +15,7 @@ internal class BluetoothSession {
     private var attempts = 0
     private var startedAt: Long? = null
     private var consumedOpen = false
+    private var sawClose = false
 
     fun begin(address: String, user: Boolean = false) {
         if (target == address && !user) return
@@ -28,12 +29,14 @@ internal class BluetoothSession {
     fun invalidate(stopAutomatic: Boolean = false) {
         generation++
         suppressed = stopAutomatic
+        if (stopAutomatic) sawClose = false
         manual = false
         outside = false
         resetAudio()
         if (!stopAutomatic) {
             target = null
             consumedOpen = false
+            sawClose = false
         }
     }
 
@@ -43,9 +46,15 @@ internal class BluetoothSession {
     /** A timeout is not a close edge. Repeated advertisements never re-arm requests. */
     fun observeLid(isOpen: Boolean): Boolean {
         if (!isOpen) {
+            sawClose = true
             consumedOpen = false
             return false
         }
+        if (suppressed && sawClose) {
+            generation++
+            suppressed = false
+        }
+        sawClose = false
         if (consumedOpen || suppressed) return false
         consumedOpen = true
         return true

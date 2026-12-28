@@ -442,7 +442,7 @@ object PodsRepository {
                 deviceAddress = address, deviceName = name ?: model.shortName, model = model,
                 phoneBatteryLevel = it.phoneBatteryLevel, phoneBatteryCharging = it.phoneBatteryCharging,
                 rootlessSupported = it.rootlessSupported, hiddenApiExempted = it.hiddenApiExempted,
-                controls = ControlsConfig(headGesturesEnabled = it.controls.headGesturesEnabled),
+                controls = ControlsConfig(headGesturesEnabled = it.controls.headGesturesEnabled, allowOffListeningMode = it.controls.allowOffListeningMode),
             )
         }
         autoEq.onAirPodsConnectionChanged(false, null)
@@ -569,11 +569,14 @@ object PodsRepository {
             current.deviceAddress != null && (current.aacpConnected || current.links.discovered)
         ) return
         _state.update { it.copy(
-            bleLidOpen = status.lidOpen,
+            bleLidOpen = status.lidReliable && status.lidOpen,
             bleExactPrecision = status.exactPrecision,
-            links = it.links.copy(lidKnown = true),
+            links = it.links.copy(lidKnown = status.lidReliable),
         ) }
         if (!current.aacpConnected && !current.links.discovered) return
+        if (current.modelNumber == null && status.modelName == AirPodsModels.AirPodsPro3.name &&
+            DeviceModelCache.lookupModelId(AppSettings.deviceModelsByAddress.value, current.deviceAddress) == null
+        ) _state.update { it.copy(model = AirPodsModels.AirPodsPro3) }
         val now = elapsedMs()
         val source = if (status.exactPrecision) BatteryReadingMerger.Source.PRECISE else BatteryReadingMerger.Source.COARSE
         fun add(component: BatteryComponent, level: Int?, charging: Boolean) {

@@ -48,16 +48,21 @@ import com.podspaw.ui.theme.PodsTheme
 import com.podspaw.ui.theme.podsIsDark
 
 class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+    override fun onStart() {
+        super.onStart()
+        com.podspaw.data.PodsRepository.refreshReadings()
         if (AppSettings.autoConnectEnabled.value &&
             AppSettings.onboardingCompleted.value &&
             PodsService.hasBluetoothPermissions(this)
         ) {
             PodsService.startIfNeeded(this)
         }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent {
             PodsTheme {
                 ApplySystemBars(window = window, appDark = podsIsDark())

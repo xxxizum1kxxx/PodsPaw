@@ -28,7 +28,7 @@ data class BleProximityStatus(
     val lidOpen: Boolean,
     val exactPrecision: Boolean,
     val caseFromCache: Boolean = false,
-    val lastSeenMs: Long = System.currentTimeMillis(),
+    val lidReliable: Boolean = true,
     val sampleMs: Long? = runCatching { android.os.SystemClock.elapsedRealtime() }.getOrNull(),
 )
 
@@ -98,6 +98,7 @@ object AppleProximityDecoder {
                 caseCharging = caseLevel != null && (cByte and 0x80) != 0,
                 leftInEar = leftInEar,
                 rightInEar = rightInEar,
+                lidReliable = thisInCase,
                 lidOpen = lidOpen,
                 exactPrecision = true,
             )
@@ -132,6 +133,7 @@ object AppleProximityDecoder {
             caseCharging = caseBattery != null && (flags and 0x04) != 0,
             leftInEar = leftInEar,
             rightInEar = rightInEar,
+            lidReliable = thisInCase,
             lidOpen = lidOpen,
             exactPrecision = false,
         )
@@ -158,6 +160,13 @@ class BleProximityScanner(
     private val lastLoggedSummary = mutableMapOf<String, String>()
     @Volatile private var irk: ByteArray? = null
     @Volatile private var encKey: ByteArray? = null
+
+    @Synchronized
+    fun forget(address: String) {
+        if (owner == address) select(null)
+        context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE).edit()
+            .remove("IRK:$address").remove("ENC_KEY:$address").apply()
+    }
 
     @Synchronized
     fun select(address: String?) {

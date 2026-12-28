@@ -77,7 +77,7 @@ class PodsService : Service() {
     private val session = BluetoothSession()
     private var audioJob: Job? = null
     private var idleJob: Job? = null
-    private var lastLidClosed = false
+    private var uncertainProbe = false
     private var audioBlocked = false
     private var manualReconnectTimeoutJob: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -153,6 +153,20 @@ class PodsService : Service() {
                         status == BatteryManager.BATTERY_STATUS_FULL
                     if (level >= 0) {
                         PodsRepository.updatePhoneBattery((level * 100 / scale).coerceIn(0, 100), charging)
+                    }
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
+                    if (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1) != BluetoothDevice.BOND_NONE) return
+                    val address = extractBluetoothDevice(intent)?.address ?: return
+                    if (session.target == address) {
+                        disconnectActiveDevice()
+                        session.invalidate()
+                        PodsRepository.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
+                    }
+                    aacpClient.forget(address)
+                    if (AppSettings.lastDeviceAddress.value == address) {
+                        AppSettings.set(AppSettings.lastDeviceAddress, "")
+                        AppSettings.set(AppSettings.lastDeviceModel, "")
                     }
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
@@ -275,17 +289,26 @@ class PodsService : Service() {
 
     private fun proximity(status: BleProximityStatus) {
         val device = resolveDevice(status.address) ?: return
-        if (!status.lidOpen) lastLidClosed = true
-        if (session.suppressed && lastLidClosed && status.lidOpen && session.target == status.address) {
+        if (session.target != null && session.target != status.address) return
+        if (session.suppressed) {
+            if (!status.lidReliable || !session.observeLid(status.lidOpen)) return
             session.invalidate()
         }
-        if (status.lidOpen) lastLidClosed = false
         if (!prepare(device)) return
-        val openEdge = session.observeLid(status.lidOpen)
+        val openEdge = if (status.lidReliable) {
+            uncertainProbe = false
+            session.observeLid(status.lidOpen)
+        } else {
+            false
+        }
+        if (!status.lidReliable && status.lidOpen && !uncertainProbe) {
+            uncertainProbe = true
+            readDevice(device, silent = true)
+        }
         if (openEdge) PodsRepository.updateLinks { it.copy(discovered = true) }
         PodsRepository.onBleProximityUpdate(status)
         if (openEdge) readDevice(device, silent = false)
-        if (!status.lidOpen && idleJob?.isActive != true) releaseIfIdle()
+        if ((!status.lidReliable || !status.lidOpen) && idleJob?.isActive != true) releaseIfIdle()
     }
 
     private fun profilesChanged(address: String, profiles: Set<Int>) {
@@ -507,7 +530,14 @@ class PodsService : Service() {
                 }
             },
             onProximity = { status -> serviceScope.launch(Dispatchers.Main) { proximity(status) } },
-            onEnded = { serviceScope.launch(Dispatchers.Main) { syncSurface() } },
+            onLidUnknown = { address ->
+                PodsRepository.onLidUnknown(address)
+                if (address == session.target) releaseIfIdle()
+            },
+            onEnded = { serviceScope.launch(Dispatchers.Main) {
+                if (!PodsRepository.state.value.bleLidOpen && idleJob?.isActive != true) releaseIfIdle()
+                syncSurface()
+            } },
         )
         headGestureCallController = HeadGestureCallController(
             context = this,
@@ -555,6 +585,7 @@ class PodsService : Service() {
         val externalFilter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
@@ -583,6 +614,25 @@ class PodsService : Service() {
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
         PodsRepository.onStateUpdatedForNotification = { serviceScope.launch(Dispatchers.Main) { syncSurface() } }
         aacpClient.evaluateInitialConnectionState()
+
+        serviceScope.launch {
+            AppSettings.autoConnectEnabled.state.drop(1).collect { auto ->
+                if (!auto && !session.manual) {
+                    audioJob?.cancel()
+                    idleJob?.cancel()
+                    if (!PodsRepository.state.value.isConnected) {
+                        aacpClient.cancel(stopBle = true)
+                        session.invalidate()
+                        if (!PodsRepository.state.value.previewDemoMode) PodsRepository.onDisconnected()
+                    }
+                    PodsRepository.updateLinks { it.copy(requestingMusic = false) }
+                } else if (auto) {
+                    if (session.suppressed) session.invalidate()
+                    aacpClient.evaluateInitialConnectionState()
+                    queryConnectedProfiles()
+                }
+            }
+        }
 
         serviceScope.launch {
             var prevConnected = false
@@ -648,8 +698,13 @@ class PodsService : Service() {
             null,
             -> {
                 aacpClient.evaluateInitialConnectionState()
-                if (AppSettings.autoConnectEnabled.value) {
+                if (enabled()) {
                     queryConnectedProfiles()
+                    if (!startedFromBackground && intent != null && aacpClient.activeDeviceAddress == null) {
+                        // A foreground return can miss the original ACL edge. Never claim a connection
+                        // from a paired entry alone or request audio without a fresh position.
+                        aacpClient.findPairedAirPods()?.let { readDevice(it, silent = true) }
+                    }
                 }
             }
         }
@@ -800,6 +855,7 @@ class PodsService : Service() {
         PodsRepository.onDisconnectRequested = null
         PodsRepository.onRenameAlias = null
         PodsRepository.onStateUpdatedForNotification = null
+        if (!PodsRepository.state.value.previewDemoMode) PodsRepository.onDisconnected()
         PodsRepository.autoEq.releaseAllBackends()
         super.onDestroy()
     }

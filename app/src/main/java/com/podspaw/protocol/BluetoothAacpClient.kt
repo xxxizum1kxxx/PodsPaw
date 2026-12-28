@@ -40,13 +40,14 @@ class BluetoothAacpClient(
     private val onPosition: (BluetoothDevice, Boolean, Boolean) -> Unit = { _, _, _ -> },
     private val onProximity: (BleProximityStatus) -> Unit = PodsRepository::onBleProximityUpdate,
     private val onEnded: () -> Unit = {},
+    onLidUnknown: (String) -> Unit = PodsRepository::onLidUnknown,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val headEngine = HeadGestureEngine(
         isGestureDetectionEnabled = { PodsRepository.state.value.controls.headGesturesEnabled },
         onGesture = { gesture -> PodsRepository.onHeadGesture(gesture) },
     )
-    private val bleScanner = BleProximityScanner(context, PodsRepository::onLidUnknown, onProximity)
+    private val bleScanner = BleProximityScanner(context, onLidUnknown, onProximity)
 
     private val connectLock = Any()
     private val sessionCounter = AtomicLong(0L)
@@ -213,7 +214,9 @@ class BluetoothAacpClient(
         val paired = findPairedAirPods(adapter)
         bleScanner.select(activeDeviceAddress ?: paired?.address)
         bleScanner.start()
-        if (paired == null && activeDeviceAddress == null) {
+        if (paired == null && activeDeviceAddress == null &&
+            runCatching { adapter.bondedDevices.none { isAirPodsDevice(it) } }.getOrDefault(false)
+        ) {
             reportDisconnectedIfNotDemo(DisconnectReason.NO_PAIRED_DEVICE)
         }
     }
@@ -257,8 +260,10 @@ class BluetoothAacpClient(
     private fun findPairedAirPods(adapter: BluetoothAdapter): BluetoothDevice? {
         if (!adapter.isEnabled) return null
         return runCatching {
-            val candidates = adapter.bondedDevices.orEmpty().filter { isAirPodsDevice(it) }
             val preferred = com.podspaw.core.settings.AppSettings.lastDeviceAddress.value
+            val candidates = adapter.bondedDevices.orEmpty().filter {
+                it.address.equals(preferred, true) || isAirPodsDevice(it)
+            }
             candidates.firstOrNull { it.address.equals(preferred, true) } ?: candidates.singleOrNull()
         }.onFailure { t ->
             DiagnosticsLog.log("AACP", "Bonded device scan failed: ${t.message}")
@@ -275,6 +280,8 @@ class BluetoothAacpClient(
             PodsRepository.onDisconnected(reason)
         }
     }
+
+    fun forget(address: String) = bleScanner.forget(address)
 
     fun stop() {
         cancel(deviceAddress = null, stopBle = true)

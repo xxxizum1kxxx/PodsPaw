@@ -60,6 +60,18 @@ class BluetoothSessionTest {
         }
     }
 
+    @Test fun manualDisconnectRequiresAnActualNewOpening() {
+        val s = BluetoothSession()
+        s.begin("a")
+        s.observeLid(true)
+        s.invalidate(true)
+        assertFalse(s.observeLid(true))
+        assertFalse(s.observeLid(false))
+        assertTrue(s.observeLid(true))
+        assertFalse(s.suppressed)
+        assertFalse(s.observeLid(true))
+    }
+
     @Test fun missingEarDoesNotMeanOutOfCase() {
         val payload = byteArrayOf(3, 2)
         val ear = requireNotNull(AacpPacketCodec.decodeEarDetection(payload))
