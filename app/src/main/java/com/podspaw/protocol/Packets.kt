@@ -588,36 +588,33 @@ object AacpPacketCodec {
         return ListeningMode.fromCodeOrNull(payload[0])
     }
 
+    private val productNumber = Regex("A[0-9]{4}")
+
+    /** The binary preamble varies. Keep empty fields and require one complete AirPods model and
+     * manufacturer pair before this report can identify a product or confirm a data reader. */
     fun decodeInformationPacket(frame: ByteArray): AirPodsDeviceInfo? {
-        val start = if (frame.size > 6 && frame[4] == AacpOpcodes.INFORMATION) 6 else 0
-        if (start >= frame.size) return null
-        val data = frame.copyOfRange(start, frame.size)
-        var idx = 0
-        while (idx < data.size && data[idx] != 0x00.toByte()) idx++
-        val strings = mutableListOf<String>()
-        while (idx < data.size) {
-            while (idx < data.size && data[idx] == 0x00.toByte()) idx++
-            if (idx >= data.size) break
-            val s = idx
-            while (idx < data.size && data[idx] != 0x00.toByte()) idx++
-            val token = data.copyOfRange(s, idx).decodeToString()
-            if (token.isNotEmpty()) strings += token
-        }
-        if (strings.size <= 1) return null
-        // Upstream AACPManager skips the leading token/prefix before AirPods name.
-        strings.removeAt(0)
+        val framed = frame.size >= 4 && AacpOpcodes.HEADER.indices.all { frame[it] == AacpOpcodes.HEADER[it] }
+        if (framed && (frame.size < 6 || frame[4] != AacpOpcodes.INFORMATION || frame[5] != 0.toByte())) return null
+        val fields = frame.decodeToString(if (framed) 6 else 0).split('\u0000')
+        val model = (1 until fields.lastIndex).singleOrNull { index ->
+            fields[index + 1] == "Apple Inc." && productNumber.matches(fields[index])
+        } ?: return null
+
+        fun value(offset: Int): String = fields.getOrNull(model + offset)
+            ?.takeUnless { text -> text.any { it.isISOControl() || it == '\uFFFD' } }.orEmpty()
+
         return AirPodsDeviceInfo(
-            name = strings.getOrElse(0) { "" },
-            modelNumber = strings.getOrElse(1) { "" },
-            manufacturer = strings.getOrElse(2) { "" },
-            serialNumber = strings.getOrElse(3) { "" },
-            version1 = strings.getOrElse(4) { "" },
-            version2 = strings.getOrElse(5) { "" },
-            hardwareRevision = strings.getOrElse(6) { "" },
-            updaterIdentifier = strings.getOrElse(7) { "" },
-            leftSerialNumber = strings.getOrElse(8) { "" },
-            rightSerialNumber = strings.getOrElse(9) { "" },
-            version3 = strings.getOrElse(10) { "" },
+            name = value(-1),
+            modelNumber = fields[model],
+            manufacturer = fields[model + 1],
+            serialNumber = value(2),
+            version1 = value(3),
+            version2 = value(4),
+            hardwareRevision = value(5),
+            updaterIdentifier = value(6),
+            leftSerialNumber = value(7),
+            rightSerialNumber = value(8),
+            version3 = value(9),
         )
     }
 
