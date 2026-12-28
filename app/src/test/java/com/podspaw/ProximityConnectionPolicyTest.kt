@@ -150,6 +150,60 @@ class ProximityConnectionPolicyTest {
         assertTrue(session.requestAudio(12_000, false))
     }
 
+    @Test fun pixelLongSystemConnectionReservesOneRetryUntilFailure() {
+        // 23:56:34.527 requested, still connecting at +4s, failure at +15.097s.
+        val time = 10_000L
+        assertTrue(session.observeWear(wearing(time), time))
+        assertTrue(session.requestAudio(time, false))
+        session.musicStartedConnecting("A")
+        session.endReading(time + 2_704)
+        session.observeWear(wearing(time + 3_980), time + 3_982)
+        assertFalse(session.requestAudio(time + 4_000, false, retry = true))
+        assertFalse(session.musicDisconnected("B", time + 4_500, true))
+        session.endReading(time + 11_497)
+        session.observeWear(wearing(time + 14_800), time + 14_810)
+        assertFalse(session.requestAudio(time + 14_810, false))
+        assertTrue(session.musicDisconnected("A", time + 15_097, true))
+        assertTrue(session.requestAudio(time + 15_099, false))
+        assertFalse(session.musicDisconnected("A", time + 15_150, true))
+        session.musicStartedConnecting("A")
+        assertFalse(session.musicDisconnected("A", time + 15_300, true))
+        assertFalse(session.requestAudio(time + 15_310, false))
+        assertFalse(session.requestAudio(time + 19_100, false, retry = true))
+    }
+
+    @Test fun aFailedSystemRequestNeedsFreshUseAndCannotReviveFromOldCallbacks() {
+        for (mode in listOf("fresh", "expired", "inside", "user", "playback", "adapter")) {
+            val s = BluetoothSession().apply { begin("A") }
+            assertTrue(s.observeWear(wearing(100), 100))
+            assertTrue(s.requestAudio(100, false))
+            s.musicStartedConnecting("A")
+            if (mode == "inside") s.onPosition(false, true)
+            if (mode == "user") s.invalidate(stopAutomatic = true)
+            val at = if (mode == "adapter") 30_000L else 15_000L
+            val failed = s.musicDisconnected("A", at, wasConnecting = mode != "playback")
+            assertEquals(mode == "fresh" || mode == "expired", failed)
+            assertFalse(s.requestAudio(at, false))
+            if (mode == "user" || mode == "inside") continue
+            val next = at + if (mode == "expired") 3_501 else 150
+            s.observeWear(wearing(next), next)
+            assertEquals(mode == "fresh", s.requestAudio(next, false))
+        }
+    }
+
+    @Test fun quickFailureLeavesTheOriginalTimerAndSuccessDisarmsIt() {
+        session.onPosition(true, false)
+        assertTrue(session.requestAudio(100, false))
+        session.musicStartedConnecting("A")
+        assertFalse(session.musicDisconnected("A", 1_000, true))
+        assertFalse(session.requestAudio(1_001, false))
+        assertTrue(session.requestAudio(4_100, false, retry = true))
+        session.musicStartedConnecting("A")
+        session.resetAudio()
+        assertFalse(session.musicDisconnected("A", 9_000, true))
+        assertFalse(session.requestAudio(9_001, false, retry = true))
+    }
+
     private fun open(time: Long) = wearing(time).copy(
         leftInEar = false, rightInEar = false, leftCharging = true, rightCharging = true,
         lidReliable = true, lidOpen = true, caseBattery = 82,

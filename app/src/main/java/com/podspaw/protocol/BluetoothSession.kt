@@ -20,6 +20,8 @@ internal class BluetoothSession {
     private var startedOnWear = false
     private var attempts = 0
     private var startedAt: Long? = null
+    private var musicConnecting = false
+    private var failedAt: Long? = null
     private var consumedOpen = false
     private var sawClose = false
     private var retriedHint = false
@@ -128,9 +130,32 @@ internal class BluetoothSession {
         return true
     }
 
+    // Android can keep a music request pending across several failed data reads.
+    // An in-flight request does not authorize audio without fresh use evidence.
+    private fun waitingForMusic(now: Long): Boolean =
+        musicConnecting && startedAt?.let { now - it in 0..SYSTEM_ATTEMPT_MS } == true
+
+    private fun justFailed(now: Long): Boolean =
+        failedAt?.let { now - it in 0..LID_CLOSE_TIMEOUT_MS } == true
+
+    fun musicStartedConnecting(address: String) {
+        if (address == target && !suppressed && startedAt != null) musicConnecting = true
+    }
+
+    /** Only a failed connection, never a playback disconnect, can release the reserved retry. */
+    fun musicDisconnected(address: String, now: Long, wasConnecting: Boolean): Boolean {
+        if (address != target || !musicConnecting) return false
+        val pending = waitingForMusic(now)
+        musicConnecting = false
+        val start = startedAt ?: return false
+        if (!wasConnecting || !pending || manual || attempts != 1 || now - start < RETRY_MS) return false
+        failedAt = now
+        return true
+    }
+
     fun endReading(now: Long) {
         outside = false
-        if (!manual && !hasRecentWear(now)) resetAudio()
+        if (!manual && !hasRecentWear(now) && !waitingForMusic(now) && !justFailed(now)) resetAudio()
     }
 
     fun finishManual() {
@@ -143,12 +168,14 @@ internal class BluetoothSession {
     fun resetAudio() {
         if (startedAt != null) audioGeneration++
         startedOnWear = false
+        musicConnecting = false
+        failedAt = null
         startedAt = null
         attempts = 0
     }
 
     fun requestAudio(now: Long, connectedOrConnecting: Boolean, retry: Boolean = false): Boolean {
-        if (suppressed || target == null || connectedOrConnecting) return false
+        if (suppressed || target == null || connectedOrConnecting || waitingForMusic(now)) return false
         if (!outside && !manual && !hasRecentWear(now)) return false
         val start = startedAt
         if (start == null) {
@@ -159,8 +186,11 @@ internal class BluetoothSession {
             // A late direct position can use the one retry that expired wear evidence
             // could not authorize. Never renew the budget for repeated position packets.
             val handoff = !retry && startedOnWear && outside && now - start >= RETRY_MS
-            if (attempts >= 2 || !handoff && (!retry || now - start !in RETRY_MS until AUDIO_TIMEOUT_MS)) return false
+            val afterFailure = !retry && justFailed(now)
+            val scheduled = retry && now - start in RETRY_MS until AUDIO_TIMEOUT_MS
+            if (attempts >= 2 || !(handoff || afterFailure || scheduled)) return false
         }
+        failedAt = null
         attempts++
         return true
     }
@@ -168,6 +198,7 @@ internal class BluetoothSession {
     companion object {
         const val RETRY_MS = 4_000L
         const val AUDIO_TIMEOUT_MS = 8_000L
+        private const val SYSTEM_ATTEMPT_MS = 25_000L
         const val MANUAL_TIMEOUT_MS = 10_000L
         const val QUERY_TIMEOUT_MS = 1_500L
 

@@ -165,6 +165,19 @@ class PodsService : Service() {
                         connectedAddress = PodsRepository.state.value.deviceAddress,
                         activeAttemptAddress = aacpClient.activeDeviceAddress,
                     )
+                    if (profile == BluetoothProfile.A2DP) {
+                        when (state) {
+                            BluetoothProfile.STATE_CONNECTING -> session.musicStartedConnecting(candidate.address)
+                            BluetoothProfile.STATE_DISCONNECTED -> {
+                                val previous = intent.getIntExtra(BluetoothProfile.EXTRA_PREVIOUS_STATE, -1)
+                                if (session.musicDisconnected(
+                                        candidate.address, SystemClock.elapsedRealtime(),
+                                        wasConnecting = previous == BluetoothProfile.STATE_CONNECTING,
+                                    )
+                                ) ensureAudio(device)
+                            }
+                        }
+                    }
                 }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
