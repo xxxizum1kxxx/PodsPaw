@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.podspaw.R
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.HardwareSettings
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.ListeningIssue
 import com.podspaw.data.SliderWriteCoalescer
@@ -119,6 +120,8 @@ internal data class AccessibilitySwitchesSlice(
     val allowOffListeningMode: Boolean,
     val optimizedBatteryCharging: Boolean = true,
     val ppeWorkspaceProtection: Boolean = false,
+    val canWritePpe: Boolean,
+    val canWriteCrown: Boolean,
     val model: AirPodsModelSpec,
 )
 
@@ -162,6 +165,8 @@ internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSl
     allowOffListeningMode = controls.allowOffListeningMode,
     optimizedBatteryCharging = controls.optimizedBatteryCharging,
     ppeWorkspaceProtection = controls.ppeWorkspaceProtection,
+    canWritePpe = isConnected && HardwareSettings.ppe.supportedBy(this),
+    canWriteCrown = isConnected && HardwareSettings.crown.supportedBy(this),
     model = model,
 )
 
@@ -425,6 +430,7 @@ private fun ControlsAndGesturesGroup(
                 GroupedSwitchRow(
                     title = stringResource(R.string.controls_crown_reverse),
                     checked = switches.crownRotationReversed,
+                    enabled = switches.canWriteCrown,
                     onCheckedChange = { v -> PodsRepository.updateControls { it.copy(crownRotationReversed = v) } },
                     shape = groupedRowShape(idx, count),
                 )
@@ -445,7 +451,7 @@ private fun NoiseControlAndHearingGroup(highlight: State<Float>?) {
     val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
     val visibility = controlsVisibilityFor(switches.model)
     val rows = buildList<@Composable (Int, Int) -> Unit> {
-        if (visibility.showAncToggles) {
+        if (visibility.showAncToggles && switches.model.formFactor != AirPodsFormFactor.MAX) {
             add { idx, count ->
                 GroupedSwitchRow(
                     title = stringResource(R.string.controls_anc_one_bud),
@@ -457,6 +463,8 @@ private fun NoiseControlAndHearingGroup(highlight: State<Float>?) {
                     shape = groupedRowShape(idx, count),
                 )
             }
+        }
+        if (visibility.showAncToggles) {
             add { idx, count ->
                 GroupedSwitchRow(
                     title = stringResource(R.string.controls_allow_off),
@@ -472,6 +480,7 @@ private fun NoiseControlAndHearingGroup(highlight: State<Float>?) {
                     title = stringResource(R.string.hearing_ppe_protection),
                     subtitle = stringResource(R.string.hearing_ppe_protection_sub),
                     checked = switches.ppeWorkspaceProtection,
+                    enabled = switches.canWritePpe,
                     onCheckedChange = { v -> PodsRepository.setPpeWorkspaceProtection(v) },
                     shape = groupedRowShape(idx, count),
                 )

@@ -2,6 +2,7 @@ package com.podspaw.data
 
 import androidx.compose.runtime.Immutable
 import com.podspaw.protocol.AirPodsModelSpec
+import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
@@ -121,6 +122,9 @@ data class PodsUiState(
     internal val reportedModel: AirPodsModelSpec?
         get() = timingModel?.takeIf { aacpConnected && modelEvidence == ModelEvidence.DIRECT }
 
+    internal val isConfirmedMax: Boolean
+        get() = (if (previewDemoMode) model else timingModel)?.formFactor == AirPodsFormFactor.MAX
+
     val caseAtRest: Boolean get() = !isConnected && !previewDemoMode && (links.caseDismissed || caseStandbyUntil != null)
 
     val displayLeftBattery: BatteryReading
@@ -145,8 +149,7 @@ data class PodsUiState(
         get() = isConnected && aacpConnected && links.music && links.routed && !previewDemoMode
 
     internal fun withLinkState(next: BluetoothLinks): PodsUiState {
-        val usable = next.position == BudPosition.OUTSIDE ||
-            model.formFactor == com.podspaw.protocol.AirPodsFormFactor.MAX
+        val usable = next.position == BudPosition.OUTSIDE || isConfirmedMax
         val connection = when {
             !aacpConnected -> connectionState
             usable && next.music -> ConnectionState.CONNECTED

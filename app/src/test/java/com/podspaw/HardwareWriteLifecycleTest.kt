@@ -4,6 +4,7 @@ import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.AirPodsDeviceInfo
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.PacketWriteOutcome
@@ -45,6 +46,7 @@ class HardwareWriteLifecycleTest {
         } finally {
             repo.onSettingWrite = null
             repo.onRenameAlias = null
+            repo.stopObservingPairings()
             repo.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
             repo.listeningScope = previousScope
         }
@@ -126,6 +128,30 @@ class HardwareWriteLifecycleTest {
         runCurrent()
         assertEquals(listOf("Flushed"), aliases)
         assertEquals("Flushed", AppSettings.lastDeviceName.value)
+    }
+
+    @Test fun onlyThisReadersPro3ReportCanSendAPpeCommand() = session {
+        repo.setPpeWorkspaceProtection(true)
+        repo.updateControls { it.copy(ppeWorkspaceProtection = true) }
+        assertFalse(controls.ppeWorkspaceProtection)
+        assertTrue(writes.isEmpty())
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = "A3065"))
+        assertTrue(writes.isEmpty())
+        repo.setPpeWorkspaceProtection(true)
+        val request = writes.single()
+        assertTrue(request.valid())
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = "A3048"))
+        assertFalse(request.valid())
+        request.complete(NOT_SENT)
+        runCurrent()
+        assertFalse(controls.ppeWorkspaceProtection)
+        repo.onConnected("Pro 3", address, AirPodsModels.AirPodsPro3, generation = 12L)
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = "A3065"))
+        repo.finishReading(address, false)
+        repo.onConnected("Pro 3", address, AirPodsModels.AirPodsPro3, generation = 13L)
+        assertEquals(AirPodsModels.AirPodsPro3, repo.state.value.timingModel)
+        repo.setPpeWorkspaceProtection(true)
+        assertEquals(1, writes.size)
     }
 
     @Test fun detachDrainsKnownLossAndOldCallbacksCannotAffectTheNextReader() = session {

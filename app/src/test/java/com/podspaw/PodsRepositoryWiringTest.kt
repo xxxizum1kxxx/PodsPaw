@@ -61,6 +61,7 @@ class PodsRepositoryWiringTest {
 
     @After
     fun tearDown() {
+        PodsRepository.stopObservingPairings()
         PodsRepository.onSendAacpPacket = null
         PodsRepository.onPersistEqState = null
         PodsRepository.onStateUpdatedForNotification = null
@@ -92,6 +93,7 @@ class PodsRepositoryWiringTest {
 
     @Test
     fun everySmartAudioAndControlToggleEmitsWirePackets() {
+        PodsRepository.onDeviceInfoReceived(com.podspaw.protocol.AirPodsDeviceInfo(modelNumber = "A3065"))
         PodsRepository.setListeningMode(ListeningMode.TRANSPARENCY)
         PodsRepository.setPersonalizedVolume(true)
         PodsRepository.setConversationalAwareness(true)
@@ -131,7 +133,8 @@ class PodsRepositoryWiringTest {
         assertTrue(ControlCommandId.ONE_BUD_ANC_MODE in controlIds)
         assertTrue(ControlCommandId.SLEEP_DETECTION_CONFIG in controlIds)
         assertTrue(ControlCommandId.VOLUME_SWIPE_INTERVAL in controlIds)
-        assertTrue(ControlCommandId.CROWN_ROTATION_DIRECTION in controlIds)
+        assertFalse(ControlCommandId.CROWN_ROTATION_DIRECTION in controlIds)
+        assertEquals(prevCrown, PodsRepository.state.value.controls.crownRotationReversed)
         assertTrue(ControlCommandId.CALL_MANAGEMENT_CONFIG in controlIds)
         assertTrue(ControlCommandId.CHIME_VOLUME in controlIds)
         assertTrue(sentAacp.any { it[4] == AacpOpcodes.HEAD_TRACKING })
@@ -151,6 +154,23 @@ class PodsRepositoryWiringTest {
         val chimePayload = cmds.last { it.first == ControlCommandId.CHIME_VOLUME }.second
         assertEquals(65.toByte(), chimePayload[0])
         assertEquals(0x50.toByte(), chimePayload[1])
+    }
+
+    @Test
+    fun onlyTheCurrentMaxReportCanEnableTheCrownAndNeverThePro3Toggle() {
+        PodsRepository.setPpeWorkspaceProtection(true)
+        PodsRepository.updateControls { it.copy(crownRotationReversed = true, ppeWorkspaceProtection = true) }
+        assertTrue(controlPackets().isEmpty())
+        PodsRepository.onDeviceInfoReceived(com.podspaw.protocol.AirPodsDeviceInfo(modelNumber = "A3184"))
+        PodsRepository.setPpeWorkspaceProtection(true)
+        val previous = PodsRepository.state.value.controls.crownRotationReversed
+        PodsRepository.updateControls {
+            it.copy(crownRotationReversed = !previous, ppeWorkspaceProtection = true, ancWithOneBud = true)
+        }
+        val command = controlPackets().single()
+        assertEquals(ControlCommandId.CROWN_ROTATION_DIRECTION, command.first)
+        assertEquals(if (previous) 2 else 1, command.second[0].toInt())
+        assertFalse(PodsRepository.state.value.controls.ancWithOneBud)
     }
 
     @Test

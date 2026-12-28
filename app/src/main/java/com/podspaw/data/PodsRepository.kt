@@ -166,7 +166,7 @@ object PodsRepository {
         val current = state.value
         if (fromRemote) {
             DiagnosticsLog.log("Listening", "Reported $mode pending=${current.listeningSync.pendingMode}")
-            stereoReport = current.wearingBoth || current.model.formFactor == AirPodsFormFactor.MAX
+            stereoReport = current.wearingBoth || current.isConfirmedMax
             val request = modeRequest
             if (request != null) {
                 request.report(mode)
@@ -236,7 +236,7 @@ object PodsRepository {
 
     private fun rememberStereoMode(current: PodsUiState, mode: ListeningMode) {
         if (!stereoReport || !current.aacpConnected || current.previewDemoMode ||
-            !current.wearingBoth && current.model.formFactor != AirPodsFormFactor.MAX ||
+            !current.wearingBoth && !current.isConfirmedMax ||
             Capability.LISTENING_MODE !in current.model.capabilities
         ) return
         val address = current.deviceAddress ?: return
@@ -266,7 +266,7 @@ object PodsRepository {
         DiagnosticsLog.log("Listening", "Request single-bud setting=$enabled")
         writeListening(
             AacpPacketCodec.encodeOneBudAnc(enabled),
-            { settingRequest === request && state.value.isConnected },
+            { settingRequest === request && state.value.isConnected && state.value.supportsOneBudSetting },
             { failOneBud(request) },
         )
         notifyObserver()
@@ -330,7 +330,7 @@ object PodsRepository {
         if (fromRemote) {
             if (before.previewDemoMode || !before.aacpConnected) return
             hardwareWrites.reported(field)
-        } else if (!before.isConnected) return
+        } else if (!before.isConnected || !field.supportedBy(before)) return
         _state.update { field.edit(it, value) }
         if (!fromRemote && !before.previewDemoMode) writeSetting(field, before, state.value)
     }
@@ -341,7 +341,8 @@ object PodsRepository {
         val valid = {
             val current = state.value
             owner === hardwareWrites && current.isConnected && current.aacpConnected && !current.previewDemoMode &&
-                current.deviceAddress == before.deviceAddress && current.links.sessionId == before.links.sessionId
+                current.deviceAddress == before.deviceAddress && current.links.sessionId == before.links.sessionId &&
+                field.supportedBy(current)
         }
         val send = onSettingWrite
         val accepted = when {
@@ -412,6 +413,15 @@ object PodsRepository {
         val original = state.value
         val before = original.controls
         var after = transform(before)
+        if (!original.supportsOneBudSetting) after = after.copy(ancWithOneBud = before.ancWithOneBud)
+        if (Capability.HEAD_GESTURES !in original.model.capabilities) {
+            after = after.copy(headTrackingEnabled = false, headGesturesEnabled = before.headGesturesEnabled)
+        }
+        var allowed = original.copy(controls = after)
+        for (field in HardwareSettings.controls) {
+            if (field.changed(original, allowed) && !field.supportedBy(original)) allowed = field.restore(original, allowed)
+        }
+        after = allowed.controls
 
         // Enforce >= 2 listening modes in cycle mask (AirPods firmware rejects 0 or 1 mode).
         if (after.listeningCycleMask != before.listeningCycleMask && Integer.bitCount(after.listeningCycleMask and 0x0F) < 2) {

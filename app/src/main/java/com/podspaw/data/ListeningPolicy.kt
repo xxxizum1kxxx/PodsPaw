@@ -32,10 +32,12 @@ enum class AncRestriction {
 private val EarDetectionState.wearingLeft get() = leftKnown && leftInEar && !leftInCase
 private val EarDetectionState.wearingRight get() = rightKnown && rightInEar && !rightInCase
 internal val PodsUiState.wearingBoth get() = earDetection.wearingLeft && earDetection.wearingRight
+internal val PodsUiState.supportsOneBudSetting: Boolean
+    get() = Capability.LISTENING_MODE in model.capabilities && model.formFactor != AirPodsFormFactor.MAX
 
 val PodsUiState.ancRestriction: AncRestriction?
     get() {
-        if (model.formFactor == AirPodsFormFactor.MAX) return null
+        if (isConfirmedMax) return null
         val ear = earDetection
         return when {
             wearingBoth -> null

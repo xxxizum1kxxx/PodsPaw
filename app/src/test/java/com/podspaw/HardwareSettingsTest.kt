@@ -7,10 +7,31 @@ import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HardwareCustomEq
 import com.podspaw.protocol.AacpPacketCodec
 import com.podspaw.protocol.acceptsReport
+import com.podspaw.protocol.AirPodsModels
+import com.podspaw.protocol.AirPodsFormFactor
+import com.podspaw.protocol.Capability
+import com.podspaw.protocol.ModelEvidence
 import org.junit.Assert.*
 import org.junit.Test
 
 class HardwareSettingsTest {
+    @Test fun modelExclusiveWritesRequireBothTheProductAndThisReadersReport() {
+        for (model in AirPodsModels.all) for (source in ModelEvidence.entries) {
+            val state = PodsUiState(
+                deviceAddress = "A", model = model, modelEvidence = source, aacpConnected = true,
+            )
+            val direct = source == ModelEvidence.DIRECT
+            assertEquals(direct && model == AirPodsModels.AirPodsPro3, HardwareSettings.ppe.supportedBy(state))
+            assertEquals(direct && model.formFactor == AirPodsFormFactor.MAX, HardwareSettings.crown.supportedBy(state))
+            assertEquals(Capability.SWIPE_FOR_VOLUME in model.capabilities, HardwareSettings.swipe.supportedBy(state))
+            assertEquals(Capability.ADAPTIVE_VOLUME in model.capabilities, HardwareSettings.personalized.supportedBy(state))
+            assertEquals(Capability.ADAPTIVE_AUDIO in model.capabilities, HardwareSettings.strength.supportedBy(state))
+            assertEquals(Capability.SLEEP_DETECTION in model.capabilities, HardwareSettings.sleep.supportedBy(state))
+            assertFalse(HardwareSettings.ppe.supportedBy(state.copy(aacpConnected = false)))
+            assertFalse(HardwareSettings.crown.supportedBy(state.copy(deviceAddress = null)))
+        }
+    }
+
     @Test fun eachOrdinaryControlHasOneMatchingEncoderAndAnIsolatedRestore() {
         val original = PodsUiState()
         val edited = original.copy(

@@ -51,7 +51,10 @@ class ListeningPolicyTest {
             assertEquals(AncRestriction.CHECKING, unknown.ancRestriction)
             assertFalse(unknown.canRequestMode(ListeningMode.ANC))
         }
-        assertTrue(base.copy(model = AirPodsModels.AirPodsMax).canRequestMode(ListeningMode.ANC))
+        val namedMax = base.copy(model = AirPodsModels.AirPodsMax, deviceAddress = "A")
+        assertFalse(namedMax.canRequestMode(ListeningMode.ANC))
+        assertTrue(namedMax.copy(modelEvidence = com.podspaw.protocol.ModelEvidence.DIRECT)
+            .canRequestMode(ListeningMode.ANC))
         assertFalse(base.copy(model = AirPodsModels.AirPods1).canRequestMode(ListeningMode.ANC))
     }
 

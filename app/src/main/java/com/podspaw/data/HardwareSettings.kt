@@ -1,6 +1,8 @@
 package com.podspaw.data
 
 import com.podspaw.protocol.AacpPacketCodec
+import com.podspaw.protocol.AirPodsFormFactor
+import com.podspaw.protocol.Capability
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HardwareCustomEq
 
@@ -14,6 +16,23 @@ internal class HardwareSetting<T>(
     fun changed(before: PodsUiState, after: PodsUiState) = read(before) != read(after)
     fun packet(state: PodsUiState) = encode(read(state))
     fun restore(from: PodsUiState, into: PodsUiState) = edit(into, read(from))
+
+    /** Rechecked by the writer. An advertised product alone cannot enable a model-exclusive command. */
+    fun supportedBy(state: PodsUiState): Boolean {
+        val caps = state.model.capabilities
+        val exclusive = if (state.previewDemoMode) state.model else state.reportedModel
+        return when (id) {
+            ControlCommandId.PPE_TOGGLE_CONFIG -> exclusive?.capabilities?.contains(Capability.PPE) == true
+            ControlCommandId.CROWN_ROTATION_DIRECTION -> exclusive?.formFactor == AirPodsFormFactor.MAX
+            ControlCommandId.LISTENING_MODE_CONFIGS, ControlCommandId.ALLOW_OFF_OPTION -> Capability.LISTENING_MODE in caps
+            ControlCommandId.VOLUME_SWIPE_MODE, ControlCommandId.VOLUME_SWIPE_INTERVAL -> Capability.SWIPE_FOR_VOLUME in caps
+            ControlCommandId.SLEEP_DETECTION_CONFIG -> Capability.SLEEP_DETECTION in caps
+            ControlCommandId.AUTO_ANC_STRENGTH -> Capability.ADAPTIVE_AUDIO in caps
+            ControlCommandId.CONVERSATION_DETECT_CONFIG -> Capability.CONVERSATION_AWARENESS in caps
+            ControlCommandId.ADAPTIVE_VOLUME_CONFIG -> Capability.ADAPTIVE_VOLUME in caps
+            else -> true
+        }
+    }
 }
 
 /** Listening mode and single-bud permission have their own confirmation policy. */
