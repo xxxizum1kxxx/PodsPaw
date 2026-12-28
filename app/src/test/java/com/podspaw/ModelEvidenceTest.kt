@@ -2,6 +2,7 @@ package com.podspaw
 
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DisconnectReason
+import com.podspaw.data.HardwareSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.AirPodsDeviceInfo
 import com.podspaw.protocol.AirPodsModels
@@ -38,6 +39,21 @@ class ModelEvidenceTest {
         address, pro3.name, 77, 88, 99, true, true, false,
         false, false, true, true, sampleMs = repo.elapsedMs(),
     )
+
+    @Test fun familyOnlyAirPodsFiveCannotGrantOrEraseTheWirelessCaseControls() {
+        repo.selectTarget(a, "AirPods 5")
+        repo.onConnected("AirPods 5", a, AirPodsModels.guessByName("AirPods 5"), confirmedData = true)
+        assertFalse(HardwareSettings.swipe.supportedBy(state))
+        val family = advertisement(a).copy(modelName = "AirPods 5")
+        repo.onBleProximityUpdate(family)
+        assertEquals(ModelEvidence.ADVERTISEMENT, state.modelEvidence)
+        assertFalse(HardwareSettings.swipe.supportedBy(state))
+        report("A3441")
+        assertTrue(HardwareSettings.swipe.supportedBy(state))
+        repo.onBleProximityUpdate(family.copy(sampleMs = repo.elapsedMs()))
+        assertEquals(AirPodsModels.AirPods5WCC, state.reportedModel)
+        assertTrue(HardwareSettings.swipe.supportedBy(state))
+    }
 
     @Test fun aSingleHeadsetReadingCanOccupyAnyLiveBatteryFieldWithoutCreatingACase() {
         repo.selectTarget(a, "Headphones")

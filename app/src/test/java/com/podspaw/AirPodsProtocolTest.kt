@@ -90,6 +90,27 @@ class AirPodsProtocolTest {
     }
 
     @Test
+    fun earlyModelHintsDoNotTurnBaseAirPodsIntoProsOrClaimTheWirelessCase() {
+        for (high in listOf(0x30, 0x36)) {
+            val frame = ByteArray(27)
+            frame[0] = 7
+            frame[1] = 0x19
+            frame[3] = high.toByte()
+            frame[4] = 0x20
+            val sample = requireNotNull(AppleProximityDecoder.decode("A", frame))
+            assertEquals(AirPodsModels.AirPods5, advertisedModel(sample.modelName))
+        }
+        for (model in AirPodsModels.all) {
+            // The displayed family shares a name until a direct report distinguishes the case.
+            val hint = if (model == AirPodsModels.AirPods5WCC) AirPodsModels.AirPods5 else model
+            assertEquals(model.id, hint, AirPodsModels.guessByName("Test ${model.name}"))
+        }
+        assertEquals(AirPodsModels.AirPods5, AirPodsModels.guessByName("AirPods 5 with Wireless Charging Case"))
+        assertEquals(AirPodsModels.AirPods4, AirPodsModels.guessByName("Frances's AirPods 4"))
+        assertEquals(AirPodsModels.AirPods4ANC, AirPodsModels.guessByName("AirPods 4 with Active Noise Cancellation"))
+    }
+
+    @Test
     fun maxTwoCanBeDistinguishedWithoutUsingTheOwnersNameAsAProductNumber() {
         val product = requireNotNull(AirPodsModels.findByModelNumber("A3454"))
         assertEquals("AirPods Max 2", product.name)

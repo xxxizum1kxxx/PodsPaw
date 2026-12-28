@@ -58,6 +58,9 @@ object AppleProximityDecoder {
         0x1320 to "AirPods 3",
         0x1920 to "AirPods 4",
         0x1B20 to "AirPods 4 (ANC)",
+        // Both hints identify the family. Only device information distinguishes the cases.
+        0x3020 to "AirPods 5",
+        0x3620 to "AirPods 5",
         0x0A20 to "AirPods Max",
         0x1F20 to "AirPods Max (USB-C)",
         0x2D20 to "AirPods Max 2",

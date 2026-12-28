@@ -14,6 +14,8 @@ Upstream References & Derived Components
    control commands, and head gesture detection.
    AirPods Max 2 proximity product mapping (A3454, 0x2D20)
    https://github.com/librepods-org/librepods/pull/894
+   AirPods 5 family proximity product hints (0x3020, 0x3620)
+   https://github.com/librepods-org/librepods/pull/788
 
 2. Yoin (https://github.com/p2o51/Yoin)
    Author: p2o51

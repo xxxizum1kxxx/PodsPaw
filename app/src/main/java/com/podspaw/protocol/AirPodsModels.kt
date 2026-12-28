@@ -249,17 +249,30 @@ object AirPodsModels {
         return all.find { it.id == trimmed }
     }
 
+    private val standardName = Regex("""airpods\s*([1-5])\b""")
+    private val noiseCancellingName = Regex("""\banc\b|active noise cancellation""")
+    private val proOne = Regex("""\bpro\s*1\b""")
     private val maxTwo = Regex("""\bmax\s*2\b""")
 
     fun guessByName(name: String?): AirPodsModelSpec {
         val n = name?.lowercase().orEmpty()
+        // A generation in the actual product name takes precedence over digits in a nickname.
+        when (standardName.find(n)?.groupValues?.get(1)) {
+            "1" -> return AirPods1
+            "2" -> return AirPods2
+            "3" -> return AirPods3
+            "4" -> return if (noiseCancellingName.containsMatchIn(n)) AirPods4ANC else AirPods4
+            "5" -> return AirPods5
+        }
         return when {
             "pro 3" in n || "pro3" in n -> AirPodsPro3
-            "pro 2" in n || "pro2" in n || "pro" in n -> AirPodsPro2USBC
+            proOne.containsMatchIn(n) -> AirPodsPro1
+            "pro" in n && "lightning" in n -> AirPodsPro2Lightning
+            "pro" in n -> AirPodsPro2USBC
             maxTwo.containsMatchIn(n) -> AirPodsMax2
             "max" in n && "usb" in n -> AirPodsMaxUSBC
             "max" in n -> AirPodsMax
-            "4" in n && "anc" in n -> AirPods4ANC
+            "4" in n && noiseCancellingName.containsMatchIn(n) -> AirPods4ANC
             "4" in n -> AirPods4
             "3" in n -> AirPods3
             "2" in n -> AirPods2
