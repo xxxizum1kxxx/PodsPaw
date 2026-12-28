@@ -85,6 +85,14 @@ class CaseLatencyTest {
         }
     }
 
+    @Test fun nextForegroundReadReplacesExpiredManualAudioFailureBeforeDataArrives() {
+        repo.updateLinks { it.copy(musicUnavailable = true) }
+        assertEquals(R.string.status_audio_failed, data.toHeroStageSlice().statusLabel)
+        repo.markReading(address)
+        assertEquals(R.string.status_reading, data.toHeroStageSlice().statusLabel)
+        assertFalse(data.links.musicUnavailable || data.aacpConnected || data.mediaAvailable)
+    }
+
     @Test fun verifiedCloseCollapsesCaseBeforeAndroidReleasesAudioAndSurvivesLateReplies() {
         receiveData()
         repo.updateLinks { it.copy(music = true, routed = true, discovered = true) }

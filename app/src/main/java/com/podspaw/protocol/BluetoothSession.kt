@@ -115,7 +115,12 @@ internal class BluetoothSession {
         if (!manual) resetAudio()
     }
 
-    fun finishManual() { manual = false }
+    fun finishManual() {
+        // The manual attempt can expire while the case is closed. The next removal
+        // needs its own budget even if the first position report omits one earbud.
+        if (manual && !outside) resetAudio()
+        manual = false
+    }
 
     fun resetAudio() {
         startedAt = null

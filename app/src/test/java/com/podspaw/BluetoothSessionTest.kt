@@ -22,6 +22,36 @@ class BluetoothSessionTest {
         assertTrue(s.requestAudio(0, false))
     }
 
+    @Test fun failedManualReadDoesNotSpendTheNextTakeOutAttempt() {
+        // Pixel 10 Pro. A manual attempt failed before the case first advertised.
+        val s = BluetoothSession()
+        s.begin("A", user = true)
+        assertTrue(s.requestAudio(0, false))
+        assertTrue(s.requestAudio(4_007, false, retry = true))
+        s.endReading()
+        s.finishManual()
+        assertFalse(s.requestAudio(11_670, false))
+        // One unknown bud means there was no intervening confirmed in-case event.
+        s.onPosition(out = false, bothInside = false)
+        s.onPosition(out = true, bothInside = false)
+        assertTrue(s.requestAudio(17_638, false))
+        assertFalse(s.requestAudio(17_640, false))
+        assertTrue(s.requestAudio(21_640, false, retry = true))
+        assertFalse(s.requestAudio(25_640, false))
+    }
+
+    @Test fun finishingManualDoesNotRenewAttemptsForAnAlreadyOutsideBud() {
+        val s = BluetoothSession()
+        s.begin("A", user = true)
+        s.onPosition(out = true, bothInside = false)
+        assertTrue(s.requestAudio(0, false))
+        s.finishManual()
+        assertFalse(s.requestAudio(10_000, false))
+        s.onPosition(out = false, bothInside = true)
+        s.onPosition(out = true, bothInside = false)
+        assertTrue(s.requestAudio(12_000, false))
+    }
+
     @Test fun onlyConfirmedUseStartsABoundedAudioWindow() {
         val s = BluetoothSession()
         s.begin("a")

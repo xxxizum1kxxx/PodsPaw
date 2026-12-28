@@ -347,9 +347,10 @@ class PodsService : Service() {
         } else {
             false
         }
-        if (!status.lidReliable && status.lidOpen && !uncertainProbe) {
+        if (!status.lidReliable && status.lidOpen && !uncertainProbe && !PodsRepository.state.value.aacpConnected) {
             uncertainProbe = true
-            readDevice(device, silent = true)
+            // A fresh battery report proves presence even when the lid flag is absent.
+            readDevice(device, silent = true, presence = status.hasLiveReading && !status.delayed)
         }
         val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading && !closedInCase
         if (openEdge || foregroundSample) PodsRepository.updateLinks { it.copy(discovered = true) }

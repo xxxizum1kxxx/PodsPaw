@@ -493,7 +493,7 @@ object PodsRepository {
         _state.update { state ->
             if (state.deviceAddress != address || state.previewDemoMode || state.aacpConnected ||
                 state.links.caseDismissed || state.links.reading
-            ) state else state.copy(links = state.links.copy(reading = true))
+            ) state else state.copy(links = state.links.copy(reading = true, musicUnavailable = false))
         }
     }
 
