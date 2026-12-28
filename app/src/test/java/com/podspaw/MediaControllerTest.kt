@@ -54,13 +54,14 @@ class MediaControllerTest {
     private class FakePlayback : MediaPlayback {
         var time = 100L
         var active = true
+        var onPlayingQuery: () -> Unit = {}
         var level = 10
         val keys = mutableListOf<Int>()
         val steps = mutableListOf<Int>()
         val queue = ArrayDeque<Pair<Runnable, Long>>()
 
         override fun now() = time
-        override fun playing() = active
+        override fun playing() = active.also { onPlayingQuery() }
         override fun dispatch(keyCode: Int): Boolean {
             keys += keyCode
             active = keyCode == KEYCODE_MEDIA_PLAY
@@ -222,6 +223,37 @@ class MediaControllerTest {
         audio.drain()
         assertEquals(5, audio.level)
         assertTrue(audio.keys.isEmpty())
+    }
+
+    @Test fun conversationCommandsRevalidateTheListenerAfterReadingPlayback() {
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        val original = state
+        for (start in listOf(true, false)) {
+            for (change in listOf("switch", "reconnect", "demo", "call", "output", "removed", "case", "unknown")) {
+                controller.reset()
+                audio.active = true
+                state = original
+                allowed = true
+                selected = true
+                audio.onPlayingQuery = {}
+                if (!start) speech(true)
+                audio.keys.clear()
+                audio.onPlayingQuery = {
+                    when (change) {
+                        "switch" -> state = state.copy(deviceAddress = "B")
+                        "reconnect" -> state = state.copy(links = state.links.copy(sessionId = 2))
+                        "demo" -> state = state.copy(previewDemoMode = true)
+                        "call" -> allowed = false
+                        "output" -> selected = false
+                        "removed" -> state = state.copy(earDetection = EarDetectionState())
+                        "case" -> state = state.copy(earDetection = both.copy(leftInCase = true, rightInCase = true))
+                        "unknown" -> state = state.copy(earDetection = both.copy(leftKnown = false, rightKnown = false))
+                    }
+                }
+                speech(start)
+                assertTrue("start=$start while $change", audio.keys.isEmpty())
+            }
+        }
     }
 
     @Test fun aCanceledStepAlreadyTakenByTheMainQueueCannotContinueDucking() {

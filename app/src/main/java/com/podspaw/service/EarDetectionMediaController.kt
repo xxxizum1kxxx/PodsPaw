@@ -215,7 +215,7 @@ class EarDetectionMediaController internal constructor(
                 conversationTarget = owner
                 pausedByCa = false
                 if (AppSettings.caPauseMusic.value) {
-                    pausedByCa = am.playing() == true &&
+                    pausedByCa = am.playing() == true && canSendConversationKey(owner) &&
                         am.dispatch(KeyEvent.KEYCODE_MEDIA_PAUSE)
                     return
                 }
@@ -243,15 +243,22 @@ class EarDetectionMediaController internal constructor(
                     cancelRamp()
                     return
                 }
-                val ear = current.earDetection
-                val worn = (ear.leftKnown && ear.leftInEar && !ear.leftInCase) ||
-                    (ear.rightKnown && ear.rightInEar && !ear.rightInCase)
-                if (resume && worn && am.playing() == false) {
+                if (resume && am.playing() == false && canSendConversationKey(owner)) {
                     am.dispatch(KeyEvent.KEYCODE_MEDIA_PLAY)
                 }
                 volumeRamp?.let { rampVolume(am, it, restoring = true) }
             }
         }
+    }
+
+    /** Android playback and route queries can block while the reader updates the selected buds. */
+    private fun canSendConversationKey(owner: MediaTarget): Boolean {
+        if (!isTargetMediaOutput(owner.address) || !allowsMedia()) return false
+        val state = currentState()
+        if (!owner.accepts(state)) return false
+        val ear = state.earDetection
+        return (ear.leftKnown && ear.leftInEar && !ear.leftInCase) ||
+            (ear.rightKnown && ear.rightInEar && !ear.rightInCase)
     }
 
     @Synchronized
