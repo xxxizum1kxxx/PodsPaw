@@ -43,6 +43,7 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.data.closedWithBudsInside
 import com.podspaw.feature.widgets.PodsWidgetUpdater
 import com.podspaw.notification.PodsNotificationManager
+import com.podspaw.notification.StatusLifetime
 import com.podspaw.protocol.quirks.AirPodsPro3Quirks
 import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.BluetoothAacpClient
@@ -118,6 +119,8 @@ class PodsService : Service() {
     private var manualReconnectTimeoutJob: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var isForeground = false
+    private var temporaryForeground = false
+    private var promotionDenied = false
     @Volatile private var serviceDestroyed = false
 
     private fun applyControl(intent: Intent, action: () -> Unit): Boolean {
@@ -817,6 +820,7 @@ class PodsService : Service() {
                 onCurrentRead(address) {
                     session.reads.answered()
                     readRetryJob?.cancel()
+                    if (temporaryForeground) syncSurface()
                     if (idleJob?.isActive != true) releaseIfIdle()
                 }
             },
@@ -1012,13 +1016,20 @@ class PodsService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val widget = intent?.action == ACTION_SET_MODE
-        val start = ServiceStart(
+    private fun startSource(intent: Intent?, widget: Boolean): ServiceStart =
+        ServiceStart(
             intent?.getBooleanExtra(EXTRA_STARTED_FROM_BACKGROUND, true) ?: true,
             widget || intent?.getBooleanExtra(EXTRA_FOREGROUND_REQUIRED, false) == true,
         )
-        if (start.promote) promoteToForegroundIfNeeded()
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val widget = intent?.action == ACTION_SET_MODE
+        val start = startSource(intent, widget)
+        if (start.promote || PodsPawApplication.hasVisibleActivity) promotionDenied = false
+        if (start.promote && !isForeground) {
+            promoteToForegroundIfNeeded()
+            temporaryForeground = isForeground && !PodsRepository.state.value.isConnected
+        }
         val first = !::aacpClient.isInitialized
         val eligible = start.mayInitialize(
             isForeground, widget, PodsRepository.state.value.previewDemoMode,
@@ -1081,7 +1092,7 @@ class PodsService : Service() {
         activeEqCurve: TargetCurve? = PodsRepository.activeEqCurve(),
         activeEqCustomName: String? = PodsRepository.activeEqCustomName(),
     ): Notification? {
-        if (isForeground) return null
+        if (isForeground || promotionDenied) return null
         val showActions = AppSettings.liveNotificationActions.value
         val notification = notificationManager.buildLiveNotification(
             state = state,
@@ -1096,19 +1107,19 @@ class PodsService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
             )
             isForeground = true
-            if (state.isConnected) {
-                notificationManager.markLiveNotificationPosted(
-                    state = state,
-                    activeEqCurve = activeEqCurve,
-                    showActions = showActions,
-                    activeEqCustomName = activeEqCustomName,
-                )
-            }
+            notificationManager.markLiveNotificationPosted(
+                state = state,
+                activeEqCurve = activeEqCurve,
+                showActions = showActions,
+                activeEqCustomName = activeEqCustomName,
+            )
             null
         } catch (e: ForegroundServiceStartNotAllowedException) {
+            promotionDenied = true
             DiagnosticsLog.log("Service", "FGS promotion deferred (API 31+ policy): ${e.message}")
             if (state.isConnected) notification else null
         } catch (t: Throwable) {
+            promotionDenied = true
             DiagnosticsLog.log("Service", "startForeground skipped: ${t.message}")
             if (state.isConnected) notification else null
         }
@@ -1121,18 +1132,22 @@ class PodsService : Service() {
         val eqCurve = PodsRepository.activeEqCurve()
         val eqCustomName = PodsRepository.activeEqCustomName()
         var fallbackLiveNotification: Notification? = null
-        val keepStandbyForeground = AppSettings.liveNotificationEnabled.value &&
-            AppSettings.silentStandbyMonitor.value &&
-            AppSettings.autoConnectEnabled.value
-        val hasActiveProbe = aacpClient.activeDeviceAddress != null
-
-        if ((state.isConnected && AppSettings.liveNotificationEnabled.value) || keepStandbyForeground) {
+        val lifetime = StatusLifetime.resolve(
+            state = observed,
+            live = AppSettings.liveNotificationEnabled.value,
+            standby = AppSettings.silentStandbyMonitor.value,
+            auto = AppSettings.autoConnectEnabled.value,
+            temporaryForeground = temporaryForeground,
+            awaitingReply = session.reads.awaitingReply && aacpClient.activeDeviceAddress != null,
+        )
+        temporaryForeground = lifetime == StatusLifetime.STARTING
+        if (lifetime == StatusLifetime.LIVE || lifetime == StatusLifetime.STANDBY) {
             fallbackLiveNotification = promoteToForegroundIfNeeded(
                 state = state,
                 activeEqCurve = eqCurve,
                 activeEqCustomName = eqCustomName,
             )
-        } else if (isForeground && !hasActiveProbe) {
+        } else if (isForeground && lifetime == StatusLifetime.IDLE) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForeground = false
             notificationManager.onForegroundRemoved()
@@ -1141,6 +1156,7 @@ class PodsService : Service() {
             // Preserve actual in-case charging evidence even when standby hides it from the widget.
             if (observed.previewDemoMode) state else observed,
             eqCurve,
+            lifetime = lifetime,
             fallbackLiveNotification = fallbackLiveNotification,
             activeEqCustomName = eqCustomName,
         )

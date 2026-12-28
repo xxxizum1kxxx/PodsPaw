@@ -226,7 +226,9 @@ class PodsNotificationManager(private val context: Context) {
         showActions: Boolean = AppSettings.liveNotificationActions.value,
         activeEqCustomName: String? = null,
     ) {
-        lastLiveKey = formatLiveStatus(state.liveStatus(activeEqCurve, showActions, activeEqCustomName))
+        lastLiveKey = if (state.isConnected) {
+            formatLiveStatus(state.liveStatus(activeEqCurve, showActions, activeEqCustomName))
+        } else formatStandbyStatus()
         liveNotificationDismissed = false
     }
 
@@ -237,7 +239,7 @@ class PodsNotificationManager(private val context: Context) {
     @Synchronized
     fun onForegroundRemoved() {
         lastLiveKey = null
-        liveNotificationDismissed = false
+        liveNotificationDismissed = true
         stateMachine.invalidateLiveStatus()
     }
 
@@ -263,9 +265,10 @@ class PodsNotificationManager(private val context: Context) {
 
     @Synchronized
     @SuppressLint("MissingPermission")
-    fun update(
+    internal fun update(
         state: PodsUiState,
         activeEqCurve: TargetCurve?,
+        lifetime: StatusLifetime,
         fallbackLiveNotification: Notification? = null,
         activeEqCustomName: String? = null,
     ) {
@@ -280,9 +283,9 @@ class PodsNotificationManager(private val context: Context) {
         }
         val effects = stateMachine.evaluate(
             state = state,
-            liveStatusEnabled = AppSettings.liveNotificationEnabled.value,
+            liveStatusEnabled = lifetime != StatusLifetime.IDLE,
             liveActionsEnabled = AppSettings.liveNotificationActions.value,
-            silentStandbyEnabled = AppSettings.silentStandbyMonitor.value,
+            silentStandbyEnabled = lifetime == StatusLifetime.STANDBY || lifetime == StatusLifetime.STARTING,
             lowBatteryAlertEnabled = alertsEnabled,
             lowBatteryThreshold = AppSettings.lowBatteryThreshold.value,
             activeEqCurve = activeEqCurve,
@@ -304,6 +307,8 @@ class PodsNotificationManager(private val context: Context) {
                 }
 
                 NotificationActionEffect.ShowStandbyStatus -> {
+                    // A brief OS-required start has already supplied its own quiet notification.
+                    if (lifetime == StatusLifetime.STARTING) continue
                     if (!allowedToPost) {
                         lastLiveKey = null
                         stateMachine.invalidateLiveStatus()
