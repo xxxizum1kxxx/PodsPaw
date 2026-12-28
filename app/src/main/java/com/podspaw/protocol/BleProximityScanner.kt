@@ -144,6 +144,19 @@ object AppleProximityDecoder {
     }
 }
 
+private const val LID_CLOSE_TIMEOUT_MS = 3500L
+
+/** Only map a fresh scan to elapsed time. Never date a delayed batch at delivery. */
+internal fun proximitySampleMs(stampMs: Long, elapsedMs: Long, uptimeMs: Long): Long? {
+    if (stampMs <= 0 || stampMs > elapsedMs) return null
+    val elapsedAge = elapsedMs - stampMs
+    if (elapsedAge <= LID_CLOSE_TIMEOUT_MS) return stampMs
+    // Some stacks stamp scans with the clock that stops during deep sleep.
+    val awakeAge = uptimeMs - stampMs
+    if (awakeAge !in 0..LID_CLOSE_TIMEOUT_MS) return null
+    return elapsedMs - awakeAge
+}
+
 /**
  * Low-overhead BLE proximity scanner for AirPods lid-open and pre-L2CAP battery updates.
  * Automatically verifies RPA against the stored IRK when available and decrypts 1%-resolution
@@ -161,6 +174,8 @@ class BleProximityScanner(
     private var lidCloseRunnable: Runnable? = null
     private var owner: String? = null
     private var lastSample = -1L
+    private var lastStampNanos = -1L
+    private var loggedClock = false
     private var scanRound = 0
     private val outcomes = linkedMapOf<String, Int>()
 
@@ -198,6 +213,8 @@ class BleProximityScanner(
         trustedAddresses.clear()
         lastLoggedSummary.clear()
         lastSample = -1L
+        lastStampNanos = -1L
+        loggedClock = false
         lidCloseRunnable?.let(handler::removeCallbacks)
         lidCloseRunnable = null
         val sp = context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE)
@@ -314,13 +331,21 @@ class BleProximityScanner(
             if (trustedAddresses.size >= 32) trustedAddresses.clear()
             trustedAddresses += addr
         }
-        val sample = result.timestampNanos / 1_000_000
-        val age = android.os.SystemClock.elapsedRealtime() - sample
-        if (sample <= lastSample) return count("duplicateOrOlder")
-        if (age !in 0..LID_CLOSE_TIMEOUT_MS) return count("expired")
+        val stamp = result.timestampNanos / 1_000_000
+        val uptime = android.os.SystemClock.uptimeMillis()
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        val sample = proximitySampleMs(stamp, elapsed, uptime)
+        if (!loggedClock && DiagnosticsLog.isEnabled) {
+            loggedClock = true
+            DiagnosticsLog.log("BLE", "scan age ms elapsed=${elapsed - stamp} awake=${uptime - stamp} mapped=${sample?.let { elapsed - it }}")
+        }
+        if (sample == null) return count("expired")
+        if (result.timestampNanos <= lastStampNanos || sample < lastSample) return count("duplicateOrOlder")
+        val age = elapsed - sample
         val merged = AppleProximityDecoder.decode(target, data, encKey)?.copy(sampleMs = sample)
             ?: return count("invalid")
         count("accepted")
+        lastStampNanos = result.timestampNanos
         lastSample = sample
         lidCloseRunnable?.let(handler::removeCallbacks)
         lidCloseRunnable = Runnable {
@@ -334,9 +359,5 @@ class BleProximityScanner(
             DiagnosticsLog.log("BLE", "ADV $target $summary")
         }
         onStatus(merged)
-    }
-
-    companion object {
-        private const val LID_CLOSE_TIMEOUT_MS = 3500L
     }
 }

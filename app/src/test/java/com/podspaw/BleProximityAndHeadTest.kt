@@ -7,6 +7,7 @@ import com.podspaw.protocol.HeadGesture
 import com.podspaw.protocol.HeadGestureEngine
 import com.podspaw.protocol.RomCompatibilityReason
 import com.podspaw.protocol.RootlessCompatibility
+import com.podspaw.protocol.proximitySampleMs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -14,6 +15,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BleProximityAndHeadTest {
+    @Test
+    fun elapsedScanKeepsItsOriginalAgeEvenIfUptimeIsClose() {
+        assertEquals(9_800L, proximitySampleMs(9_800, 10_000, 9_900))
+        assertEquals(6_500L, proximitySampleMs(6_500, 10_000, 2_000))
+    }
+
+    @Test
+    fun uptimeScanMapsToElapsedWithoutRenewingDelayedBatches() {
+        assertEquals(450_979L, proximitySampleMs(70_979, 451_000, 71_000))
+        assertEquals(447_500L, proximitySampleMs(67_500, 451_000, 71_000))
+        for (stamp in listOf(-1L, 0L, 67_499L, 71_001L, 447_499L, 451_001L)) {
+            assertEquals(null, proximitySampleMs(stamp, 451_000, 71_000))
+        }
+    }
+
 
     @Test
     fun trustedReadingMayBeUsefulEvenIfTheLidBitIsAmbiguous() {
