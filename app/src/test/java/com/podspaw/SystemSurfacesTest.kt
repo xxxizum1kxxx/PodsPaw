@@ -5,11 +5,14 @@ import com.podspaw.data.ConnectionState
 import com.podspaw.data.ListeningSync
 import com.podspaw.data.PodsUiState
 import com.podspaw.feature.widgets.WidgetSnapshot
+import com.podspaw.notification.liveStatus
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.ModelEvidence
 import com.podspaw.service.modeTile
 import org.junit.Assert.*
 import org.junit.Test
@@ -21,6 +24,31 @@ class SystemSurfacesTest {
         earDetection = EarDetectionState(true, true),
         listeningSync = ListeningSync(modeKnown = true, oneBudKnown = true),
     )
+
+    @Test fun aHeadsetUsesOneUnlabelledPercentageAndPreservesRawEvidence() {
+        val sample = BatteryReading(BatteryComponent.LEFT, 80, BatteryStatus.NOT_CHARGING, approximate = true)
+        val raw = active.copy(
+            leftBattery = sample, rightBattery = sample.copy(component = BatteryComponent.RIGHT),
+            caseBattery = sample.copy(component = BatteryComponent.CASE),
+        )
+        for (model in listOf(AirPodsModels.AirPodsMax, AirPodsModels.AirPodsMaxUSBC)) {
+            val named = raw.copy(model = model)
+            assertEquals("L ≈80%  R ≈80%  C ≈80%", named.formatBatterySummary("L", "R", "C"))
+            for (level in listOf(ModelEvidence.PAIRING, ModelEvidence.DIRECT)) {
+                val state = named.copy(modelEvidence = level)
+                val widget = WidgetSnapshot.of(state, false).battery
+                val live = state.liveStatus(null, true, null)
+                assertEquals(sample.copy(component = BatteryComponent.HEADSET), widget.left)
+                assertEquals(widget.left, live.leftBattery)
+                assertFalse(widget.right.isAvailable || widget.case.isAvailable)
+                assertFalse(live.rightBattery.isAvailable || live.caseBattery.isAvailable)
+                assertEquals("≈80%", state.formatBatterySummary("L", "R", "C"))
+                assertEquals(sample, state.leftBattery)
+                assertTrue(state.rightBattery.isAvailable && state.caseBattery.isAvailable)
+                assertEquals(widget, WidgetSnapshot.of(state.copy(caseBattery = raw.caseBattery.copy(level = 2)), false).battery)
+            }
+        }
+    }
 
     @Test fun motionAndPhoneBatteryUpdatesNeverRequireRepeatedTileRenders() {
         val samples = (1..300).map {

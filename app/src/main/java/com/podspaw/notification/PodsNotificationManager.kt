@@ -336,7 +336,8 @@ class PodsNotificationManager(private val context: Context) {
         if (alertsEnabled) {
             for (alert in lowBatteryAlerts) {
                 val componentLabel = when (alert.component) {
-                    BatteryComponent.LEFT, BatteryComponent.HEADSET -> context.getString(R.string.battery_left)
+                    BatteryComponent.LEFT -> context.getString(R.string.battery_left)
+                    BatteryComponent.HEADSET -> context.getString(R.string.section_battery)
                     BatteryComponent.RIGHT -> context.getString(R.string.battery_right)
                     BatteryComponent.CASE -> context.getString(R.string.battery_case)
                 }

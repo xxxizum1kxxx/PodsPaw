@@ -50,9 +50,9 @@ internal fun PodsUiState.liveStatus(
         deviceName = deviceName,
         listeningMode = visibleMode ?: listeningMode,
         modeStatus = modeStatusLabel,
-        leftBattery = leftBattery,
-        rightBattery = rightBattery,
-        caseBattery = caseBattery,
+        leftBattery = displayLeftBattery,
+        rightBattery = displayRightBattery,
+        caseBattery = displayCaseBattery,
         eqCurve = curve,
         showActions = actions,
         eqCustomName = customName,
@@ -72,6 +72,11 @@ internal fun PodsUiState.liveStatus(
  *    charging, recovering above `threshold + 5%` hysteresis, or cleanly disconnecting.
  */
 class NotificationStateMachine {
+    // A headset and the left slot already share one Android notification ID. Use the same
+    // discharge latch even if the product is identified after the first alert.
+    private val BatteryComponent.slot: BatteryComponent
+        get() = if (this == BatteryComponent.HEADSET) BatteryComponent.LEFT else this
+
     private val alertedComponents = mutableSetOf<BatteryComponent>()
     private val posted = mutableSetOf<BatteryComponent>()
     private var alertDevice: String? = null
@@ -116,17 +121,17 @@ class NotificationStateMachine {
 
         // Charging while in the case can end a discharge cycle without authorizing alerts.
         val resetLevel = (threshold + HYSTERESIS_PERCENT).coerceAtMost(95)
-        val buds = listOf(state.leftBattery, state.rightBattery)
+        val buds = if (state.isConfirmedMax) listOf(state.primaryBattery) else listOf(state.leftBattery, state.rightBattery)
         val retained = mutableSetOf<BatteryComponent>()
         for (reading in buds) {
             if (!reading.isAvailable || reading.historical) continue
             if (reading.isCharging || reading.level >= resetLevel) {
-                alertedComponents.remove(reading.component)
+                alertedComponents.remove(reading.component.slot)
                 continue
             }
             if (!isConnected || !lowBatteryAlertEnabled) continue
-            if (!changedDevice) retained.add(reading.component)
-            if (reading.level <= threshold && alertedComponents.add(reading.component)) {
+            if (!changedDevice) retained.add(reading.component.slot)
+            if (reading.level <= threshold && alertedComponents.add(reading.component.slot)) {
                 effects += NotificationActionEffect.ShowLowBatteryAlert(
                     component = reading.component,
                     level = reading.level,
@@ -144,7 +149,7 @@ class NotificationStateMachine {
 
     /** A denied notification must not consume this bud's one alert for the entire cycle. */
     internal fun alertDelivery(component: BatteryComponent, succeeded: Boolean) {
-        if (succeeded) posted.add(component) else alertedComponents.remove(component)
+        if (succeeded) posted.add(component.slot) else alertedComponents.remove(component.slot)
     }
 
     /** Clears only the live-status deduplication latch while preserving low-battery alert hysteresis. */

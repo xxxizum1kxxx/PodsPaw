@@ -15,6 +15,7 @@ import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.protocol.ModelEvidence
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,6 +68,35 @@ class NotificationStateMachineTest {
 
     private fun bud(component: BatteryComponent, level: Int, status: BatteryStatus = BatteryStatus.NOT_CHARGING) =
         BatteryReading(component, level, status)
+
+    @Test fun alternateHeadsetAndLeftSlotsShareOneDischargeCycle() {
+        for (first in listOf(BatteryComponent.LEFT, BatteryComponent.HEADSET)) {
+            val sm = NotificationStateMachine()
+            val state = controlled.copy(model = AirPodsModels.AirPodsMax, modelEvidence = ModelEvidence.DIRECT)
+            fun update(sample: PodsUiState) = sm.evaluate(sample, false, false, false, true, 15, null)
+            val low = state.copy(leftBattery = bud(first, 12), rightBattery = bud(BatteryComponent.RIGHT, 9))
+            val posted = update(low).filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().single()
+            assertEquals(BatteryComponent.HEADSET, posted.component)
+            sm.alertDelivery(posted.component, succeeded = true)
+            val alternate = if (first == BatteryComponent.LEFT) BatteryComponent.HEADSET else BatteryComponent.LEFT
+            assertTrue(update(low.copy(leftBattery = bud(alternate, 10))).isEmpty())
+            val charging = low.copy(leftBattery = bud(alternate, 10, BatteryStatus.CHARGING))
+            assertTrue(update(charging).single() is NotificationActionEffect.DismissLowBatteryAlert)
+            assertTrue(update(low).single() is NotificationActionEffect.ShowLowBatteryAlert)
+        }
+    }
+
+    @Test fun resolvingTheProductAfterTheFirstAlertDoesNotReplayTheSameAlert() {
+        val sm = NotificationStateMachine()
+        fun update(state: PodsUiState) = sm.evaluate(state, false, false, false, true, 15, null)
+        val low = controlled.copy(leftBattery = bud(BatteryComponent.LEFT, 10))
+        val first = update(low).filterIsInstance<NotificationActionEffect.ShowLowBatteryAlert>().single()
+        sm.alertDelivery(first.component, true)
+        assertTrue(update(low.copy(
+            model = AirPodsModels.AirPodsMaxUSBC, modelEvidence = ModelEvidence.DIRECT,
+            leftBattery = bud(BatteryComponent.HEADSET, 10),
+        )).isEmpty())
+    }
 
     @Test
     fun disconnectedDismissesNotificationByDefault() {

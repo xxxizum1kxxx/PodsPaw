@@ -101,6 +101,21 @@ class QuickSettingsAndWidgetsTest {
     }
 
     @Test
+    fun aHeadsetWidgetCanHideEveryElementOfBothUnusedSlots() {
+        val layout = File(projectRoot(), "app/src/main/res/layout/widget_battery.xml")
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(layout)
+        val groups = doc.getElementsByTagName("LinearLayout")
+        for (slot in listOf("case", "right")) {
+            val group = (0 until groups.length).map { groups.item(it) as org.w3c.dom.Element }
+                .single { it.getAttribute("android:id") == "@+id/widget_${slot}_slot" }
+            val views = group.getElementsByTagName("*")
+            val ids = (0 until views.length).map { (views.item(it) as org.w3c.dom.Element).getAttribute("android:id") }
+            for (field in listOf("label", "pct", "charging", "bar")) assertTrue("@+id/widget_${slot}_$field" in ids)
+            assertFalse(ids.any { "widget_left" in it })
+        }
+    }
+
+    @Test
     fun batteryReadingChargingFlagsMatchWidgetVisibilityLogic() {
         val charging = BatteryReading(BatteryComponent.LEFT, 75, BatteryStatus.CHARGING)
         val optimized = BatteryReading(BatteryComponent.CASE, 80, BatteryStatus.OPTIMIZED_CHARGING)

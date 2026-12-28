@@ -10,7 +10,9 @@ import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.AncRestriction
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.primaryPercentage
 import com.podspaw.data.visibleMode
+import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.RomCompatibilityReason
 
@@ -65,7 +67,7 @@ fun formatBatterySummary(
     right: BatteryReading,
     case: BatteryReading,
 ): String = buildList {
-    if (left.isAvailable) add("${context.getString(R.string.battery_left_short)} ${left.percentage}")
+    if (left.isAvailable) add(left.primaryPercentage(context.getString(R.string.battery_left_short)))
     if (right.isAvailable) add("${context.getString(R.string.battery_right_short)} ${right.percentage}")
     if (case.isAvailable && !case.historical) add("${context.getString(R.string.battery_case_short)} ${case.percentage}")
 }.joinToString("  ")
@@ -83,12 +85,12 @@ fun PodsUiState.localizedBatterySummary(): androidx.compose.ui.text.AnnotatedStr
     val box = stringResource(R.string.battery_case_short)
     val muted = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f)
     return androidx.compose.ui.text.buildAnnotatedString {
-        if (leftBattery.isAvailable) append("$left ${leftBattery.percentage}")
+        if (leftBattery.isAvailable) append(leftBattery.primaryPercentage(left))
         if (rightBattery.isAvailable) {
             if (length > 0) append("  ")
             append("$right ${rightBattery.percentage}")
         }
-        if (length > 0 || caseBattery.isAvailable) {
+        if (caseBattery.isAvailable || length > 0 && leftBattery.component != BatteryComponent.HEADSET) {
             if (length > 0) append("  ")
             if (caseBattery.historical) pushStyle(androidx.compose.ui.text.SpanStyle(color = muted))
             append("$box ${caseBattery.percentage}")

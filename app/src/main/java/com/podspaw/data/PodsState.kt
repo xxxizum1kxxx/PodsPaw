@@ -141,7 +141,7 @@ data class PodsUiState(
         previewDemoMode -> PodsUiState(
             phoneBatteryLevel = phoneBatteryLevel, phoneBatteryCharging = phoneBatteryCharging,
         )
-        caseAtRest -> copy(
+        caseAtRest || isConfirmedMax -> copy(
             leftBattery = displayLeftBattery, rightBattery = displayRightBattery, caseBattery = displayCaseBattery,
         )
         else -> this
@@ -149,12 +149,25 @@ data class PodsUiState(
 
     val caseAtRest: Boolean get() = !isConnected && !previewDemoMode && (links.caseDismissed || caseStandbyUntil != null)
 
+    // The scanner uses the left slot for a single headset. Preserve the source in leftBattery.
+    internal val primaryBattery: BatteryReading
+        get() = if (isConfirmedMax && leftBattery.component != BatteryComponent.HEADSET) {
+            leftBattery.copy(component = BatteryComponent.HEADSET)
+        } else leftBattery
     val displayLeftBattery: BatteryReading
-        get() = if (caseAtRest) leftBattery.copy(status = BatteryStatus.DISCONNECTED) else leftBattery
+        get() = if (caseAtRest) primaryBattery.copy(status = BatteryStatus.DISCONNECTED) else primaryBattery
     val displayRightBattery: BatteryReading
-        get() = if (caseAtRest) rightBattery.copy(status = BatteryStatus.DISCONNECTED) else rightBattery
+        get() = when {
+            isConfirmedMax -> absentRight
+            caseAtRest -> rightBattery.copy(status = BatteryStatus.DISCONNECTED)
+            else -> rightBattery
+        }
     val displayCaseBattery: BatteryReading
-        get() = if (caseAtRest && caseBattery.isAvailable) caseBattery.copy(historical = true) else caseBattery
+        get() = when {
+            isConfirmedMax -> absentCase
+            caseAtRest && caseBattery.isAvailable -> caseBattery.copy(historical = true)
+            else -> caseBattery
+        }
 
     val isConnected: Boolean get() = connectionState == ConnectionState.CONNECTED
 
@@ -214,8 +227,14 @@ data class PodsUiState(
         val left = displayLeftBattery
         val right = displayRightBattery
         val box = displayCaseBattery
-        if (left.isAvailable) add("$leftLabel ${left.percentage}")
+        if (left.isAvailable) add(left.primaryPercentage(leftLabel))
         if (right.isAvailable) add("$rightLabel ${right.percentage}")
         if (box.isAvailable && !box.historical) add("$caseLabel ${box.percentage}")
     }.joinToString("  ")
 }
+
+private val absentRight = BatteryReading(BatteryComponent.RIGHT, 0, BatteryStatus.DISCONNECTED)
+private val absentCase = BatteryReading(BatteryComponent.CASE, 0, BatteryStatus.DISCONNECTED)
+
+internal fun BatteryReading.primaryPercentage(leftLabel: String): String =
+    if (component == BatteryComponent.HEADSET) percentage else "$leftLabel $percentage"

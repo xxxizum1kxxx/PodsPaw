@@ -14,6 +14,7 @@ import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
@@ -72,7 +73,10 @@ object PodsWidgetUpdater {
         val rv = RemoteViews(context.packageName, R.layout.widget_battery).apply {
             setOnClickPendingIntent(R.id.widget_battery_root, openPending)
             setTextViewText(R.id.widget_device_name, widgetTitle)
-            setTextViewText(R.id.widget_left_label, context.getString(R.string.battery_left))
+            val single = state.left.component == BatteryComponent.HEADSET && !state.right.isAvailable && !state.case.isAvailable
+            setTextViewText(R.id.widget_left_label, context.getString(if (single) R.string.section_battery else R.string.battery_left))
+            setViewVisibility(R.id.widget_right_slot, if (single) View.GONE else View.VISIBLE)
+            setViewVisibility(R.id.widget_case_slot, if (single) View.GONE else View.VISIBLE)
             setTextViewText(R.id.widget_right_label, context.getString(R.string.battery_right))
             setTextViewText(R.id.widget_case_label, context.getString(R.string.battery_case))
             bindBatterySlot(
