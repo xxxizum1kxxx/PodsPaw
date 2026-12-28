@@ -41,7 +41,9 @@ class BootReceiver : BroadcastReceiver() {
                     BluetoothProfile.EXTRA_STATE,
                     BluetoothProfile.STATE_DISCONNECTED,
                 )
-                if (state == BluetoothProfile.STATE_CONNECTED || state == BluetoothProfile.STATE_CONNECTING) {
+                // startForDevice treats this as an established link. CONNECTING
+                // can still be waiting for the first radio response.
+                if (state == BluetoothProfile.STATE_CONNECTED) {
                     val device = extractBluetoothDevice(intent) ?: return
                     if (BluetoothAacpClient.isAirPodsDevice(device)) {
                         PodsService.startForDevice(context, device, fromBackground = true)

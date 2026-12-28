@@ -94,6 +94,7 @@ class PodsService : Service() {
     private var audioJob: Job? = null
     private var idleJob: Job? = null
     private var readRetryJob: Job? = null
+    private var readWakeAt = 0L
     private var audioBlocked = false
     private var manualReconnectTimeoutJob: Job? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -304,10 +305,14 @@ class PodsService : Service() {
         val now = SystemClock.elapsedRealtime()
         val wait = session.reads.delayMs(now) ?: return
         if (wait > 0L) {
-            if (readRetryJob?.isActive == true) return
+            // A wear report can bring the deadline forward. An earlier timer
+            // can be kept because it rechecks the latest deadline when it fires.
+            if (readRetryJob?.isActive == true && readWakeAt <= now + wait) return
+            readRetryJob?.cancel()
+            readWakeAt = now + wait
             val ticket = session.generation
             val read = aacpClient.readGeneration
-            DiagnosticsLog.log("Service", "Fresh evidence after data failure, retry in $wait ms")
+            DiagnosticsLog.log("Service", "Deferred data read for $wait ms")
             readRetryJob = serviceScope.launch {
                 delay(wait)
                 readRetryJob = null

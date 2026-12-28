@@ -155,6 +155,120 @@ class ProximityConnectionPolicyTest {
         lidReliable = true, lidOpen = true, caseBattery = 82,
     )
 
+    @Test fun pixelColdRemovalDoesNotStartADataReadBeforeWear() {
+        // Elapsed from the first 23:56:29.203 scan. The original early probe was
+        // followed by one 20.24 s Android connection, even across three sockets.
+        val first = 10_000L
+        val charging = open(first).copy(lidReliable = false)
+        val leftOnly = charging.copy(rightBattery = null, rightCharging = false)
+        val out = charging.copy(leftCharging = false, rightCharging = false, caseBattery = null)
+        val scans = listOf(
+            0L to charging,
+            1_104L to leftOnly,
+            3_051L to out.copy(rightBattery = null),
+            3_842L to out,
+            4_555L to out.copy(leftInEar = true),
+            5_300L to out.copy(leftInEar = true),
+        )
+        val reads = session.reads
+        var requests = 0
+        var time = first
+        for ((elapsed, report) in scans) {
+            val now = first + elapsed
+            while (time < now) {
+                assertFalse("premature timer at $time", reads.consume(time))
+                time += 10
+            }
+            val scan = report.copy(sampleMs = now)
+            val worn = session.observeWear(scan, now)
+            if (worn && session.requestAudio(now, false)) requests++
+            reads.observe(scan, now, opening = false, worn = worn, visible = true)
+            assertFalse("probe raced music at +$elapsed", reads.consume(now))
+        }
+        assertEquals(1, requests)
+        assertTrue(session.mayRequestAudio(pending, first + 5_300))
+        // A real Android connection (or an explicit request) starts reading immediately.
+        reads.started(first + 5_410)
+        assertNull(reads.delayMs(first + 5_411))
+        reads.answered()
+        assertFalse(reads.consume(first + 6_900))
+    }
+
+    @Test fun unknownLidNeverTrustsTheRawBitAndStableChargingStillGetsOneSilentRead() {
+        for (rawLid in listOf(false, true)) {
+            val reads = BluetoothSession().apply { begin("A") }.reads
+            val nearby = open(1_000).copy(lidReliable = false, lidOpen = rawLid)
+            reads.observe(nearby, 1_004, false, false, false)
+            assertEquals(1_996L, reads.delayMs(1_004))
+            assertFalse(reads.allowsHint(1_010, 2_200))
+            for (time in 1_100L..2_999L step 100) {
+                reads.observe(nearby.copy(sampleMs = time), time, false, false, false)
+                assertFalse(reads.consume(time))
+            }
+            assertTrue(reads.consume(3_000))
+            assertFalse(reads.consume(3_001))
+            assertFalse(session.requestAudio(3_001, false))
+        }
+    }
+
+    @Test fun partialRemovalInTheBackgroundPostponesOnlyAnExistingProbe() {
+        val reads = session.reads
+        val unknown = open(1_000).copy(lidReliable = false)
+        val single = unknown.copy(rightBattery = null, rightCharging = false)
+        reads.observe(single, 1_001, false, false, false)
+        assertNull(reads.delayMs(1_001))
+        reads.observe(unknown.copy(sampleMs = 1_200), 1_205, false, false, false)
+        reads.observe(single.copy(sampleMs = 2_050), 2_060, false, false, false)
+        assertEquals(4_000L, reads.delayMs(3_200))
+        assertFalse(reads.consume(3_200))
+        assertFalse(reads.consume(7_200))
+    }
+
+    @Test fun aRealOpenOrAnExistingLinkDoesNotWaitForAnUncertainProbe() {
+        val reads = session.reads
+        val charging = open(1_000).copy(lidReliable = false)
+        reads.observe(charging, 1_000, false, false, true)
+        assertEquals(2_000L, reads.delayMs(1_000))
+        reads.observe(open(1_180), 1_183, true, false, true)
+        assertTrue(reads.consume(1_183))
+        reads.started(1_183)
+        reads.observe(charging.copy(sampleMs = 1_700), 1_700, false, false, true)
+        assertNull(reads.delayMs(1_700))
+        reads.answered()
+        assertNull(reads.delayMs(3_000))
+    }
+
+    @Test fun wearCanMoveAPendingProbeForwardAndTheFallbackDoesNotSlide() {
+        val reads = session.reads
+        val out = wearing(1_000).copy(leftInEar = false, rightInEar = false)
+        reads.observe(out, 1_005, false, false, true)
+        assertEquals(5_995L, reads.delayMs(1_005))
+        reads.observe(wearing(1_200), 1_205, false, true, true)
+        assertEquals(1_500L, reads.delayMs(1_205))
+        reads.observe(wearing(2_200), 2_205, false, true, true)
+        assertEquals(500L, reads.delayMs(2_205))
+        assertFalse(reads.consume(2_704))
+        assertTrue(reads.consume(2_705))
+    }
+
+    @Test fun unconfirmedRemovalWaitsForFreshEvidenceAndCloseCancelsTheTimer() {
+        val reads = session.reads
+        val out = wearing(1_000).copy(leftInEar = false, rightInEar = false)
+        reads.observe(out, 1_005, false, false, true)
+        assertFalse(reads.consume(7_000))
+        reads.observe(out.copy(sampleMs = 7_010), 7_011, false, false, true)
+        assertTrue(reads.consume(7_011))
+        assertFalse(session.requestAudio(7_011, false))
+        reads.close()
+        reads.observe(open(7_020), 7_024, true, false, true)
+        assertTrue(reads.consume(7_024))
+        reads.close()
+        reads.observe(wearing(8_000), 8_000, false, true, true)
+        reads.close()
+        assertNull(reads.delayMs(9_500))
+        assertFalse(reads.consume(9_500))
+    }
+
     @Test fun pixelTimeoutNeedsFreshEvidenceAndTheOldIdleTimerCannotEndTheSecondRead() {
         val reads = session.reads
         // Relative to the 23:27:59.161 read. The Pixel dropped the second socket at +15006.
@@ -289,7 +403,9 @@ class ProximityConnectionPolicyTest {
         reads.observe(scan, 2_202, opening = false, worn = worn, visible = false)
         assertTrue(session.mayRequestAudio(pending, 2_202))
         assertTrue(session.requestAudio(2_202, false))
-        assertTrue(reads.consume(2_202))
+        assertFalse(reads.consume(2_202))
+        assertEquals(1_500L, reads.delayMs(2_202))
+        // A real link immediately bypasses the fallback delay.
         reads.started(2_202)
         session.observeWear(wearing(2_700), 2_707)
         reads.ended(2_720)
