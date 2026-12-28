@@ -31,6 +31,7 @@ import com.podspaw.protocol.PairingModels
 import com.podspaw.protocol.PacketWriteOutcome
 import com.podspaw.protocol.acceptsReport
 import com.podspaw.protocol.advertisedModel
+import com.podspaw.protocol.forProduct
 import com.podspaw.protocol.ReaderModels
 import com.podspaw.protocol.StemPressBudType
 import com.podspaw.protocol.StemPressType
@@ -1000,10 +1001,11 @@ object PodsRepository {
     }
 
     @Synchronized
-    fun onBleProximityUpdate(status: BleProximityStatus, discover: Boolean = false) {
+    fun onBleProximityUpdate(scan: BleProximityStatus, discover: Boolean = false) {
         val current = state.value
-        if (current.previewDemoMode || current.deviceAddress != null && !status.address.equals(current.deviceAddress, true)
+        if (current.previewDemoMode || current.deviceAddress != null && !scan.address.equals(current.deviceAddress, true)
         ) return
+        val status = scan.forProduct(current.timingModel)
         val links = current.links
         val now = elapsedMs()
         val known = status.lidReliable && !status.delayed && !current.isConfirmedMax

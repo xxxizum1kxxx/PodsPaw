@@ -150,6 +150,29 @@ object AppleProximityDecoder {
     }
 }
 
+/**
+ * A Max reports one headset. LibrePods' headset reader takes the first available level
+ * with its own charging bit. Discard the fields that describe a pair of earbuds and a lid.
+ * A recognized advertisement may narrow this observation but cannot grant product authority.
+ */
+internal fun BleProximityStatus.forProduct(product: AirPodsModelSpec?): BleProximityStatus {
+    if ((product ?: advertisedModel(modelName))?.formFactor != AirPodsFormFactor.MAX) return this
+    if (rightBattery == null && caseBattery == null && !rightCharging && !caseCharging &&
+        !lidReliable && !lidOpen && !leftInEar && !rightInEar && !caseFromCache
+    ) return this
+    val level = leftBattery ?: rightBattery ?: caseBattery.takeUnless { caseFromCache }
+    val charging = when {
+        leftBattery != null -> leftCharging
+        rightBattery != null -> rightCharging
+        else -> level != null && caseCharging
+    }
+    return copy(
+        leftBattery = level, leftCharging = charging,
+        rightBattery = null, rightCharging = false, caseBattery = null, caseCharging = false,
+        caseFromCache = false, lidReliable = false, lidOpen = false, leftInEar = false, rightInEar = false,
+    )
+}
+
 /** A late scan can supply battery evidence, never a lid transition or a wear event. */
 internal fun BleProximityStatus.atDelivery(now: Long): BleProximityStatus? {
     val stamp = sampleMs ?: return null

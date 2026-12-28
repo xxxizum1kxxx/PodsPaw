@@ -11,6 +11,7 @@ import com.podspaw.protocol.ReadPublication
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.atDelivery
+import com.podspaw.protocol.forProduct
 import com.podspaw.service.mayProbeOnReturn
 import com.podspaw.service.mayRequestAudio
 import org.junit.Assert.*
@@ -29,6 +30,30 @@ class ProximityConnectionPolicyTest {
         leftInEar = true, rightInEar = true, lidOpen = false, exactPrecision = true,
         lidReliable = false, sampleMs = time,
     )
+
+    @Test fun aHeadsetAdvertisementAloneCanOnlyNarrowTheAvailableSignals() {
+        val raw = wearing(1_000).copy(modelName = "AirPods Max 2", lidOpen = true, lidReliable = true)
+        val single = raw.forProduct(null)
+        assertTrue(single.hasLiveReading)
+        assertEquals(96, single.leftBattery)
+        assertNull(single.rightBattery)
+        assertFalse(single.lidReliable || single.lidOpen || single.leftInEar || single.rightInEar)
+        assertFalse(session.observeWear(single, 1_000))
+        assertSame(single, single.forProduct(AirPodsModels.AirPodsMax2))
+        assertSame(raw, raw.forProduct(AirPodsModels.AirPodsPro3))
+        val ordinary = wearing(1_010)
+        assertSame(ordinary, ordinary.forProduct(null))
+    }
+
+    @Test fun aConfirmedHeadsetRejectsEarbudWearThatPrecededTheFirstProductReport() {
+        assertTrue(session.observeWear(wearing(1_000), 1_000))
+        assertTrue(session.mayRequestAudio(pending, 1_001))
+        val headset = pending.copy(model = AirPodsModels.AirPodsMax2, modelEvidence = ModelEvidence.DIRECT,
+            aacpConnected = true)
+        assertFalse(session.mayRequestAudio(headset, 1_002))
+        session.begin("A", pressedAt = 1_003)
+        assertTrue(session.mayRequestAudio(headset, 1_004))
+    }
 
     @Test fun silentDirectInCaseReportVetoesQueuedAudioEvenBeforeTheMainThreadPublishesIt() {
         val reader = ReadPublication()

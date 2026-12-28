@@ -50,6 +50,7 @@ import com.podspaw.protocol.BluetoothEventCoordinator
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.atDelivery
+import com.podspaw.protocol.forProduct
 import com.podspaw.protocol.isClassicAcl
 import com.podspaw.protocol.ListeningMode
 import kotlinx.coroutines.CoroutineScope
@@ -82,14 +83,15 @@ internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long, rea
     if (readerInside || suppressed || target == null || target != state.deviceAddress ||
         state.previewDemoMode || state.links.caseDismissed
     ) return false
+    val wear = !state.isConfirmedMax && hasRecentWear(now)
     return when (state.links.position) {
         BudPosition.INSIDE -> false
         // The reader can publish OUTSIDE just before its main-thread position callback.
         // Keep a pending wear request valid across that handoff, without granting another one.
         // A later [in case, missing] report can retain OUTSIDE for display only.
         BudPosition.OUTSIDE -> manualActive(now) || state.aacpConnected &&
-            ((outside && state.earDetection.reportsOutside) || hasRecentWear(now))
-        BudPosition.UNKNOWN -> manualActive(now) || hasRecentWear(now)
+            ((outside && state.earDetection.reportsOutside) || wear)
+        BudPosition.UNKNOWN -> manualActive(now) || wear
     }
 }
 
@@ -459,10 +461,12 @@ class PodsService : Service() {
         val sample = scan.sampleMs ?: return trace("undated")
         if (!session.isCurrentSample(ticket, sample)) return trace("oldSession")
         val now = SystemClock.elapsedRealtime()
-        val status = scan.atDelivery(now) ?: return trace("expiredAtDelivery")
+        val currentSample = scan.atDelivery(now) ?: return trace("expiredAtDelivery")
         expireManualReconnect(now)
         val before = PodsRepository.state.value
-        if (session.target != null && session.target != status.address) return trace("otherDevice")
+        if (session.target != null && session.target != scan.address) return trace("otherDevice")
+        val product = PodsRepository.timingModelFor(scan.address)
+        val status = currentSample.forProduct(product)
         // The deferred foreground check has received an actual scan. Normal read budgets now apply.
         foregroundScan.clear()
         if (status.delayed && before.deviceAddress == status.address && before.links.caseDismissed) {
@@ -474,7 +478,7 @@ class PodsService : Service() {
             )
         ) return trace("ignoredLateHint")
         val device = resolveDevice(status.address) ?: return trace("unresolved")
-        val hasCase = PodsRepository.timingModelFor(status.address)?.formFactor != AirPodsFormFactor.MAX
+        val hasCase = product?.formFactor != AirPodsFormFactor.MAX
         if (session.suppressed) {
             if (!hasCase || !status.lidReliable || !session.observeLid(status.lidOpen)) return trace("suppressed")
             session.invalidate()

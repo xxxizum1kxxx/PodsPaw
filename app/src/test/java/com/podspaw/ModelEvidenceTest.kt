@@ -39,6 +39,29 @@ class ModelEvidenceTest {
         false, false, true, true, sampleMs = repo.elapsedMs(),
     )
 
+    @Test fun aSingleHeadsetReadingCanOccupyAnyLiveBatteryFieldWithoutCreatingACase() {
+        repo.selectTarget(a, "Headphones")
+        repo.updateLinks { it.copy(sessionId = 1) }
+        repo.onConnected("Headphones", a, pro2, confirmedData = true)
+        report("A3454")
+        val sample = advertisement(a).copy(
+            leftBattery = null, rightBattery = null, caseBattery = 79, caseCharging = true,
+            leftCharging = false, rightCharging = false, lidOpen = true,
+        )
+        repo.onBleProximityUpdate(sample)
+        assertEquals(79, state.displayLeftBattery.level)
+        assertTrue(state.displayLeftBattery.isCharging)
+        assertFalse(state.caseBattery.isAvailable || state.links.lidKnown || state.links.caseOpenHint)
+        repo.onBleProximityUpdate(sample.copy(caseFromCache = true, caseBattery = 10))
+        assertEquals(79, state.displayLeftBattery.level)
+        repo.onBleProximityUpdate(sample.copy(leftBattery = null, rightBattery = 0))
+        assertEquals(0, state.displayLeftBattery.level)
+        assertTrue(state.displayLeftBattery.isAvailable)
+        assertFalse(state.displayLeftBattery.isCharging || state.rightBattery.isAvailable)
+        repo.onBleProximityUpdate(sample.copy(leftBattery = 66, rightBattery = 12))
+        assertEquals(66, state.displayLeftBattery.level)
+    }
+
     @Test fun aLateMatchedAdvertisementCorrectsGenericModesAndEqWithoutGrantingProductAuthority() {
         val autoMatch = repo.autoEq.state.value.autoMatch
         val writer = repo.onSettingWrite
