@@ -386,6 +386,30 @@ class CaseLatencyTest {
         assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
     }
 
+    @Test fun anAmbiguousPacketCannotHideLevelsWhileTheOpenHintIsStillFresh() {
+        receiveData()
+        repo.onBleProximityUpdate(report(true), discover = true)
+        assertTrue(repo.hasFreshOpen(address))
+        now += 100
+        repo.onBleProximityUpdate(report(true).copy(lidReliable = false))
+        assertFalse(repo.hasFreshOpen(address))
+        pairAfterRest()
+        assertTrue(data.links.caseOpenHint)
+        assertFalse(data.caseAtRest)
+        assertTrue(data.displayLeftBattery.isAvailable)
+        assertFalse(data.mediaAvailable)
+        // A second ambiguous packet must not extend the original deadline.
+        now += 500
+        repo.onBleProximityUpdate(report(true).copy(lidReliable = false))
+        pairAfterRest() // first at +3365, second at +3530: the pair straddles the hint
+        assertFalse(data.caseAtRest)
+        repo.refreshReadings()
+        assertFalse(data.links.caseOpenHint)
+        pairAfterRest()
+        assertTrue(data.caseAtRest)
+        assertFalse(data.links.caseDismissed)
+    }
+
     @Test fun aRecentOpenCancelsTheCurrentPairButNotANewOneAfterRadioSilence() {
         receiveData()
         now += 1_200

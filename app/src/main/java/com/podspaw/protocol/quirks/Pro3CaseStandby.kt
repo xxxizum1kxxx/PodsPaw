@@ -44,19 +44,24 @@ internal class Pro3CaseStandby {
         }
     }
 
-    fun position(bothInside: Boolean, now: Long): Boolean {
+    fun position(bothInside: Boolean, now: Long, openHint: Boolean = false): Boolean {
         if (!bothInside) {
             reset()
             return false
         }
         val previous = insideAt
+        insideAt = now
+        // Either report overlapping the short open hint disqualifies the whole pair.
+        if (openHint) {
+            cancelPair()
+            return false
+        }
         val battery = chargedAt
         val recentCharge = battery != null && now - battery in 1_000L..30_000L
         val paired = recentCharge && firstAt?.let { now - it in 50L..600L } == true
         firstAt = now.takeIf {
             previous != null && now - previous >= 1_000L && recentCharge
         }
-        insideAt = now
         return paired
     }
 

@@ -1101,8 +1101,9 @@ object PodsRepository {
         val position = ear.position(before.links.position)
         val now = elapsedMs()
         val inside = ear.position() == BudPosition.INSIDE && !ear.leftInEar && !ear.rightInEar
-        val suggestStandby = standbyEvidence.position(inside, now) &&
-            AirPodsPro3Quirks.appliesTo(before.timingModel?.id) && !before.bleLidOpen && !before.caseAtRest
+        val openHint = before.bleLidOpen || openHintUntilMs?.let { it > now } == true
+        val suggestStandby = standbyEvidence.position(inside, now, openHint) &&
+            AirPodsPro3Quirks.appliesTo(before.timingModel?.id) && !before.caseAtRest
         _state.update { old ->
             val until = when {
                 !inside -> null
