@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
@@ -31,6 +32,7 @@ class HeadGestureCallController(
     private val telephonyManager = context.getSystemService(TelephonyManager::class.java)
     private val telecomManager = context.getSystemService(TelecomManager::class.java)
     private val tracking = HeadTrackingPolicy()
+    private val ringing = RingingCall()
     private var listener: TelephonyCallback? = null
 
     val isRingingArmed: Boolean get() = tracking.window?.forCall == true
@@ -63,6 +65,7 @@ class HeadGestureCallController(
     }
 
     private fun unregister() {
+        ringing.clear()
         val callback = listener ?: return
         listener = null
         runCatching { telephonyManager?.unregisterTelephonyCallback(callback) }
@@ -95,11 +98,17 @@ class HeadGestureCallController(
     }
 
     internal fun handleCallState(state: Int) {
-        when (state) {
-            TelephonyManager.CALL_STATE_RINGING -> {
-                if (callPermissionsGranted()) update(Event.RINGING) else start()
-            }
-            TelephonyManager.CALL_STATE_OFFHOOK, TelephonyManager.CALL_STATE_IDLE -> update(Event.CALL_ENDED)
+        if (!callPermissionsGranted()) {
+            start()
+            return
+        }
+        val subscription = if (state == TelephonyManager.CALL_STATE_RINGING) {
+            runCatching { telephonyManager?.subscriptionId }.getOrNull()
+        } else null
+        when (ringing.observe(state, subscription)) {
+            RingingCall.Signal.ARM -> update(Event.RINGING)
+            RingingCall.Signal.RELEASE -> update(Event.CALL_ENDED)
+            RingingCall.Signal.IGNORE -> Unit
         }
     }
 
@@ -127,9 +136,18 @@ class HeadGestureCallController(
     @Suppress("DEPRECATION")
     private fun requestCallAction(gesture: HeadGesture): Boolean {
         val telecom = telecomManager ?: return false
+        val phone = telephonyManager ?: return false
         return runCatching {
-            // Recheck the phone just before acting, since the user could have answered elsewhere.
-            if (telephonyManager?.callState != TelephonyManager.CALL_STATE_RINGING) return false
+            // Only inspect states, never phone numbers or subscriber identities. Fail closed when
+            // the line changed, the call was answered elsewhere or another line is busy.
+            val subscriptions = context.getSystemService(SubscriptionManager::class.java)
+                ?.activeSubscriptionInfoList ?: return false
+            val calls = subscriptions.associate { info ->
+                val id = info.subscriptionId
+                id to phone.createForSubscriptionId(id).callStateForSubscription
+            }
+            val mode = context.getSystemService(AudioManager::class.java)?.mode ?: return false
+            if (!ringing.canAct(phone.subscriptionId, calls, telecom.isInManagedCall, mode)) return false
             when (gesture) {
                 HeadGesture.NOD_YES -> {
                     telecom.acceptRingingCall()
@@ -138,7 +156,7 @@ class HeadGestureCallController(
                 HeadGesture.SHAKE_NO -> telecom.endCall()
             }
         }.onFailure { t ->
-            DiagnosticsLog.log("Head", "Telecom call action failed: ${t.message}")
+            DiagnosticsLog.log("Head", "Telecom call action failed: ${t.javaClass.simpleName}")
         }.getOrDefault(false)
     }
 
