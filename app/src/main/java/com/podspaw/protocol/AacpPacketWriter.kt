@@ -9,6 +9,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import java.io.OutputStream
 
+/** WRITTEN means local write and flush completed. Only a device report proves the setting took effect. */
+internal enum class PacketWriteOutcome { NOT_SENT, UNCERTAIN, WRITTEN }
+
 /**
  * Bounded, FIFO-serialized outbound packet writer for an AACP Bluetooth socket.
  *
@@ -24,12 +27,12 @@ class AacpPacketWriter(
 ) {
     private class Packet(
         val bytes: ByteArray,
-        val onFailure: (() -> Unit)?,
+        val completion: ((PacketWriteOutcome) -> Unit)?,
         val stillValid: (() -> Boolean)?,
     ) {
-        fun fail() {
+        fun complete(result: PacketWriteOutcome) {
             // Channel cancellation and overflow require a non-throwing handler.
-            onFailure?.let { runCatching(it) }
+            completion?.let { runCatching { it(result) } }
         }
     }
 
@@ -45,32 +48,36 @@ class AacpPacketWriter(
     val isAttached: Boolean
         get() = activeSession != null
 
-    fun attach(output: OutputStream, generation: Long = 0L) {
+    fun attach(output: OutputStream, generation: Long = 0L, onStreamFailure: (() -> Unit)? = null) {
         val channel = Channel<Packet>(
             capacity = capacity,
             onBufferOverflow = BufferOverflow.DROP_OLDEST,
-            onUndeliveredElement = Packet::fail,
+            onUndeliveredElement = { it.complete(PacketWriteOutcome.NOT_SENT) },
         )
         lateinit var newSession: WriterSession
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 for (packet in channel) {
                     // Once dequeued, this item is no longer covered by onUndeliveredElement.
+                    if (activeSession !== newSession || runCatching { packet.stillValid?.invoke() }.getOrDefault(false) == false) {
+                        packet.complete(PacketWriteOutcome.NOT_SENT)
+                        continue
+                    }
                     try {
-                        if (activeSession !== newSession || packet.stillValid?.invoke() == false) {
-                            packet.fail()
-                            continue
-                        }
                         output.write(packet.bytes)
                         output.flush()
                     } catch (t: Throwable) {
-                        packet.fail()
+                        // write() may have sent a prefix. Never infer a rollback from this exception.
+                        packet.complete(PacketWriteOutcome.UNCERTAIN)
                         throw t
                     }
+                    packet.complete(PacketWriteOutcome.WRITTEN)
                 }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
+                // Close only the failing stream. A concurrent replacement owns a different socket.
+                if (activeSession === newSession) onStreamFailure?.let { runCatching(it) }
                 onWriteError(t)
             }
         }
@@ -103,10 +110,20 @@ class AacpPacketWriter(
         generation: Long? = null,
         onFailure: (() -> Unit)? = null,
         stillValid: (() -> Boolean)? = null,
+    ): Boolean = enqueueTracked(packet, generation, onFailure?.let { failed ->
+        { outcome -> if (outcome != PacketWriteOutcome.WRITTEN) failed() }
+    }, stillValid)
+
+    /** Rejection returns false without invoking completion. Accepted packets report a single outcome. */
+    internal fun enqueueTracked(
+        packet: ByteArray,
+        generation: Long?,
+        completion: ((PacketWriteOutcome) -> Unit)?,
+        stillValid: (() -> Boolean)? = null,
     ): Boolean {
         val session = activeSession ?: return false
         if (generation != null && generation != session.generation) return false
-        return session.channel.trySend(Packet(packet.copyOf(), onFailure, stillValid)).isSuccess
+        return session.channel.trySend(Packet(packet.copyOf(), completion, stillValid)).isSuccess
     }
 
     fun detach() {

@@ -440,7 +440,7 @@ class BluetoothAacpClient(
                     return false
                 }
                 aacpOut = out
-                packetWriter.attach(out, sessionToken)
+                packetWriter.attach(out, sessionToken) { sock.close() }
                 proximityKeys.clear()
             }
             if (sessionToken != activeSessionToken) return false
