@@ -9,7 +9,6 @@ import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.ParcelUuid
-import android.util.Log
 import androidx.core.content.ContextCompat
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
@@ -371,24 +370,18 @@ class BluetoothAacpClient(
         onFailure: (() -> Unit)? = null,
         stillValid: (() -> Boolean)? = null,
     ): Boolean {
-        if (packet.size >= 5 && packet[0] == AacpOpcodes.HEADER_BYTE_0) {
+        if (DiagnosticsLog.isEnabled && packet.size >= 5 && packet[0] == AacpOpcodes.HEADER_BYTE_0) {
             when (val opcode = packet[4]) {
                 AacpOpcodes.CONTROL_COMMAND -> {
                     val cmdByte = if (packet.size >= 7) packet[6] else 0
                     val cmdName = if (packet.size >= 7) ControlCommandId.fromCode(cmdByte)?.name ?: "UNKNOWN" else "SHORT"
-                    Log.d(
-                        "PodsPawAACP",
-                        "Queue CONTROL_COMMAND $cmdName (0x${(cmdByte.toInt() and 0xFF).toString(16)})",
-                    )
+                    DiagnosticsLog.traceAacp { "Queue CONTROL_COMMAND $cmdName (0x${(cmdByte.toInt() and 0xFF).toString(16)})" }
                 }
                 AacpOpcodes.HEAD_TRACKING -> {
-                    Log.d("PodsPawAACP", "Queue HEAD_TRACKING (${packet.size}B)")
+                    DiagnosticsLog.traceAacp { "Queue HEAD_TRACKING (${packet.size}B)" }
                 }
                 else -> {
-                    Log.d(
-                        "PodsPawAACP",
-                        "Queue opcode=0x%02X (${packet.size}B)".format(opcode),
-                    )
+                    DiagnosticsLog.traceAacp { "Queue opcode=0x%02X (${packet.size}B)".format(opcode) }
                 }
             }
         }
@@ -603,7 +596,7 @@ class BluetoothAacpClient(
                     val inside = ear.leftInCase && ear.rightInCase
                     publication.position(outside, inside)
                     val resolved = resolvePosition(ear)
-                    DiagnosticsLog.log("AACP", "position=$resolved outside=$outside")
+                    if (DiagnosticsLog.isEnabled) DiagnosticsLog.log("AACP", "position=$resolved outside=$outside")
                     if (outside) requestedSilentProbe = false
                     applyPosition(resolved)
                     if (!sessionVisible && (ear.leftKnown || ear.rightKnown)) confirmReply()
@@ -622,10 +615,7 @@ class BluetoothAacpClient(
                     return
                 }
                 confirmReply()
-                Log.d(
-                    "PodsPawAACP",
-                    "RX CONTROL_COMMAND ${cmd.identifier} (0x${(cmd.rawId.toInt() and 0xFF).toString(16)})",
-                )
+                DiagnosticsLog.traceAacp { "RX CONTROL_COMMAND ${cmd.identifier} (0x${(cmd.rawId.toInt() and 0xFF).toString(16)})" }
                 if (sessionVisible) {
                     PodsRepository.applyRemoteControlCommand(cmd.identifier, cmd.value)
                 } else {
@@ -634,7 +624,7 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.INFORMATION -> {
-                Log.d("PodsPawAACP", "RX INFORMATION (${frame.size}B)")
+                DiagnosticsLog.traceAacp { "RX INFORMATION (${frame.size}B)" }
                 AacpPacketCodec.decodeInformationPacket(frame)?.let { info ->
                     if (info.modelNumber.isNotBlank()) confirmReply()
                     if (sessionVisible) {
@@ -660,18 +650,15 @@ class BluetoothAacpClient(
 
             AacpOpcodes.HEAD_TRACKING -> {
                 if (!headTrackingActive || !AacpPacketCodec.isHeadTrackingSensorFrame(frame) || frame.size !in 70..96) {
-                    if (headTrackingDebugLogged < 5) {
+                    if (DiagnosticsLog.isEnabled && headTrackingDebugLogged < 5) {
                         headTrackingDebugLogged++
-                        Log.d(
-                            "PodsPawAACP",
-                            "RX HEAD_TRACKING meta/ignored (active=$headTrackingActive, ${frame.size}B)",
-                        )
+                        DiagnosticsLog.traceAacp { "RX HEAD_TRACKING meta/ignored (active=$headTrackingActive, ${frame.size}B)" }
                     }
                     return
                 }
-                if (headTrackingDebugLogged < 5) {
+                if (DiagnosticsLog.isEnabled && headTrackingDebugLogged < 5) {
                     headTrackingDebugLogged++
-                    Log.d("PodsPawAACP", "RX HEAD_TRACKING sensor (${frame.size}B)")
+                    DiagnosticsLog.traceAacp { "RX HEAD_TRACKING sensor (${frame.size}B)" }
                 }
                 headEngine.processPacket(frame)?.let { sample ->
                     headTrackingSensorPackets++
@@ -680,7 +667,7 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.CUSTOM_EQ -> {
-                Log.d("PodsPawAACP", "RX CUSTOM_EQ (${frame.size}B)")
+                DiagnosticsLog.traceAacp { "RX CUSTOM_EQ (${frame.size}B)" }
                 HardwareCustomEq.fromPacket(frame)?.let { eq ->
                     if (sessionVisible) {
                         PodsRepository.updateHardwareEq(eq, fromRemote = true)
@@ -692,7 +679,7 @@ class BluetoothAacpClient(
 
             AacpOpcodes.CONVERSATION_AWARENESS -> {
                 val status = AacpPacketCodec.decodeConversationAwareness(frame) ?: return
-                Log.d("PodsPawAACP", "RX CONVERSATION_AWARENESS (${frame.size}B) status=$status")
+                DiagnosticsLog.traceAacp { "RX CONVERSATION_AWARENESS (${frame.size}B) status=$status" }
                 if (sessionVisible && PodsRepository.state.value.mediaAvailable) {
                     DiagnosticsLog.log("CA", "Conversation awareness status=$status")
                     onConversationAwareness?.invoke(status)
@@ -700,7 +687,7 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.STEM_PRESS -> {
-                Log.d("PodsPawAACP", "RX STEM_PRESS (${frame.size}B)")
+                DiagnosticsLog.traceAacp { "RX STEM_PRESS (${frame.size}B)" }
                 if (!sessionVisible || !PodsRepository.state.value.mediaAvailable) return
                 val parsed = AacpPacketCodec.decodeStemPress(frame) ?: return
                 DiagnosticsLog.log("Stem", "Stem press ${parsed.first} on ${parsed.second}")
@@ -708,18 +695,14 @@ class BluetoothAacpClient(
             }
 
             AacpOpcodes.FEATURES_ACK -> {
-                Log.d("PodsPawAACP", "RX FEATURES_ACK 0x2B (${frame.size}B)")
+                DiagnosticsLog.traceAacp { "RX FEATURES_ACK 0x2B (${frame.size}B)" }
             }
 
             AacpOpcodes.HOST_CAPABILITIES_RSP -> {
-                Log.d("PodsPawAACP", "RX HOST_CAPABILITIES_RSP 0x4E (${frame.size}B)")
+                DiagnosticsLog.traceAacp { "RX HOST_CAPABILITIES_RSP 0x4E (${frame.size}B)" }
             }
 
             else -> {
-                Log.d(
-                    "PodsPawAACP",
-                    "RX UNHANDLED 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B)",
-                )
                 DiagnosticsLog.log("AACP", "Unhandled opcode 0x${(opcode.toInt() and 0xFF).toString(16)} (${frame.size}B)")
             }
         }

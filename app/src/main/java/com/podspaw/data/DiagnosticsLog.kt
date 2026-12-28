@@ -33,6 +33,12 @@ object DiagnosticsLog {
         enabled = value
     }
 
+    /** Verbose protocol metadata for adb. Keep packet traces out of the small in-app ring buffer. */
+    internal inline fun traceAacp(message: () -> String) {
+        if (!isEnabled) return
+        runCatching { Log.d("PodsPawAACP", message()) }
+    }
+
     @Synchronized
     fun log(tag: String, message: String) {
         if (!enabled) return

@@ -10,6 +10,17 @@ import org.junit.Before
 import org.junit.Test
 
 class DiagnosticsLogTest {
+    @Test fun protocolTracingIsLazyAndFollowsTheSameSwitchAsTheInAppLog() {
+        var traces = 0
+        DiagnosticsLog.setEnabled(false)
+        DiagnosticsLog.traceAacp { "trace ${++traces}" }
+        assertEquals(0, traces)
+        DiagnosticsLog.setEnabled(true)
+        DiagnosticsLog.traceAacp { "trace ${++traces}" }
+        assertEquals(1, traces)
+        assertTrue(DiagnosticsLog.lines.value.isEmpty())
+    }
+
 
     @Before
     fun setUp() {
