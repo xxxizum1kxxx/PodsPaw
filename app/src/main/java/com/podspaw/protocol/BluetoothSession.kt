@@ -22,6 +22,8 @@ internal class BluetoothSession {
     private var startedAt: Long? = null
     private var systemMusic: Pair<String, Long>? = null
     private var watchingSystemMusic = false
+    // Retained only to respect a route release if the data channel disappears first.
+    private var usedWhileMusicConnected = false
     var musicReleased = false
         private set
     private var failedAt: Long? = null
@@ -50,6 +52,7 @@ internal class BluetoothSession {
         if (stopAutomatic) sawClose = false
         manual = false
         outside = false
+        usedWhileMusicConnected = false
         musicReleased = false
         resetAudio()
         if (!stopAutomatic) {
@@ -106,6 +109,7 @@ internal class BluetoothSession {
         if (out || bothInside) wear.clear()
         if (bothInside) {
             outside = false
+            usedWhileMusicConnected = false
             musicReleased = false
             // Returning to the case ends the user's earlier connect attempt, including late callbacks.
             manual = false
@@ -203,9 +207,17 @@ internal class BluetoothSession {
         if (old?.first != address || now - old.second !in 0..SYSTEM_ATTEMPT_MS) systemMusic = address to now
     }
 
+    /** Called only with a confirmed music profile. Past use is a veto, never a request signal. */
+    fun musicConnected(now: Long, reportedOutside: Boolean = false) {
+        if (suppressed || target == null) return
+        musicReleased = false
+        if (outside || reportedOutside || hasRecentWear(now)) usedWhileMusicConnected = true
+    }
+
     /** Don't reclaim an established route on repeated reports of the same removal from the case. */
     fun releasedBySystem(now: Long, reportedOutside: Boolean = false) {
-        if (!manual && (outside || reportedOutside || hasRecentWear(now))) musicReleased = true
+        if (!manual && (usedWhileMusicConnected || outside || reportedOutside || hasRecentWear(now))) musicReleased = true
+        usedWhileMusicConnected = false
         resetAudio()
     }
 

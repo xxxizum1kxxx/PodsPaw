@@ -564,6 +564,7 @@ class PodsService : Service() {
         if (music) {
             audioJob?.cancel()
             audioBlocked = false
+            session.musicConnected(SystemClock.elapsedRealtime(), previous.position == BudPosition.OUTSIDE)
             session.resetAudio()
             if (PodsRepository.state.value.aacpConnected) cancelManualReconnectTimeout()
             evaluateAudioRoute()
@@ -595,8 +596,13 @@ class PodsService : Service() {
     )
 
     private fun ensureAudio(device: BluetoothDevice) {
-        if (!mayRequestAudio() || !enabled() || audioBlocked || PodsRepository.state.value.links.music) return
+        if (!mayRequestAudio() || !enabled() || audioBlocked) return
         val now = SystemClock.elapsedRealtime()
+        if (PodsRepository.state.value.links.music) {
+            // Android may have connected before the first use report.
+            session.musicConnected(now)
+            return
+        }
         val pending = session.observeSystemMusic(now)
         if (pending != null) {
             // Handler delays pause in deep sleep. A fresh report can reach us before the timer.

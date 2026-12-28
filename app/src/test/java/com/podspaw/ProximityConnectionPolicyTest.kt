@@ -180,6 +180,21 @@ class ProximityConnectionPolicyTest {
         assertTrue(session.requestAudio(12_000, false))
     }
 
+    @Test fun musicFirstWearCannotBeReusedAsAuthorityWhenTheSystemReleasesMuchLater() {
+        session.musicConnected(50)
+        assertTrue(session.observeWear(wearing(100), 100))
+        session.musicConnected(100)
+        assertFalse(session.hasRecentWear(10_000))
+        assertFalse(session.requestAudio(10_000, false))
+        session.releasedBySystem(12_000)
+        assertTrue(session.musicReleased)
+        assertTrue(session.observeWear(wearing(12_500), 12_500))
+        assertFalse(session.requestAudio(12_500, false))
+        session.onPosition(false, true)
+        session.onPosition(true, false)
+        assertTrue(session.requestAudio(13_000, false))
+    }
+
     @Test fun pixelLongSystemConnectionReservesOneRetryUntilFailure() {
         // 23:56:34.527 requested, still connecting at +4s, failure at +15.097s.
         val time = 10_000L

@@ -122,6 +122,47 @@ class SystemAudioConnectTest {
         assertTrue(s.requestAudio(103, false))
     }
 
+    @Test fun losingDataBeforeTheEstablishedMusicProfileStillHonorsTheRelease() {
+        for (readerFirst in listOf(false, true)) {
+            val session = BluetoothSession()
+            session.begin("A")
+            session.onPosition(true, false)
+            session.musicConnected(1_000)
+            if (readerFirst) session.endReading(1_100)
+            if (readerFirst) assertFalse(session.requestAudio(1_101, false))
+            session.releasedBySystem(1_200)
+            if (!readerFirst) session.endReading(1_300)
+            assertTrue(session.musicReleased)
+            session.onPosition(true, false)
+            assertFalse(session.requestAudio(1_500, false))
+            session.onPosition(false, true)
+            session.onPosition(true, false)
+            assertTrue(session.requestAudio(1_550, false))
+        }
+    }
+
+    @Test fun inCaseMusicAndAnEarlierFailedReadNeverBlockTheFirstRealRemoval() {
+        for (use in listOf("noUse", "readWithoutMusic", "returned", "otherTarget", "manual")) {
+            val session = BluetoothSession()
+            session.begin("A")
+            if (use != "noUse") {
+                session.onPosition(true, false)
+                if (use != "readWithoutMusic") session.musicConnected(10)
+                session.endReading(20)
+                when (use) {
+                    "returned" -> session.onPosition(false, true)
+                    "otherTarget" -> session.begin("B")
+                    "manual" -> { session.begin("A", user = true); session.finishManual() }
+                }
+            }
+            session.musicConnected(100)
+            session.releasedBySystem(200)
+            assertFalse(use, session.musicReleased)
+            session.onPosition(true, false)
+            assertTrue(use, session.requestAudio(300, false))
+        }
+    }
+
     @Test fun repeatedOutsideReportsCannotUndoTheSystemReleasingAnEstablishedProfile() {
         for (manual in listOf(true, false)) {
             val s = BluetoothSession()
