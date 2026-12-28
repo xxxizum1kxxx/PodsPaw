@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Silence, a late packet or just one charging bud cannot dismiss the case. */
 internal fun BleProximityStatus.closedWithBudsInside(position: BudPosition): Boolean =
@@ -172,15 +173,24 @@ object PodsRepository {
         settingRequest = null
     }
 
-    private fun writeListening(packet: ByteArray, valid: () -> Boolean, failed: () -> Unit) {
+    private fun writeListening(
+        packet: ByteArray,
+        valid: () -> Boolean,
+        failed: () -> Unit,
+        flushed: (() -> Unit)? = null,
+    ) {
         val write = onSettingWrite
-        val accepted = when {
-            !valid() -> false
-            write != null -> write(packet, readGeneration, { outcome ->
-                if (outcome != PacketWriteOutcome.WRITTEN) listeningScope.launch { failed() }
-            }, valid)
-            else -> readGeneration == 0L && onSendAacpPacket?.invoke(packet) != null
+        if (write == null) {
+            if (readGeneration == 0L && valid() && onSendAacpPacket?.invoke(packet) != null) flushed?.invoke()
+            else failed()
+            return
         }
+        // The worker checks eligibility after earlier packets have finished. Never block the
+        // sender waiting for a repository callback that could still be on the dispatcher.
+        val accepted = write(packet, readGeneration, { outcome ->
+            if (outcome == PacketWriteOutcome.WRITTEN) flushed?.invoke()
+            else listeningScope.launch { failed() }
+        }, valid)
         if (!accepted) failed()
     }
 
@@ -217,10 +227,16 @@ object PodsRepository {
         DiagnosticsLog.log("Listening", "Request $mode restriction=${current.ancRestriction}")
         val valid = { modeRequest === request && state.value.canRequestMode(mode) }
         val failed = { failMode(request) }
+        val packet = AacpPacketCodec.encodeListeningMode(mode)
         if (mode == ListeningMode.OFF) {
-            writeListening(AacpPacketCodec.encodeAllowOffOption(true), valid, failed)
+            // Overflow can evict just the prerequisite. Its failure handler may run too late
+            // to cancel the second packet, so require positive local completion in the FIFO.
+            val allowed = AtomicBoolean(false)
+            writeListening(AacpPacketCodec.encodeAllowOffOption(true), valid, failed) { allowed.set(true) }
+            if (modeRequest === request) writeListening(packet, { allowed.get() && valid() }, failed)
+        } else {
+            writeListening(packet, valid, failed)
         }
-        if (modeRequest === request) writeListening(AacpPacketCodec.encodeListeningMode(mode), valid, failed)
         notifyObserver()
     }
 

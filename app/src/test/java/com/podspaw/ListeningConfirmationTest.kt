@@ -7,6 +7,8 @@ import com.podspaw.data.canRequestMode
 import com.podspaw.data.dashboardMode
 import com.podspaw.data.nextListeningMode
 import com.podspaw.data.visibleMode
+import com.podspaw.protocol.AacpPacketCodec
+import com.podspaw.protocol.AacpPacketWriter
 import com.podspaw.protocol.AirPodsDeviceInfo
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.ControlCommandId
@@ -21,6 +23,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.ByteArrayOutputStream
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ListeningConfirmationTest {
@@ -30,6 +33,7 @@ class ListeningConfirmationTest {
     private val both = EarDetectionState(leftInEar = true, rightInEar = true)
     private val single = EarDetectionState(leftInCase = true, rightInEar = true)
     private val failures = mutableListOf<() -> Unit>()
+    private val completions = mutableListOf<(PacketWriteOutcome) -> Unit>()
     private val checks = mutableListOf<() -> Boolean>()
     private fun report(mode: ListeningMode) = repo.setListeningMode(mode, fromRemote = true)
 
@@ -43,6 +47,7 @@ class ListeningConfirmationTest {
             repo.onSettingWrite = { _, generation, done, valid ->
                 assertEquals(17L, generation)
                 failures += { done(PacketWriteOutcome.NOT_SENT) }
+                completions += done
                 checks += valid
                 true
             }
@@ -80,6 +85,47 @@ class ListeningConfirmationTest {
         failures.single()()
         advanceTimeBy(2_001)
         assertNull(sync.oneBudIssue)
+    }
+
+    @Test fun droppingAllowOffFromTheQueueCannotSendOffOnItsOwn() = trial {
+        repo.hydrateLocalControls(headGestures = true, allowOffListeningMode = true)
+        for (capacity in 1..2) {
+            val writer = AacpPacketWriter(backgroundScope, capacity)
+            val output = ByteArrayOutputStream()
+            writer.attach(output, 17)
+            repo.onSettingWrite = writer::enqueueTracked
+            repo.setListeningMode(OFF)
+            runCurrent()
+            if (capacity == 1) {
+                assertEquals(0, output.size())
+                assertEquals(ListeningIssue.FAILED, sync.modeIssue)
+                assertNull(sync.pendingMode)
+            } else {
+                assertArrayEquals(
+                    AacpPacketCodec.encodeAllowOffOption(true) + AacpPacketCodec.encodeListeningMode(OFF),
+                    output.toByteArray(),
+                )
+                assertEquals(OFF, sync.pendingMode)
+                assertEquals(TRANSPARENCY, state.listeningMode)
+                report(OFF)
+                advanceTimeBy(151)
+                assertEquals(OFF, state.listeningMode)
+                assertNull(sync.modeIssue)
+            }
+            writer.detach()
+        }
+    }
+
+    @Test fun anUncertainPermissionWriteNeverReleasesTheQueuedOffCommand() = trial {
+        repo.hydrateLocalControls(headGestures = true, allowOffListeningMode = true)
+        repo.setListeningMode(OFF)
+        assertTrue(checks.first()())
+        assertFalse(checks.last()())
+        completions.first()(PacketWriteOutcome.UNCERTAIN)
+        assertFalse(checks.last()())
+        runCurrent()
+        assertEquals(ListeningIssue.FAILED, sync.modeIssue)
+        assertNull(sync.pendingMode)
     }
 
     @Test fun offDisabledBeforeTheWriteCancelsBothPacketsEvenIfEnabledAgain() = trial {
@@ -212,10 +258,15 @@ class ListeningConfirmationTest {
             repo.setListeningMode(mode)
             val writes = checks.drop(start)
             assertEquals(if (mode == OFF) 2 else 1, writes.size)
+            if (mode == OFF) {
+                assertTrue(writes.first()())
+                assertFalse(writes.last()())
+                completions[start](PacketWriteOutcome.WRITTEN)
+            }
             assertTrue(writes.all { it() })
             repo.updateEarDetection(single)
             assertTrue(writes.none { it() })
-            failures.drop(start).forEach { it() }
+            failures.last()()
             advanceTimeBy(2100)
             assertNull(sync.pendingMode)
             assertNull(sync.modeIssue)
