@@ -364,6 +364,18 @@ private fun ControlsPhoneDarkZhPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
 }
 
+@Preview(name = "Pro 1 cycle without Off", widthDp = 360, heightDp = 800, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun ControlsTwoModesPreview() {
+    val current = sampleConnectedState()
+    PreviewShell(current.copy(
+        deviceName = "AirPods Pro",
+        model = AirPodsModels.AirPodsPro1,
+        modelNumber = "A2084",
+        controls = current.controls.copy(allowOffListeningMode = false),
+    ), dark = false, sub = SubDestination.CONTROLS)
+}
+
 @Preview(name = "Settings Phone ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun SettingsPhoneZhPreview() {

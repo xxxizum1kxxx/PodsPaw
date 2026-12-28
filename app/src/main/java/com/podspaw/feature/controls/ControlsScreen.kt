@@ -348,9 +348,10 @@ private fun ControlsAndGesturesGroup(
     val switches = rememberPodsSlice(PodsUiState::toAccessibilitySwitchesSlice)
     val visibility = controlsVisibilityFor(switches.model)
 
-    val cycleBits = remember(visibility.showCycleAdaptive) {
+    val target = rememberControlTarget()
+    val cycleBits = remember(visibility.showCycleAdaptive, switches.allowOffListeningMode) {
         buildList {
-            add(0)
+            if (switches.allowOffListeningMode) add(0)
             add(1)
             add(2)
             if (visibility.showCycleAdaptive) add(3)
@@ -391,15 +392,10 @@ private fun ControlsAndGesturesGroup(
                     items = cycleItems,
                     onToggle = { listIdx ->
                         val bit = cycleBits[listIdx]
-                        PodsRepository.updateControls {
-                            val next = it.listeningCycleMask xor (1 shl bit)
-                            it.copy(
-                                listeningCycleMask = if (Integer.bitCount(next and 0x0F) < 2) {
-                                    it.listeningCycleMask
-                                } else {
-                                    next
-                                },
-                            )
+                        PodsRepository.editIfCurrent(target) {
+                            PodsRepository.updateControls {
+                                it.copy(listeningCycleMask = it.listeningCycleMask xor (1 shl bit))
+                            }
                         }
                     },
                     shape = groupedRowShape(idx, count),
