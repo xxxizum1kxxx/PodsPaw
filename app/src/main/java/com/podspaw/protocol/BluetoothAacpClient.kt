@@ -131,6 +131,7 @@ class BluetoothAacpClient(
 
         @SuppressLint("MissingPermission")
         fun isAirPodsDevice(device: BluetoothDevice): Boolean {
+            if (PodsRepository.timingModelFor(device.address) != null) return true
             val uuids = runCatching { device.uuids?.mapNotNull { it.uuid } }.getOrNull()
             val name = runCatching { device.name }.getOrNull()
             return isAirPodsCandidate(name = name, uuids = uuids)

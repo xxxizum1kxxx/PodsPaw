@@ -51,6 +51,7 @@ import com.podspaw.protocol.BluetoothEventCoordinator
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.atDelivery
+import com.podspaw.protocol.isClassicAcl
 import com.podspaw.protocol.ListeningMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 /** A return to the home screen is not a new signal from the earbuds. */
 internal fun BluetoothSession.mayProbeOnReturn(
@@ -107,7 +107,6 @@ class PodsService : Service() {
     private lateinit var headGestureCallController: HeadGestureCallController
     private lateinit var sessionTracker: ActiveMediaSessionTracker
     private lateinit var bluetoothCoordinator: BluetoothEventCoordinator
-    private val pendingDevicesByAddress = HashMap<String, BluetoothDevice>()
     private val session = BluetoothSession()
     private val foregroundScan = ForegroundScanWait()
     private var audioJob: Job? = null
@@ -153,22 +152,24 @@ class PodsService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                    if (!isClassicAcl(intent.aclTransport())) return
                     val device = extractBluetoothDevice(intent) ?: return
                     val candidate = toCandidate(device) ?: return
-                    rememberDevice(device)
                     bluetoothCoordinator.onAclConnected(candidate)
                 }
                 BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
                 BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED,
                 -> {
-                    val state = intent.getIntExtra(
-                        BluetoothProfile.EXTRA_STATE,
-                        BluetoothProfile.STATE_DISCONNECTED,
-                    )
+                    val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, -1)
+                    if (state != BluetoothProfile.STATE_CONNECTED && state != BluetoothProfile.STATE_CONNECTING &&
+                        state != BluetoothProfile.STATE_DISCONNECTED
+                    ) return
                     val device = extractBluetoothDevice(intent) ?: return
-                    val candidate = toCandidate(device) ?: return
-                    rememberDevice(device)
-                    DiagnosticsLog.log("Service", "profile=${intent.action} state=$state device=${candidate.address}")
+                    val candidate = toCandidate(device, disconnect = state == BluetoothProfile.STATE_DISCONNECTED) ?: return
+                    if (candidate.address != session.target && !candidate.confirmedPairing &&
+                        !BluetoothAacpClient.isAirPodsCandidate(candidate.name, candidate.uuids)
+                    ) return
+                    DiagnosticsLog.log("Service", "profile=${intent.action} state=$state")
                     val profile = if (intent.action == BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) {
                         BluetoothProfile.A2DP
                     } else {
@@ -216,16 +217,15 @@ class PodsService : Service() {
                         disconnectActiveDevice()
                         session.invalidate()
                     }
-                    synchronized(pendingDevicesByAddress) {
-                        pendingDevicesByAddress.remove(address.uppercase(Locale.US))
-                    }
+                    bluetoothCoordinator.forget(address)
                     aacpClient.forget(address)
                     PodsRepository.forgetDevice(address)
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
-                    val device = extractBluetoothDevice(intent)
+                    if (!isClassicAcl(intent.aclTransport())) return
+                    val device = extractBluetoothDevice(intent) ?: return
                     bluetoothCoordinator.onAclDisconnected(
-                        deviceAddress = device?.address,
+                        deviceAddress = device.address,
                         connectedAddress = PodsRepository.state.value.deviceAddress,
                         activeAttemptAddress = aacpClient.activeDeviceAddress,
                     )
@@ -263,28 +263,19 @@ class PodsService : Service() {
     }
 
     @SuppressLint("MissingPermission")
-    private fun toCandidate(device: BluetoothDevice): BluetoothDeviceCandidate? {
+    private fun toCandidate(device: BluetoothDevice, disconnect: Boolean = false): BluetoothDeviceCandidate? {
         val address = device.address ?: return null
         if (!BluetoothAacpClient.hasBluetoothConnectPermission(this)) {
             DiagnosticsLog.log("Service", "BLUETOOTH_CONNECT permission not granted; ignoring device event")
             return null
         }
+        if (!disconnect && !device.stillPaired()) return null
         val name = runCatching { device.name }.getOrNull()
         val uuids = runCatching { device.uuids?.mapNotNull { it.uuid } }.getOrNull()
-        return BluetoothDeviceCandidate(address = address, name = name, uuids = uuids)
-    }
-
-    private fun rememberDevice(device: BluetoothDevice) {
-        val address = device.address ?: return
-        synchronized(pendingDevicesByAddress) {
-            pendingDevicesByAddress[address.uppercase(Locale.US)] = device
-        }
+        return BluetoothDeviceCandidate(address, name, uuids, PodsRepository.timingModelFor(address) != null)
     }
 
     private fun resolveDevice(address: String): BluetoothDevice? {
-        synchronized(pendingDevicesByAddress) {
-            pendingDevicesByAddress[address.uppercase(Locale.US)]?.let { return it }
-        }
         val adapter = getSystemService(BluetoothManager::class.java)?.adapter ?: return null
         return runCatching { adapter.getRemoteDevice(address) }.getOrNull()
     }
@@ -301,7 +292,7 @@ class PodsService : Service() {
         if (!manual && session.target != null && session.target != address &&
             !session.canReplaceProbe(musicConfirmed, links.music || links.calls)
         ) return false
-        if (runCatching { device.bondState }.getOrNull() != BluetoothDevice.BOND_BONDED) return false
+        if (!device.stillPaired()) return false
         if (session.target != address || manual) {
             audioJob?.cancel()
             idleJob?.cancel()
@@ -312,12 +303,11 @@ class PodsService : Service() {
                 mediaController.reset()
             }
             session.begin(address, user = manual)
-            PodsRepository.selectTarget(address, device.name)
+            PodsRepository.selectTarget(address, runCatching { device.name }.getOrNull())
             PodsRepository.updateLinks {
                 it.copy(sessionId = SystemClock.elapsedRealtimeNanos(), caseDismissed = false)
             }
         }
-        rememberDevice(device)
         return true
     }
 
@@ -998,7 +988,6 @@ class PodsService : Service() {
                 if (device != null && AppSettings.autoConnectEnabled.value) {
                     val candidate = toCandidate(device)
                     if (candidate != null) {
-                        rememberDevice(device)
                         bluetoothCoordinator.onAclConnected(candidate)
                     }
                 }
@@ -1178,7 +1167,6 @@ class PodsService : Service() {
     override fun onDestroy() {
         serviceDestroyed = true
         serviceScope.cancel()
-        synchronized(pendingDevicesByAddress) { pendingDevicesByAddress.clear() }
         runCatching { unregisterReceiver(internalActionReceiver) }
         runCatching { unregisterReceiver(externalEventReceiver) }
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }

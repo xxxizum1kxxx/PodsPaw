@@ -1,12 +1,14 @@
 package com.podspaw
 
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.protocol.BluetoothAacpClient
 import com.podspaw.protocol.BluetoothDeviceCandidate
 import com.podspaw.protocol.BluetoothEventCoordinator
 import com.podspaw.protocol.BoundedConnectionRunner
+import com.podspaw.protocol.isClassicAcl
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
@@ -24,6 +26,53 @@ import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BluetoothConnectionTriggerTest {
+
+    @Test
+    fun leAndMalformedTransportCannotCreateOrDestroyAClassicSession() {
+        assertTrue(isClassicAcl(null)) // Android 12
+        assertTrue(isClassicAcl(BluetoothDevice.TRANSPORT_BREDR))
+        assertFalse(isClassicAcl(BluetoothDevice.TRANSPORT_LE))
+        assertFalse(isClassicAcl(BluetoothDevice.TRANSPORT_AUTO))
+        assertFalse(isClassicAcl(-1))
+    }
+
+    @Test
+    fun onlyAnAdapterEventMayDisconnectWithoutAnAddress() {
+        val disconnected = mutableListOf<String?>()
+        val profiles = mutableListOf<Set<Int>>()
+        val coordinator = BluetoothEventCoordinator(
+            isAutoConnectEnabled = { true }, onConnectDevice = {}, onQueryActiveProfiles = {},
+            onDisconnectDevice = { disconnected.add(it) }, onProfilesChanged = { _, p -> profiles.add(p) },
+        )
+        val pods = BluetoothDeviceCandidate("A", "AirPods", null)
+        assertTrue(coordinator.onProfileConnectedDevices(listOf(pods)))
+        for (address in listOf(null, "", " ", "B")) {
+            assertFalse(coordinator.onAclDisconnected(address, "a", "A"))
+        }
+        assertFalse(coordinator.onAudioProfileConnectionStateChanged(BluetoothProfile.A2DP, -1, pods))
+        assertFalse(coordinator.onAudioProfileConnectionStateChanged(99, BluetoothProfile.STATE_CONNECTED, pods))
+        assertTrue(coordinator.onProfileConnectedDevices(listOf(pods), BluetoothProfile.HEADSET))
+        assertEquals(setOf(BluetoothProfile.A2DP, BluetoothProfile.HEADSET), profiles.last())
+        assertTrue(disconnected.isEmpty())
+        coordinator.onAdapterStateChanged(BluetoothAdapter.STATE_OFF)
+        assertEquals(listOf<String?>(null), disconnected)
+    }
+
+    @Test
+    fun verifiedRenamedPodsAndProfileMembershipAreScopedToTheirPairing() {
+        val profiles = mutableListOf<Set<Int>>()
+        val coordinator = BluetoothEventCoordinator(
+            isAutoConnectEnabled = { true }, onConnectDevice = {}, onQueryActiveProfiles = {},
+            onDisconnectDevice = {}, onProfilesChanged = { _, p -> profiles.add(p) },
+        )
+        val pods = BluetoothDeviceCandidate("A", null, null, confirmedPairing = true)
+        assertTrue(coordinator.onProfileConnectedDevices(listOf(pods)))
+        assertFalse(coordinator.onProfileConnectedDevices(listOf(pods, pods.copy(address = "B"))))
+        coordinator.forget("a")
+        assertFalse(coordinator.onAclConnected(pods.copy(confirmedPairing = false)))
+        assertTrue(coordinator.onProfileConnectedDevices(listOf(pods), BluetoothProfile.HEADSET))
+        assertEquals(listOf(setOf(BluetoothProfile.A2DP), setOf(BluetoothProfile.HEADSET)), profiles)
+    }
 
     @Before
     fun setUp() {
