@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,7 @@ import com.podspaw.data.ConnectionState
 import com.podspaw.data.ControlsConfig
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.ListeningSync
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
@@ -97,6 +99,7 @@ private fun sampleConnectedState(): PodsUiState = PodsUiState(
     caseBattery = BatteryReading(BatteryComponent.CASE, 68, BatteryStatus.OPTIMIZED_CHARGING),
     earDetection = EarDetectionState(leftInEar = true, rightInEar = true),
     listeningMode = ListeningMode.ANC,
+    listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true),
     adaptiveStrength = 62,
     conversationalAwareness = true,
     personalizedVolume = true,
@@ -676,4 +679,43 @@ private fun DashboardPositionPreview() {
         ),
         dark = true,
     )
+}
+
+private fun singleBudSample() = sampleConnectedState().copy(
+    deviceName = "AirPods Pro 3",
+    model = AirPodsModels.AirPodsPro3,
+    listeningMode = ListeningMode.TRANSPARENCY,
+    earDetection = EarDetectionState(rightInEar = true, leftInCase = true),
+    leftBattery = BatteryReading(BatteryComponent.LEFT, 100, BatteryStatus.CHARGING),
+)
+
+@Preview(name = "Single ear", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardSingleEarPreview() {
+    PreviewShell(singleBudSample(), dark = true)
+}
+
+@Preview(name = "Mode change", widthDp = 360, heightDp = 800, showBackground = true)
+@Composable
+private fun DashboardModeChangePreview() {
+    PreviewShell(sampleConnectedState().copy(
+        listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true, pendingMode = ListeningMode.TRANSPARENCY),
+    ), dark = false)
+}
+
+@Preview(name = "Unconfirmed setting", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun ControlsUnconfirmedPreview() {
+    PreviewShell(singleBudSample().copy(listeningSync = ListeningSync(modeKnown = true)), dark = false,
+        sub = SubDestination.CONTROLS)
+}
+
+@Preview(name = "Single ear sheet", widthDp = 380, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun QuickListeningPreview() {
+    PodsTheme(darkOverride = false) {
+        Column(Modifier.padding(16.dp)) {
+            QuickListeningModes(singleBudSample())
+        }
+    }
 }

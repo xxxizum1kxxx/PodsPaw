@@ -89,6 +89,7 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.visibleMode
 import com.podspaw.feature.controls.CallsAndMicScreen
 import com.podspaw.feature.controls.ControlsScreen
 import com.podspaw.feature.controls.HeadTrackingScreen
@@ -296,7 +297,7 @@ fun MainShell(
     val toastScope = rememberCoroutineScope()
     val onboardingCompleted by AppSettings.onboardingCompleted.state.collectAsState()
     val ancAuraTint by AppSettings.ancAuraTint.state.collectAsState()
-    val modeAuraState = rememberPodsSlice { it.isConnected to it.listeningMode }
+    val modeAuraState = rememberPodsSlice { (it.isConnected && it.visibleMode != null) to it.listeningMode }
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val baseBackdrop = LocalPageBackdrop.current ?: PageBackdrop(

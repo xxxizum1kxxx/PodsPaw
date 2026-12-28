@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.podspaw.R
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.ListeningIssue
 import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.AirPodsModelSpec
@@ -101,6 +102,7 @@ internal data class HeadOrientationSlice(
 @Immutable
 internal data class AccessibilitySwitchesSlice(
     val ancWithOneBud: Boolean,
+    val ancSubtitle: Int?,
     val crownRotationReversed: Boolean,
     val pauseOnSleep: Boolean,
     val allowOffListeningMode: Boolean,
@@ -138,6 +140,12 @@ internal fun PodsUiState.toHeadOrientationSlice(): HeadOrientationSlice = HeadOr
 
 internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSlice = AccessibilitySwitchesSlice(
     ancWithOneBud = controls.ancWithOneBud,
+    ancSubtitle = when {
+        listeningSync.pendingOneBud != null -> R.string.anc_setting_pending
+        listeningSync.oneBudIssue == ListeningIssue.FAILED -> R.string.anc_setting_failed
+        !listeningSync.oneBudKnown -> R.string.anc_setting_unconfirmed
+        else -> null
+    },
     crownRotationReversed = controls.crownRotationReversed,
     pauseOnSleep = controls.pauseOnSleep,
     allowOffListeningMode = controls.allowOffListeningMode,
@@ -364,6 +372,8 @@ private fun NoiseControlAndHearingGroup() {
                 GroupedSwitchRow(
                     title = stringResource(R.string.controls_anc_one_bud),
                     checked = switches.ancWithOneBud,
+                    subtitle = switches.ancSubtitle?.let { stringResource(it) },
+                    enabled = switches.ancSubtitle != R.string.anc_setting_pending,
                     onCheckedChange = { v -> PodsRepository.updateControls { it.copy(ancWithOneBud = v) } },
                     shape = groupedRowShape(idx, count),
                 )

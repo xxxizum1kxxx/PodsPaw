@@ -31,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,6 +53,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
+import com.podspaw.data.PodsUiState
+import com.podspaw.data.ancRestriction
+import com.podspaw.data.canRequestMode
+import com.podspaw.data.visibleMode
+import com.podspaw.ui.theme.modeStatusLabel
+import com.podspaw.ui.theme.explanation
 import com.podspaw.feature.dashboard.listeningModeButtonWeight
 import com.podspaw.feature.dashboard.supportedListeningModes
 import com.podspaw.protocol.ListeningMode
@@ -256,56 +263,7 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                val supportedModes = supportedListeningModes(
-                                    capabilities = state.model.capabilities,
-                                    allowOff = state.controls.allowOffListeningMode,
-                                    currentMode = state.listeningMode,
-                                )
-                                if (supportedModes.isNotEmpty()) {
-                                    val modes = supportedModes.map { mode ->
-                                        val label = when (mode) {
-                                            ListeningMode.OFF -> stringResource(R.string.mode_off)
-                                            ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
-                                            ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive)
-                                            ListeningMode.ANC -> stringResource(R.string.mode_anc_short)
-                                        }
-                                        mode to label
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                                    ) {
-                                        val dark = podsIsDark()
-                                        modes.forEachIndexed { idx, (mode, label) ->
-                                            val checked = state.listeningMode == mode
-                                            ToggleButton(
-                                                checked = checked,
-                                                onCheckedChange = { PodsRepository.setListeningMode(mode) },
-                                                shapes = when (idx) {
-                                                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                                                    modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                                                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                                                },
-                                                colors = ToggleButtonDefaults.toggleButtonColors(
-                                                    containerColor = scheme.nestedControlContainerColor(dark),
-                                                    contentColor = scheme.onSurfaceVariant,
-                                                    checkedContainerColor = scheme.primary,
-                                                    checkedContentColor = scheme.onPrimary,
-                                                ),
-                                                contentPadding = PaddingValues(horizontal = 4.dp),
-                                                modifier = Modifier.weight(listeningModeButtonWeight(label)),
-                                            ) {
-                                                Text(
-                                                    label,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                QuickListeningModes(state)
                                 val isEqOn = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -363,5 +321,65 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun QuickListeningModes(state: PodsUiState) {
+    val scheme = MaterialTheme.colorScheme
+    val supportedModes = supportedListeningModes(
+        capabilities = state.model.capabilities,
+        allowOff = state.controls.allowOffListeningMode,
+        currentMode = state.listeningMode,
+    )
+    if (supportedModes.isNotEmpty()) {
+        val modes = supportedModes.map { mode ->
+            val label = when (mode) {
+                ListeningMode.OFF -> stringResource(R.string.mode_off)
+                ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
+                ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive)
+                ListeningMode.ANC -> stringResource(R.string.mode_anc_short)
+            }
+            mode to label
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+        ) {
+            val dark = podsIsDark()
+            modes.forEachIndexed { idx, (mode, label) ->
+                val checked = state.visibleMode == mode
+                ToggleButton(
+                    checked = checked,
+                    enabled = state.canRequestMode(mode),
+                    onCheckedChange = { PodsRepository.setListeningMode(mode) },
+                    shapes = when (idx) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        modes.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    },
+                    colors = ToggleButtonDefaults.toggleButtonColors(
+                        containerColor = scheme.nestedControlContainerColor(dark),
+                        contentColor = scheme.onSurfaceVariant,
+                        checkedContainerColor = scheme.primary,
+                        checkedContentColor = scheme.onPrimary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.weight(listeningModeButtonWeight(label)),
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+    val hint = state.modeStatusLabel ?: state.ancRestriction?.explanation
+    if (supportedModes.isNotEmpty() && hint != null) {
+        Text(stringResource(hint), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }
 }

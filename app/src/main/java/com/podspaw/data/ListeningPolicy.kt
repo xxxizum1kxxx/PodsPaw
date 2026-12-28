@@ -35,6 +35,12 @@ val PodsUiState.ancRestriction: AncRestriction?
         }
     }
 
+/** Never present an initial default, or incompatible ANC, as an established mode. */
+internal val PodsUiState.visibleMode: ListeningMode?
+    get() = listeningMode.takeIf {
+        listeningSync.modeKnown && (it != ListeningMode.ANC || ancRestriction == null)
+    }
+
 internal fun PodsUiState.canRequestMode(mode: ListeningMode): Boolean =
     isConnected && Capability.LISTENING_MODE in model.capabilities && when (mode) {
         ListeningMode.ANC -> ancRestriction == null

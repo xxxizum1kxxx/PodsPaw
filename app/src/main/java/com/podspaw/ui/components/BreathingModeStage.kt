@@ -74,6 +74,8 @@ fun BreathingModeStage(
     modifier: Modifier = Modifier,
     connecting: Boolean = false,
     size: Dp = 232.dp,
+    disabledMode: ListeningMode? = null,
+    swipeFrom: ListeningMode = mode,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
@@ -184,19 +186,17 @@ fun BreathingModeStage(
 
     val swipeModifier = if (connected && availableModes.size > 1) {
         var accumulatedDrag by remember { mutableFloatStateOf(0f) }
-        Modifier.pointerInput(mode, availableModes) {
+        Modifier.pointerInput(swipeFrom, availableModes, disabledMode) {
             detectHorizontalDragGestures(
                 onDragStart = { accumulatedDrag = 0f },
                 onDragCancel = { accumulatedDrag = 0f },
                 onDragEnd = {
                     val thresholdPx = 36.dp.toPx()
                     if (accumulatedDrag > thresholdPx || accumulatedDrag < -thresholdPx) {
-                        val currentIndex = availableModes.indexOf(mode).coerceAtLeast(0)
                         val delta = if (accumulatedDrag > 0f) 1 else -1
-                        val nextIndex = (currentIndex + delta).coerceIn(0, availableModes.lastIndex)
-                        if (nextIndex != currentIndex) {
+                        nextSwipeMode(availableModes, swipeFrom, delta, disabledMode)?.let { next ->
                             haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onSelectMode(availableModes[nextIndex])
+                            onSelectMode(next)
                         }
                     }
                     accumulatedDrag = 0f
@@ -284,4 +284,17 @@ private fun polygonForMode(mode: ListeningMode): RoundedPolygon = when (mode) {
     ListeningMode.TRANSPARENCY -> MaterialShapes.SoftBurst
     ListeningMode.ADAPTIVE -> MaterialShapes.Clover4Leaf
     ListeningMode.ANC -> MaterialShapes.Cookie9Sided
+}
+
+internal fun nextSwipeMode(
+    modes: List<ListeningMode>,
+    from: ListeningMode,
+    delta: Int,
+    disabled: ListeningMode?,
+): ListeningMode? {
+    val index = modes.indexOf(from)
+    if (index < 0 || delta !in listOf(-1, 1)) return null
+    var next = index + delta
+    while (next in modes.indices && modes[next] == disabled) next += delta
+    return modes.getOrNull(next)
 }

@@ -3,6 +3,7 @@ package com.podspaw.notification
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
+import com.podspaw.ui.theme.modeStatusLabel
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
@@ -18,6 +19,7 @@ sealed interface NotificationActionEffect {
         val eqCurve: TargetCurve?,
         val showActions: Boolean,
         val eqCustomName: String? = null,
+        val modeStatus: Int? = null,
     ) : NotificationActionEffect
 
     data object ShowStandbyStatus : NotificationActionEffect
@@ -73,6 +75,7 @@ class NotificationStateMachine {
             NotificationActionEffect.ShowLiveStatus(
                 deviceName = state.deviceName,
                 listeningMode = state.listeningMode,
+                modeStatus = state.modeStatusLabel,
                 leftBattery = state.leftBattery,
                 rightBattery = state.rightBattery,
                 caseBattery = state.caseBattery,

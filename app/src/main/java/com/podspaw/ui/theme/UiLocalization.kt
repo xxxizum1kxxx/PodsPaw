@@ -8,9 +8,30 @@ import com.podspaw.R
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.TargetCurve
+import com.podspaw.data.AncRestriction
+import com.podspaw.data.ListeningIssue
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.visibleMode
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.RomCompatibilityReason
+
+@get:StringRes
+internal val PodsUiState.modeStatusLabel: Int?
+    get() = when {
+        listeningSync.pendingMode != null -> R.string.listening_switching
+        listeningSync.modeIssue == ListeningIssue.CHECKING -> R.string.listening_syncing
+        listeningSync.modeIssue == ListeningIssue.FAILED -> R.string.listening_failed
+        listeningSync.modeIssue == ListeningIssue.UNCONFIRMED || visibleMode == null -> R.string.listening_no_reply
+        else -> null
+    }
+
+@get:StringRes
+internal val AncRestriction.explanation: Int
+    get() = when (this) {
+        AncRestriction.WEAR_REQUIRED -> R.string.anc_wear_required
+        AncRestriction.ONE_BUD_DISABLED -> R.string.anc_one_bud_disabled
+        AncRestriction.CHECKING -> R.string.anc_checking
+    }
 
 @get:StringRes
 val PodsUiState.connectionLabel: Int

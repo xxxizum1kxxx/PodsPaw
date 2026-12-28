@@ -96,6 +96,11 @@ import com.podspaw.data.ConnectionState
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.AncRestriction
+import com.podspaw.data.ancRestriction
+import com.podspaw.data.visibleMode
+import com.podspaw.ui.theme.modeStatusLabel
+import com.podspaw.ui.theme.explanation
 import com.podspaw.data.SliderWriteCoalescer
 import com.podspaw.feature.eq.FrCurveCanvas
 import com.podspaw.protocol.AirPodsFormFactor
@@ -142,11 +147,14 @@ internal enum class DashboardStatus(val label: Int) {
 @Immutable
 internal data class HeroStageSlice(
     val status: DashboardStatus,
+    val modeStatus: Int?,
     val retryAudio: Boolean,
     val reconnectEnabled: Boolean,
     val disconnectReason: DisconnectReason,
     val previewDemoMode: Boolean,
     val listeningMode: ListeningMode,
+    val restriction: AncRestriction?,
+    val known: Boolean,
     val model: AirPodsModelSpec,
     val allowOffListeningMode: Boolean,
     val deviceName: String,
@@ -156,6 +164,8 @@ internal data class HeroStageSlice(
 internal data class ListeningModeSlice(
     val isConnected: Boolean,
     val listeningMode: ListeningMode,
+    val restriction: AncRestriction?,
+    val known: Boolean,
     val adaptiveStrength: Int,
     val capabilities: Set<Capability>,
     val allowOffListeningMode: Boolean,
@@ -226,6 +236,9 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
         },
         previewDemoMode = previewDemoMode,
         listeningMode = if (isConnected) listeningMode else ListeningMode.OFF,
+        restriction = if (isConnected) ancRestriction else null,
+        known = isConnected && visibleMode != null,
+        modeStatus = if (isConnected) modeStatusLabel else null,
         model = model,
         allowOffListeningMode = isConnected && controls.allowOffListeningMode,
         deviceName = deviceName,
@@ -235,6 +248,8 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
 internal fun PodsUiState.toListeningModeSlice(): ListeningModeSlice = ListeningModeSlice(
     isConnected = isConnected,
     listeningMode = listeningMode,
+    restriction = if (isConnected) ancRestriction else null,
+    known = isConnected && visibleMode != null,
     adaptiveStrength = adaptiveStrength,
     capabilities = model.capabilities,
     allowOffListeningMode = controls.allowOffListeningMode,
@@ -320,7 +335,7 @@ fun DashboardScreen(
                     contentPadding = PaddingValues(top = if (shortWindow) 16.dp else 22.dp, bottom = bottomInset + 20.dp),
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
-                    item(key = "stage") { CalmModeStageSection(compact = shortWindow) }
+                    item(key = "stage") { CalmModeStageSection(compact = shortWindow, onOpenControls = onOpenControls) }
                     item(key = "battery") { QuietBatterySection() }
                 }
                 LazyColumn(
@@ -379,7 +394,7 @@ fun DashboardScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
             ) {
-                CalmModeStageSection(compact = false)
+                CalmModeStageSection(compact = false, onOpenControls = onOpenControls)
                 QuietBatterySection()
                 QuickAutoEqRow(
                     onOpenEq = onOpenEq,
@@ -489,7 +504,7 @@ private fun CalmHomeHeader(
 
 /** S1 breathing mode stage floating directly on the page wash, plus mode controls / disconnected CTA. */
 @Composable
-private fun CalmModeStageSection(compact: Boolean) {
+private fun CalmModeStageSection(compact: Boolean, onOpenControls: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isPreview = LocalPreviewPodsState.current != null
@@ -562,8 +577,11 @@ private fun CalmModeStageSection(compact: Boolean) {
         allowOff = slice.allowOffListeningMode,
         currentMode = slice.listeningMode,
     )
+    var explainAnc by remember(connected, slice.restriction) { mutableStateOf(false) }
     val stageLabel = when {
         !connected || supportedModes.isEmpty() -> stringResource(slice.status.label)
+        slice.modeStatus != null && (!slice.known || slice.modeStatus == R.string.listening_switching) ->
+            stringResource(slice.modeStatus)
         else -> when (slice.listeningMode) {
             ListeningMode.OFF -> stringResource(R.string.mode_off)
             ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
@@ -612,8 +630,10 @@ private fun CalmModeStageSection(compact: Boolean) {
                 contentAlignment = Alignment.Center,
             ) {
                 BreathingModeStage(
-                    mode = slice.listeningMode,
+                    mode = if (slice.known) slice.listeningMode else ListeningMode.OFF,
                     modeLabel = stageLabel,
+                    disabledMode = ListeningMode.ANC.takeIf { slice.restriction != null },
+                    swipeFrom = slice.listeningMode,
                     connected = connected,
                     auraTintEnabled = auraTintEnabled,
                     availableModes = supportedModes,
@@ -630,7 +650,7 @@ private fun CalmModeStageSection(compact: Boolean) {
                 contentAlignment = Alignment.Center,
             ) {
                 when {
-                    connected -> ModeControlStack(compact = tightHero)
+                    connected -> ModeControlStack(compact = tightHero, onExplain = { explainAnc = !explainAnc })
                     slice.status == DashboardStatus.DATA_CONNECTED && !slice.retryAudio -> Text(
                         text = stringResource(R.string.battery_auto_update),
                         style = MaterialTheme.typography.labelLarge,
@@ -682,6 +702,31 @@ private fun CalmModeStageSection(compact: Boolean) {
         }
 
         if (connected) {
+            val help = slice.restriction.takeIf { explainAnc }
+            val message = help?.explanation ?: when (slice.modeStatus) {
+                R.string.listening_failed -> R.string.listening_failure_hint
+                R.string.listening_no_reply -> R.string.listening_unconfirmed_hint
+                else -> null
+            }
+            if (message != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (help != null && help != AncRestriction.WEAR_REQUIRED) {
+                        TextButton(onClick = {
+                            explainAnc = false
+                            if (isPreview || PodsRepository.state.value.isConnected) onOpenControls()
+                        }) { Text(stringResource(R.string.anc_open_controls)) }
+                    }
+                }
+            }
             AdaptiveStrengthSliderStrip(compact = tightHero)
         } else if (slice.status == DashboardStatus.DISCONNECTED && guidanceText != null) {
             Text(
@@ -697,7 +742,7 @@ private fun CalmModeStageSection(compact: Boolean) {
 
 /** Vertical connected listening-mode button stack aligned beside the BreathingModeStage. */
 @Composable
-private fun ModeControlStack(compact: Boolean) {
+private fun ModeControlStack(compact: Boolean, onExplain: () -> Unit) {
     val slice = rememberPodsSlice(PodsUiState::toListeningModeSlice)
     val auraTintEnabled by AppSettings.ancAuraTint.state.collectAsState()
     val scheme = MaterialTheme.colorScheme
@@ -729,12 +774,28 @@ private fun ModeControlStack(compact: Boolean) {
         verticalArrangement = Arrangement.spacedBy(GroupedRowGap, Alignment.CenterVertically),
     ) {
         supportedModes.forEachIndexed { index, mode ->
-            val checked = slice.listeningMode == mode
+            val checked = slice.known && slice.listeningMode == mode
             val label = when (mode) {
                 ListeningMode.OFF -> stringResource(R.string.mode_off)
                 ListeningMode.TRANSPARENCY -> stringResource(R.string.mode_transparency_short)
                 ListeningMode.ADAPTIVE -> stringResource(R.string.mode_adaptive)
                 ListeningMode.ANC -> stringResource(R.string.mode_anc_short)
+            }
+            if (mode == ListeningMode.ANC && slice.restriction != null) {
+                val reason = stringResource(slice.restriction.explanation)
+                Surface(
+                    onClick = onExplain,
+                    shape = verticalModeButtonShapes(index, supportedModes.size).shape,
+                    color = inactiveBg,
+                    border = inactiveBorder,
+                    modifier = Modifier.fillMaxWidth().height(buttonHeight).semantics { stateDescription = reason },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(label, style = MaterialTheme.typography.labelLarge.centered(),
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.46f))
+                    }
+                }
+                return@forEachIndexed
             }
             ToggleButton(
                 checked = checked,

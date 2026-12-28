@@ -18,6 +18,7 @@ import com.podspaw.R
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsUiState
+import com.podspaw.ui.theme.modeStatusLabel
 import com.podspaw.data.PodsRepository
 import com.podspaw.service.PodsService
 import com.podspaw.protocol.BatteryComponent
@@ -146,6 +147,7 @@ class PodsNotificationManager(private val context: Context) {
     private fun formatLiveStatus(
         deviceName: String,
         listeningMode: ListeningMode,
+        modeStatus: Int?,
         leftBattery: BatteryReading,
         rightBattery: BatteryReading,
         caseBattery: BatteryReading,
@@ -160,7 +162,7 @@ class PodsNotificationManager(private val context: Context) {
         }
         val (title, body) = formatLiveNotificationContent(
             deviceName = deviceName.ifBlank { context.getString(R.string.app_name) },
-            modeLabel = listeningMode.localizedLabel(context),
+            modeLabel = modeStatus?.let { context.getString(it) } ?: listeningMode.localizedLabel(context),
             batterySummary = formatBatterySummary(context, leftBattery, rightBattery, caseBattery),
             eqTag = eqTag,
             connectedFallback = context.getString(R.string.status_connected),
@@ -184,6 +186,7 @@ class PodsNotificationManager(private val context: Context) {
             formatLiveStatus(
                 deviceName = state.deviceName,
                 listeningMode = state.listeningMode,
+                modeStatus = state.modeStatusLabel,
                 leftBattery = state.leftBattery,
                 rightBattery = state.rightBattery,
                 caseBattery = state.caseBattery,
@@ -253,6 +256,7 @@ class PodsNotificationManager(private val context: Context) {
         lastLiveKey = formatLiveStatus(
             deviceName = state.deviceName,
             listeningMode = state.listeningMode,
+            modeStatus = state.modeStatusLabel,
             leftBattery = state.leftBattery,
             rightBattery = state.rightBattery,
             caseBattery = state.caseBattery,
@@ -328,6 +332,7 @@ class PodsNotificationManager(private val context: Context) {
                     val key = formatLiveStatus(
                         deviceName = effect.deviceName,
                         listeningMode = effect.listeningMode,
+                        modeStatus = effect.modeStatus,
                         leftBattery = effect.leftBattery,
                         rightBattery = effect.rightBattery,
                         caseBattery = effect.caseBattery,

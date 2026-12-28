@@ -9,6 +9,8 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.data.ancRestriction
 import com.podspaw.data.canRequestMode
 import com.podspaw.data.nextListeningMode
+import com.podspaw.data.visibleMode
+import com.podspaw.ui.components.nextSwipeMode
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.EarDetectionState
@@ -48,6 +50,20 @@ class ListeningPolicyTest {
         }
         assertTrue(base.copy(model = AirPodsModels.AirPodsMax).canRequestMode(ListeningMode.ANC))
         assertFalse(base.copy(model = AirPodsModels.AirPods1).canRequestMode(ListeningMode.ANC))
+    }
+
+    @Test fun swipesAndDisplayedSelectionRespectWearAndKnownMode() {
+        val modes = listOf(ListeningMode.OFF, ListeningMode.TRANSPARENCY, ListeningMode.ADAPTIVE, ListeningMode.ANC)
+        assertNull(nextSwipeMode(modes, ListeningMode.ADAPTIVE, 1, ListeningMode.ANC))
+        assertEquals(ListeningMode.ADAPTIVE, nextSwipeMode(modes, ListeningMode.ANC, -1, ListeningMode.ANC))
+        assertEquals(ListeningMode.ANC, nextSwipeMode(modes, ListeningMode.ADAPTIVE, 1, null))
+        val unknown = base.copy(earDetection = both)
+        assertNull(unknown.visibleMode)
+        val known = unknown.copy(listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true))
+        assertEquals(ListeningMode.ANC, known.visibleMode)
+        assertNull(known.copy(earDetection = right).visibleMode)
+        assertEquals(ListeningMode.TRANSPARENCY, known.copy(earDetection = right,
+            listeningMode = ListeningMode.TRANSPARENCY).visibleMode)
     }
 
     @Test fun cyclingNeverFallsBackToAnUnavailableMode() {

@@ -13,6 +13,8 @@ import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.notification.localizedLabel
 import com.podspaw.protocol.ListeningMode
+import com.podspaw.data.visibleMode
+import com.podspaw.ui.theme.modeStatusLabel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -88,8 +90,8 @@ class PodsQuickSettingsService : TileService() {
             tile.state = Tile.STATE_INACTIVE
             tile.subtitle = getString(state.connectionLabel)
         } else {
-            tile.state = if (state.listeningMode == ListeningMode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
-            tile.subtitle = state.listeningMode.localizedLabel(this)
+            tile.state = if (state.visibleMode == null || state.visibleMode == ListeningMode.OFF) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
+            tile.subtitle = state.modeStatusLabel?.let { getString(it) } ?: state.listeningMode.localizedLabel(this)
         }
         tile.updateTile()
     }

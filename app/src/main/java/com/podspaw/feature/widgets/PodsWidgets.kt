@@ -15,6 +15,9 @@ import com.podspaw.ui.theme.connectionLabel
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.canRequestMode
+import com.podspaw.data.visibleMode
+import com.podspaw.ui.theme.modeStatusLabel
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.ListeningMode
 import com.podspaw.service.PodsService
@@ -129,8 +132,9 @@ object PodsWidgetUpdater {
 
         val rv = RemoteViews(context.packageName, R.layout.widget_noise_control).apply {
             setTextViewText(R.id.widget_nc_title, state.deviceName.ifBlank { context.getString(R.string.app_name) })
-            setTextViewText(R.id.widget_nc_status, context.getString(state.connectionLabel))
-            setViewVisibility(R.id.widget_nc_status, if (state.isConnected) View.GONE else View.VISIBLE)
+            val status = if (state.isConnected) state.modeStatusLabel else state.connectionLabel
+            setTextViewText(R.id.widget_nc_status, status?.let { context.getString(it) })
+            setViewVisibility(R.id.widget_nc_status, if (status == null) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.widget_nc_header, sheetPending)
             setOnClickPendingIntent(R.id.widget_nc_title, sheetPending)
 
@@ -150,7 +154,8 @@ object PodsWidgetUpdater {
                 Triple(R.id.widget_mode_anc, ListeningMode.ANC, REQ_MODE_ANC),
             )
             for ((viewId, mode, req) in buttons) {
-                val active = state.isConnected && state.listeningMode == mode
+                val allowed = state.canRequestMode(mode)
+                val active = state.isConnected && state.visibleMode == mode
                 setInt(
                     viewId,
                     "setBackgroundResource",
@@ -158,13 +163,13 @@ object PodsWidgetUpdater {
                 )
                 val textColorRes = when {
                     active -> R.color.widget_pill_active_text
-                    state.isConnected -> R.color.widget_pill_inactive_text
+                    allowed -> R.color.widget_pill_inactive_text
                     else -> R.color.widget_text_muted
                 }
                 setColorStateList(viewId, "setTextColor", textColorRes)
                 // Only invoke foreground service mode changes while connected; when disconnected
                 // open the quick recovery sheet to avoid API 34+ FGS permission crashes.
-                setOnClickPendingIntent(viewId, if (state.isConnected) modePending(mode, req) else sheetPending)
+                setOnClickPendingIntent(viewId, if (allowed) modePending(mode, req) else sheetPending)
             }
         }
         ids.forEach { manager.updateAppWidget(it, rv) }
