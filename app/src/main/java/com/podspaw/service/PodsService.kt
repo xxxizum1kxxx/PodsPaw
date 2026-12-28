@@ -540,7 +540,9 @@ class PodsService : Service() {
     }
 
     private fun position(device: BluetoothDevice, outside: Boolean, bothInside: Boolean) {
-        if (!enabled() || device.address != session.target) return
+        if (serviceDestroyed || session.suppressed || PodsRepository.state.value.previewDemoMode ||
+            device.address != session.target
+        ) return
         session.onPosition(outside, bothInside)
         if (bothInside) {
             cancelManualReconnectTimeout()
@@ -924,15 +926,15 @@ class PodsService : Service() {
                     readRetryJob?.cancel()
                     if (!PodsRepository.state.value.isConnected) {
                         aacpClient.cancel(stopBle = true)
-                        session.invalidate()
+                        session.endAutomatic()
                         if (!PodsRepository.state.value.previewDemoMode) PodsRepository.onDisconnected()
                     }
                     PodsRepository.updateLinks { it.copy(requestingMusic = false) }
                 } else if (auto) {
-                    if (session.suppressed) session.invalidate()
                     aacpClient.evaluateInitialConnectionState()
                     queryConnectedProfiles()
                 }
+                syncSurface()
             }
         }
 

@@ -122,6 +122,11 @@ internal class BluetoothSession {
         invalidate(stopAutomatic = true)
     }
 
+    /** Changing a preference is neither a new opening nor an explicit connect button. */
+    fun endAutomatic() {
+        if (!manual && !suppressed) invalidate()
+    }
+
     fun isCurrentSample(ticket: Long, sample: Long): Boolean = ticket == generation && sample > disconnectedAt
 
     /** The scanner already checked identity. A timed-out foreground probe may have released its target. */

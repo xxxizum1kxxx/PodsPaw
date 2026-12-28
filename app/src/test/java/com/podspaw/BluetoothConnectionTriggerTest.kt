@@ -37,6 +37,30 @@ class BluetoothConnectionTriggerTest {
     }
 
     @Test
+    fun optingOutStopsNewConnectionsButStillTracksAnExistingReader() {
+        val observations = mutableListOf<Set<Int>>()
+        val coordinator = BluetoothEventCoordinator(
+            isAutoConnectEnabled = { false }, onConnectDevice = { throw AssertionError("unexpected connect") },
+            onQueryActiveProfiles = { throw AssertionError("unexpected query") },
+            onDisconnectDevice = {}, onProfilesChanged = { _, p -> observations.add(p) },
+        )
+        val a = BluetoothDeviceCandidate("A", "AirPods", null)
+        assertFalse(coordinator.onAclConnected(a))
+        fun connected(address: String, reader: String?) = coordinator.onAudioProfileConnectionStateChanged(
+            BluetoothProfile.A2DP, BluetoothProfile.STATE_CONNECTED, a.copy(address = address),
+            connectedAddress = "a", activeAttemptAddress = reader,
+        )
+        assertFalse(connected("A", null))
+        assertFalse(connected("B", "A"))
+        assertTrue(connected("A", "a"))
+        assertEquals(listOf(setOf(BluetoothProfile.A2DP)), observations)
+        assertTrue(coordinator.onAudioProfileConnectionStateChanged(
+            BluetoothProfile.A2DP, BluetoothProfile.STATE_DISCONNECTED, a, connectedAddress = "A",
+        ))
+        assertTrue(observations.last().isEmpty())
+    }
+
+    @Test
     fun onlyAnAdapterEventMayDisconnectWithoutAnAddress() {
         val disconnected = mutableListOf<String?>()
         val profiles = mutableListOf<Set<Int>>()

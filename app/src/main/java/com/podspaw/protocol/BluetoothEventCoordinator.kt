@@ -75,11 +75,13 @@ class BluetoothEventCoordinator(
         val norm = normalize(candidate.address)
         return when (state) {
             BluetoothProfile.STATE_CONNECTED -> {
-                if (!isAutoConnectEnabled()) return false
+                val automatic = isAutoConnectEnabled()
+                val activeReader = norm.equals(activeAttemptAddress, true) && norm.equals(connectedAddress, true)
+                if (!automatic && (!activeReader || onProfilesChanged == null)) return false
                 if (!accepts(candidate)) return false
                 connectedProfilesByAddress.getOrPut(norm) { mutableSetOf() }.add(profile)
                 onProfilesChanged?.invoke(candidate.address, connectedProfilesByAddress[norm].orEmpty().toSet())
-                onConnectDevice(candidate.address)
+                if (automatic) onConnectDevice(candidate.address)
                 true
             }
             BluetoothProfile.STATE_DISCONNECTED -> {

@@ -189,6 +189,23 @@ class BluetoothSessionTest {
         assertFalse(s.observeLid(true))
     }
 
+    @Test fun preferenceChangesDoNotCountAsAConnectButtonOrARealOpening() {
+        val s = BluetoothSession()
+        s.begin("A")
+        s.endAutomatic()
+        assertNull(s.target)
+        s.begin("A", user = true)
+        s.endAutomatic()
+        assertTrue(s.manual)
+        s.suppressAutomatic(100)
+        s.endAutomatic()
+        assertTrue(s.suppressed)
+        assertFalse(s.observeLid(true))
+        assertFalse(s.observeLid(false))
+        s.endAutomatic()
+        assertTrue(s.observeLid(true))
+    }
+
     @Test fun staleActionsCannotChangeAnotherDeviceOrReadOnlySession() {
         val ready = com.podspaw.data.PodsUiState(
             connectionState = com.podspaw.data.ConnectionState.CONNECTED,
