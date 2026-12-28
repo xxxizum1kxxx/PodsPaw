@@ -7,6 +7,8 @@ import com.podspaw.protocol.AirPodsDeviceInfo
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.DeviceModelCache
+import com.podspaw.protocol.EarDetectionState
+import com.podspaw.protocol.ListeningMode
 import com.podspaw.protocol.ModelEvidence
 import com.podspaw.protocol.PairingModels
 import com.podspaw.protocol.ReaderModels
@@ -36,6 +38,53 @@ class ModelEvidenceTest {
         address, pro3.name, 77, 88, 99, true, true, false,
         false, false, true, true, sampleMs = repo.elapsedMs(),
     )
+
+    @Test fun aLateMatchedAdvertisementCorrectsGenericModesAndEqWithoutGrantingProductAuthority() {
+        val autoMatch = repo.autoEq.state.value.autoMatch
+        val writer = repo.onListeningWrite
+        var writable: (() -> Boolean)? = null
+        try {
+            repo.autoEq.setAutoMatch(true)
+            repo.selectTarget(a, "AirPods Pro")
+            repo.updateLinks { it.copy(sessionId = 1, music = true, routed = true) }
+            repo.onConnected("AirPods Pro", a, pro2, confirmedData = true,
+                initialEar = EarDetectionState(leftInEar = true, rightInEar = true))
+            assertEquals(ModelEvidence.DISPLAY, state.modelEvidence)
+            assertEquals(pro2.eqModelKey, repo.autoEq.state.value.activeProfile.modelKey)
+            repo.onListeningWrite = { _, _, _, valid -> writable = valid; true }
+            repo.setListeningMode(ListeningMode.ADAPTIVE)
+            assertTrue(requireNotNull(writable)())
+            val pro1 = AirPodsModels.AirPodsPro1
+            repo.onBleProximityUpdate(advertisement(a).copy(modelName = pro1.name))
+            assertEquals(pro1, state.model)
+            assertFalse(requireNotNull(writable)())
+            assertNull(state.listeningSync.pendingMode)
+            assertNull(state.listeningSync.modeIssue)
+            assertEquals(pro1.eqModelKey, repo.autoEq.state.value.activeProfile.modelKey)
+            assertNull(state.timingModel)
+            assertNull(state.reportedModel)
+            report("A2083")
+            assertEquals(pro1, state.reportedModel)
+            assertEquals(pro1.eqModelKey, repo.autoEq.state.value.activeProfile.modelKey)
+        } finally {
+            repo.onListeningWrite = writer
+            repo.autoEq.setAutoMatch(autoMatch)
+        }
+    }
+
+    @Test fun aDelayedOrForeignAdvertisementCannotChangeTheCurrentProduct() {
+        repo.selectTarget(a, "AirPods Pro")
+        repo.onConnected("AirPods Pro", a, pro2, confirmedData = true)
+        repo.onBleProximityUpdate(advertisement(a).copy(delayed = true))
+        repo.onBleProximityUpdate(advertisement(b))
+        assertEquals(pro2, state.model)
+        assertEquals(ModelEvidence.DISPLAY, state.modelEvidence)
+        repo.onBleProximityUpdate(advertisement(a))
+        assertEquals(pro3, state.model)
+        assertEquals(ModelEvidence.ADVERTISEMENT, state.modelEvidence)
+        assertNull(state.timingModel)
+        assertNull(state.reportedModel)
+    }
 
     @Test fun nicknameOldCacheAndFreshAdvertisementCannotAuthorizeSpecialBehavior() {
         val cache = AppSettings.deviceModelsByAddress

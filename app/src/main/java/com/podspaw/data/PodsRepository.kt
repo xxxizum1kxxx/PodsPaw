@@ -1006,6 +1006,13 @@ object PodsRepository {
         ) {
             advertisedModel(status.modelName)?.let { model ->
                 _state.update { it.copy(model = model, modelEvidence = ModelEvidence.ADVERTISEMENT) }
+                // A reader can publish before the first matched scan. Apply generic capability
+                // and EQ changes now, while keeping timing and exclusive commands unconfirmed.
+                if (current.model != model) {
+                    revalidateCommands(current)
+                    syncMedia(current)
+                    notifyObserver()
+                }
             }
         }
         val source = if (status.exactPrecision) BatteryReadingMerger.Source.PRECISE else BatteryReadingMerger.Source.COARSE
