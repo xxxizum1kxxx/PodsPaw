@@ -158,14 +158,24 @@ data class PodsUiState(
         get() = if (isConfirmedMax && leftBattery.component != BatteryComponent.HEADSET) {
             leftBattery.copy(component = BatteryComponent.HEADSET)
         } else leftBattery
+    /** A direct removal can arrive well before the next battery packet. Only the badge
+     * depends on position. Keep the measured charge for merging and low-battery alerts. */
+    private fun displayBud(reading: BatteryReading, outside: Boolean): BatteryReading {
+        if (caseAtRest) return reading.copy(status = BatteryStatus.DISCONNECTED)
+        if (!outside || !reading.isCharging || !aacpConnected || links.position != BudPosition.OUTSIDE ||
+            previewDemoMode || reading.component == BatteryComponent.HEADSET
+        ) return reading
+        val ear = earDetection
+        val bothOutside = ear.leftKnown && ear.rightKnown && !ear.leftInCase && !ear.rightInCase
+        if (!ear.sidesAssigned && !bothOutside) return reading
+        return reading.copy(status = BatteryStatus.NOT_CHARGING)
+    }
+
     val displayLeftBattery: BatteryReading
-        get() = if (caseAtRest) primaryBattery.copy(status = BatteryStatus.DISCONNECTED) else primaryBattery
+        get() = displayBud(primaryBattery, earDetection.leftKnown && !earDetection.leftInCase)
     val displayRightBattery: BatteryReading
-        get() = when {
-            isConfirmedMax -> absentRight
-            caseAtRest -> rightBattery.copy(status = BatteryStatus.DISCONNECTED)
-            else -> rightBattery
-        }
+        get() = if (isConfirmedMax) absentRight else
+            displayBud(rightBattery, earDetection.rightKnown && !earDetection.rightInCase)
     val displayCaseBattery: BatteryReading
         get() = when {
             isConfirmedMax -> absentCase

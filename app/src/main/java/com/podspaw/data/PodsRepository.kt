@@ -1187,12 +1187,22 @@ object PodsRepository {
     /** A delayed primary identifier does not replay a removal, insertion or pair of case reports. */
     @Synchronized
     internal fun correctEarSides(corrected: EarDetectionState) {
+        val before = state.value
         _state.update {
-            if (!it.previewDemoMode && it.aacpConnected && it.earDetection.reverseSides() == corrected) {
+            val prior = it.earDetection
+            val assigned = prior.copy(sidesAssigned = true)
+            if (!it.previewDemoMode && it.aacpConnected &&
+                (assigned.reverseSides() == corrected || !prior.sidesAssigned && assigned == corrected)
+            ) {
                 it.copy(earDetection = corrected)
             } else it
         }
+        if (before.chargingDisplayChanged(state.value)) notifyObserver()
     }
+
+    private fun PodsUiState.chargingDisplayChanged(next: PodsUiState): Boolean =
+        displayLeftBattery.isCharging != next.displayLeftBattery.isCharging ||
+            displayRightBattery.isCharging != next.displayRightBattery.isCharging
 
     @Synchronized
     fun updateEarDetection(ear: EarDetectionState) {
@@ -1225,7 +1235,7 @@ object PodsRepository {
         }
         syncMedia(before)
         if (position != before.links.position || before.caseAtRest != state.value.caseAtRest ||
-            before.ancRestriction != state.value.ancRestriction
+            before.ancRestriction != state.value.ancRestriction || before.chargingDisplayChanged(state.value)
         ) notifyObserver()
     }
 

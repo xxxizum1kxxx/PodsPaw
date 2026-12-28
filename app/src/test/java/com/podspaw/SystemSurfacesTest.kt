@@ -1,6 +1,7 @@
 package com.podspaw
 
 import com.podspaw.data.BluetoothLinks
+import com.podspaw.data.BudPosition
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.ListeningSync
 import com.podspaw.data.PodsUiState
@@ -25,6 +26,59 @@ class SystemSurfacesTest {
         earDetection = EarDetectionState(true, true),
         listeningSync = ListeningSync(modeKnown = true, oneBudKnown = true),
     )
+
+    @Test fun olderChargingFlagsDoNotFollowRemovedBudsOntoTheDashboardWidgetOrLiveStatus() {
+        val pair = active.copy(
+            links = active.links.copy(position = BudPosition.OUTSIDE),
+            leftBattery = BatteryReading(BatteryComponent.LEFT, 61, BatteryStatus.CHARGING),
+            rightBattery = BatteryReading(BatteryComponent.RIGHT, 99, BatteryStatus.OPTIMIZED_CHARGING, approximate = true),
+            caseBattery = BatteryReading(BatteryComponent.CASE, 87, BatteryStatus.CHARGING),
+        )
+        for (leftInCase in listOf(false, true)) for (rightInCase in listOf(false, true)) {
+            for (music in listOf(true, false)) {
+                val state = pair.copy(
+                    links = pair.links.copy(music = music),
+                    connectionState = if (music) ConnectionState.CONNECTED else ConnectionState.DISCONNECTED,
+                    earDetection = EarDetectionState(leftInCase = leftInCase, rightInCase = rightInCase),
+                )
+                val widget = WidgetSnapshot.of(state, false).battery
+                val live = state.liveStatus(null, true, null)
+                assertEquals(leftInCase, state.displayLeftBattery.isCharging)
+                assertEquals(rightInCase, state.displayRightBattery.isCharging)
+                assertEquals(rightInCase, state.displayRightBattery.isOptimizedCharging)
+                assertEquals("61%", state.displayLeftBattery.percentage)
+                assertEquals("≈99%", state.displayRightBattery.percentage)
+                assertEquals(state.displayLeftBattery, live.leftBattery)
+                assertEquals(state.displayRightBattery, live.rightBattery)
+                assertEquals(state.displayLeftBattery, widget.left)
+                assertEquals(state.displayRightBattery, widget.right)
+                assertEquals(pair.caseBattery, widget.case)
+                assertTrue(state.leftBattery.isCharging && state.rightBattery.isCharging)
+            }
+        }
+    }
+
+    @Test fun missingSidesAnUnconfirmedConnectionAndHeadsetsCannotInferAStoppedCharge() {
+        val pair = active.copy(
+            links = active.links.copy(position = BudPosition.OUTSIDE),
+            leftBattery = BatteryReading(BatteryComponent.LEFT, 80, BatteryStatus.CHARGING),
+            rightBattery = BatteryReading(BatteryComponent.RIGHT, 70, BatteryStatus.CHARGING),
+        )
+        val one = pair.copy(earDetection = EarDetectionState(leftKnown = false, rightInEar = true))
+        assertTrue(one.displayLeftBattery.isCharging)
+        assertFalse(one.displayRightBattery.isCharging)
+        val beforeOrder = one.copy(earDetection = one.earDetection.copy(sidesAssigned = false))
+        assertTrue(beforeOrder.displayLeftBattery.isCharging && beforeOrder.displayRightBattery.isCharging)
+        val both = pair.copy(earDetection = pair.earDetection.copy(sidesAssigned = false))
+        assertFalse(both.displayLeftBattery.isCharging || both.displayRightBattery.isCharging)
+        assertTrue(pair.copy(aacpConnected = false).displayLeftBattery.isCharging)
+        assertTrue(pair.copy(links = active.links).displayLeftBattery.isCharging)
+        assertTrue(pair.copy(previewDemoMode = true).displayLeftBattery.isCharging)
+        assertTrue(pair.copy(model = AirPodsModels.AirPodsMax, modelEvidence = ModelEvidence.DIRECT)
+            .displayLeftBattery.isCharging)
+        assertTrue(pair.copy(leftBattery = pair.leftBattery.copy(component = BatteryComponent.HEADSET))
+            .displayLeftBattery.isCharging)
+    }
 
     @Test fun aHeadsetUsesOneUnlabelledPercentageAndPreservesRawEvidence() {
         val sample = BatteryReading(BatteryComponent.LEFT, 80, BatteryStatus.NOT_CHARGING, approximate = true)

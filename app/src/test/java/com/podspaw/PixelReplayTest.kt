@@ -163,6 +163,10 @@ class PixelReplayTest {
                     }
                     val state = repo.state.value
                     if (!outside) repo.setListeningMode(ListeningMode.TRANSPARENCY)
+                    if (e is Position && outside) {
+                        assertEquals(e.left == 2 && state.leftBattery.isCharging, state.displayLeftBattery.isCharging)
+                        assertEquals(e.right == 2 && state.rightBattery.isCharging, state.displayRightBattery.isCharging)
+                    }
                     assertEquals(outside && routed, state.mediaAvailable)
                     assertEquals(state.mediaAvailable, repo.autoEq.state.value.airPodsConnected)
                     // One physical reader spans both case returns. Each new use must admit

@@ -137,6 +137,8 @@ data class EarDetectionState(
     val rightInCase: Boolean = false,
     val leftKnown: Boolean = true,
     val rightKnown: Boolean = true,
+    // Position packets use primary/secondary slots before the first valid battery order.
+    val sidesAssigned: Boolean = true,
 )
 
 data class AirPodsDeviceInfo(

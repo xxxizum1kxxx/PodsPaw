@@ -16,7 +16,7 @@ internal class EarSideResolver {
 
     /** Before the first valid battery report, preserve primary/secondary order for counts only. */
     fun observeRaw(value: EarDetectionState, now: Long): EarDetectionState = when (primaryRight) {
-        null -> value.also { unassigned = it }
+        null -> value.copy(sidesAssigned = false).also { unassigned = it }
         true -> observe(value.reverseSides(), now)
         false -> observe(value, now)
     }
@@ -34,7 +34,8 @@ internal class EarSideResolver {
         if (previous != null) return primaryChanged(now)
         val first = unassigned ?: return null
         unassigned = null
-        return accept(if (right) first.reverseSides() else first).takeUnless { it == first }
+        // A left primary confirms the existing order too. No additional wear event is needed.
+        return accept((if (right) first.reverseSides() else first).copy(sidesAssigned = true))
     }
 
     fun observe(value: EarDetectionState, now: Long): EarDetectionState {
@@ -76,4 +77,4 @@ internal class EarSideResolver {
 }
 
 internal fun EarDetectionState.reverseSides() =
-    EarDetectionState(rightInEar, leftInEar, rightInCase, leftInCase, rightKnown, leftKnown)
+    EarDetectionState(rightInEar, leftInEar, rightInCase, leftInCase, rightKnown, leftKnown, sidesAssigned)

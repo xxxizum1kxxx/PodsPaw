@@ -41,7 +41,7 @@ internal data class WidgetSnapshot(val battery: BatteryWidgetContent, val noise:
             return WidgetSnapshot(
                 BatteryWidgetContent(
                     surface.deviceName, surface.phoneBatteryLevel.takeIf { showPhone },
-                    surface.leftBattery, surface.rightBattery, surface.caseBattery,
+                    surface.displayLeftBattery, surface.displayRightBattery, surface.displayCaseBattery,
                 ),
                 NoiseWidgetContent(
                     surface.deviceName,
