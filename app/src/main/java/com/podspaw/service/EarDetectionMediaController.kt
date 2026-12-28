@@ -46,10 +46,7 @@ class EarDetectionTransitionEngine(
         isMusicActive: Boolean,
         nowMs: Long,
     ): EarMediaAction {
-        if (!state.leftKnown || !state.rightKnown ||
-            (state.leftInCase && state.leftInEar) || (state.rightInCase && state.rightInEar)
-        ) return EarMediaAction.NONE
-        val count = (if (state.leftInEar) 1 else 0) + (if (state.rightInEar) 1 else 0)
+        val count = state.wornCount() ?: return EarMediaAction.NONE
         if (!initialized) {
             initialized = true
             prevInEarCount = count
@@ -110,7 +107,7 @@ class EarDetectionMediaController(
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val transitionEngine = EarDetectionTransitionEngine()
-    private var earSession: Long = 0L
+    private var earOwner: MediaTarget? = null
 
     private var conversationTarget: MediaTarget? = null
     private var volumeRamp: ConversationVolumeRamp? = null
@@ -153,17 +150,17 @@ class EarDetectionMediaController(
     @Synchronized
     internal fun resetEarDetection() {
         transitionEngine.reset()
-        earSession = 0L
+        earOwner = null
     }
 
     @Synchronized
-    fun onEarStateChanged(state: EarDetectionState) {
+    internal fun onEarStateChanged(owner: MediaTarget, state: EarDetectionState) {
+        if (!owner.accepts(PodsRepository.state.value, state)) return
         if (!AppSettings.earDetectionAutoPlayPause.value) return resetEarDetection()
         val am = audioManager ?: return
-        val session = PodsRepository.state.value.links.sessionId
-        if (session != earSession) {
+        if (owner != earOwner) {
             transitionEngine.reset()
-            earSession = session
+            earOwner = owner
         }
         val action = transitionEngine.onEarStateChanged(
             state = state,
@@ -173,7 +170,7 @@ class EarDetectionMediaController(
         if (action == EarMediaAction.NONE) return
         val pause = action == EarMediaAction.PAUSE
         val target = MediaTarget.from(PodsRepository.state.value, finalPause = pause)
-        if (target == null || target.session != session || !isTargetMediaOutput(target.address)) return resetEarDetection()
+        if (target != owner || !isTargetMediaOutput(owner.address)) return resetEarDetection()
         val key = if (pause) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY
         if (dispatchMediaKey(am, key)) {
             DiagnosticsLog.log("Media", if (pause) "Paused playback (ear detection)" else "Resumed playback (ear detection)")
@@ -188,10 +185,10 @@ class EarDetectionMediaController(
      * Aborts auto-restore if the user manually changed volume while ducked.
      */
     @Synchronized
-    fun onConversationAwarenessStatus(status: Byte) {
+    internal fun onConversationAwarenessStatus(owner: MediaTarget, status: Byte) {
         val am = audioManager ?: return
         val current = PodsRepository.state.value
-        val owner = MediaTarget.from(current) ?: return
+        if (!owner.accepts(current)) return
         when (status.toInt() and 0xFF) {
             1, 2 -> {
                 // A second start report must not undo a manual volume change or restart a pause.
@@ -245,10 +242,13 @@ class EarDetectionMediaController(
     }
 
     @Synchronized
-    fun reset() {
-        resetEarDetection()
-        pausedByCa = false
-        conversationTarget = null
+    internal fun reset(owner: MediaTarget? = null) {
+        if (owner == null || owner == earOwner) resetEarDetection()
+        if (owner == null || owner == conversationTarget) {
+            pausedByCa = false
+            conversationTarget = null
+        }
+        if (owner != null && owner != volumeRamp?.owner) return
         val ramp = volumeRamp
         cancelRamp()
         val am = audioManager ?: return

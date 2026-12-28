@@ -792,7 +792,11 @@ class PodsService : Service() {
 
         aacpClient = BluetoothAacpClient(
             context = this,
-            onConversationAwareness = { status -> mediaController.onConversationAwarenessStatus(status) },
+            onConversationAwareness = { status ->
+                MediaTarget.from(PodsRepository.state.value)?.let { owner ->
+                    serviceScope.launch(Dispatchers.Main) { mediaController.onConversationAwarenessStatus(owner, status) }
+                }
+            },
             onPosition = { device, outside, inside ->
                 onCurrentRead(device.address) { position(device, outside, inside) }
             },
@@ -921,8 +925,18 @@ class PodsService : Service() {
             }
         }
         PodsRepository.onCallPermissionsChanged = headGestureCallController::start
-        PodsRepository.onEarDetectionEvent = mediaController::onEarStateChanged
-        PodsRepository.onMediaUnavailable = mediaController::reset
+        // Reader callbacks hold the repository lock. Enqueue media work in report order, including
+        // the last in-case pause before its reset. Android 12's MediaRouter needs the main thread.
+        PodsRepository.onEarDetectionEvent = { ear ->
+            MediaTarget.from(PodsRepository.state.value, finalPause = true)?.let { owner ->
+                serviceScope.launch(Dispatchers.Main) { mediaController.onEarStateChanged(owner, ear) }
+            }
+        }
+        PodsRepository.onMediaUnavailable = { previous ->
+            MediaTarget.from(previous)?.let { owner ->
+                serviceScope.launch(Dispatchers.Main) { mediaController.reset(owner) }
+            }
+        }
         PodsRepository.onHeadGestureDetected = { gesture -> headGestureCallController.onGestureDetected(gesture) }
         PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
@@ -1212,17 +1226,17 @@ class PodsService : Service() {
         val before = PodsRepository.state.value
         val links = before.links
         val active = links.music && isTargetMediaOutput(before.deviceAddress)
-        if (links.routed != active) {
-            DiagnosticsLog.log("Service", "Target media output=$active")
-            mediaController.reset()
-            val state = PodsRepository.state.value
-            val ear = state.earDetection
-            if (active && state.isConnected && ear.leftKnown && ear.rightKnown) {
-                // The first observation after reset only establishes the baseline.
-                mediaController.onEarStateChanged(ear)
-            }
+        if (links.routed == active) return
+        DiagnosticsLog.log("Service", "Target media output=$active")
+        mediaController.reset()
+        PodsRepository.updateLinks {
+            if (it.sessionId == links.sessionId && it.music == links.music) it.copy(routed = active) else it
         }
-        PodsRepository.updateLinks { it.copy(routed = active) }
+        val state = PodsRepository.state.value
+        if (active && state.links.sessionId == links.sessionId) {
+            // The first observation after reset only establishes the baseline.
+            MediaTarget.from(state)?.let { mediaController.onEarStateChanged(it, state.earDetection) }
+        }
     }
 
     @SuppressLint("MissingPermission")

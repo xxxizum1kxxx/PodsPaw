@@ -2,9 +2,22 @@ package com.podspaw.service
 
 import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.EarDetectionState
+
+internal fun EarDetectionState.wornCount(): Int? {
+    if (!leftKnown || !rightKnown || leftInCase && leftInEar || rightInCase && rightInEar) return null
+    return (if (leftInEar) 1 else 0) + (if (rightInEar) 1 else 0)
+}
 
 /** Identity of one routed playback session. A reconnect to the same device is a new session. */
 internal data class MediaTarget(val address: String, val session: Long) {
+    /** A later report may correct the primary side without changing the wear transition. */
+    fun accepts(current: PodsUiState, ear: EarDetectionState? = null): Boolean {
+        if (ear == null) return from(current) == this
+        val count = ear.wornCount() ?: return false
+        return from(current, finalPause = count == 0) == this && current.earDetection.wornCount() == count
+    }
+
     companion object {
         fun from(state: PodsUiState, finalPause: Boolean = false): MediaTarget? {
             // Returning the last bud to its case can trigger one final pause before route teardown.

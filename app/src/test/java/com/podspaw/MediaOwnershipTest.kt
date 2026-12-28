@@ -10,7 +10,9 @@ import com.podspaw.service.EarDetectionTransitionEngine
 import com.podspaw.service.EarMediaAction
 import com.podspaw.service.MediaTarget
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaOwnershipTest {
@@ -24,6 +26,32 @@ class MediaOwnershipTest {
         links = BluetoothLinks(music = true, routed = true, position = BudPosition.OUTSIDE, sessionId = 1),
     )
     private val owner = MediaTarget("A", 1)
+
+    @Test fun queuedActionsNeverCrossPlaybackSessionsOrFollowAnObsoleteWearCount() {
+        val current = state.copy(earDetection = one)
+        assertTrue(owner.accepts(current))
+        assertTrue(owner.accepts(current, one))
+        assertTrue(owner.accepts(current, EarDetectionState(rightInEar = true)))
+        assertFalse(owner.accepts(current, both))
+        assertFalse(owner.accepts(current, one.copy(rightKnown = false)))
+        assertFalse(owner.accepts(current.copy(earDetection = one.copy(leftInCase = true)), one))
+        assertFalse(owner.accepts(current.copy(deviceAddress = "B"), one))
+        assertFalse(owner.accepts(current.copy(links = state.links.copy(sessionId = 2)), one))
+        assertFalse(owner.accepts(current.copy(links = state.links.copy(routed = false))))
+        assertFalse(owner.accepts(current.copy(previewDemoMode = true)))
+    }
+
+    @Test fun onlyAnEmptyWearReportCanPauseDuringTheFinalInCaseTransition() {
+        val inside = none.copy(leftInCase = true, rightInCase = true)
+        val final = state.copy(
+            connectionState = ConnectionState.DISCONNECTED, earDetection = inside,
+            links = state.links.copy(position = BudPosition.INSIDE),
+        )
+        assertFalse(owner.accepts(final))
+        assertTrue(owner.accepts(final, inside))
+        assertFalse(owner.accepts(final.copy(earDetection = one), one))
+        assertFalse(owner.accepts(final.copy(aacpConnected = false), inside))
+    }
 
     @Test fun anAlreadyPlayingInsertionConsumesThePreviousPause() {
         val engine = EarDetectionTransitionEngine()

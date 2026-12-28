@@ -66,7 +66,7 @@ object PodsRepository {
     @Volatile private var hardwareWrites = HardwareWrites()
     var onSetHeadTracking: ((Boolean) -> Unit)? = null
     var onCallPermissionsChanged: (() -> Unit)? = null
-    var onMediaUnavailable: (() -> Unit)? = null
+    var onMediaUnavailable: ((PodsUiState) -> Unit)? = null
     var onEarDetectionEvent: ((EarDetectionState) -> Unit)? = null
     var onDisconnectRequested: (() -> Unit)? = null
     var onRenameAlias: ((String) -> Unit)? = null
@@ -703,7 +703,7 @@ object PodsRepository {
         if (before.mediaAvailable == now.mediaAvailable && before.model == now.model) return
         autoEq.onAirPodsConnectionChanged(now.mediaAvailable, now.model.eqModelKey)
         autoEq.onAudioRouteChanged(now.mediaAvailable)
-        if (before.mediaAvailable && !now.mediaAvailable) onMediaUnavailable?.invoke()
+        if (before.mediaAvailable && !now.mediaAvailable) onMediaUnavailable?.invoke(before)
         DiagnosticsLog.log("Pods", "Media allowed=${now.mediaAvailable} position=${now.links.position}")
     }
 
