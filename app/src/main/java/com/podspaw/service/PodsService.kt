@@ -17,11 +17,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.media.AudioAttributes
-import android.media.AudioDeviceCallback
-import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.MediaRouter
 import android.media.audiofx.AudioEffect
 import android.os.BatteryManager
 import android.os.Build
@@ -104,7 +100,7 @@ internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long, rea
  */
 class PodsService : Service() {
     private lateinit var notificationManager: PodsNotificationManager
-    private lateinit var audioManager: AudioManager
+    private lateinit var mediaOutput: MediaOutputMonitor
     private lateinit var aacpClient: BluetoothAacpClient
     private lateinit var mediaController: EarDetectionMediaController
     private lateinit var headGestureCallController: HeadGestureCallController
@@ -772,11 +768,6 @@ class PodsService : Service() {
         }
     }
 
-    private val audioDeviceCallback = object : AudioDeviceCallback() {
-        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = evaluateAudioRoute()
-        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = evaluateAudioRoute()
-    }
-
     override fun onCreate() {
         super.onCreate()
         serviceDestroyed = false
@@ -784,8 +775,9 @@ class PodsService : Service() {
     }
 
     private fun initializeObservers() {
-        audioManager = getSystemService(AudioManager::class.java)
-        mediaController = EarDetectionMediaController(this, ::isTargetMediaOutput)
+        val audioManager = getSystemService(AudioManager::class.java)
+        mediaOutput = MediaOutputMonitor(this, audioManager, ::evaluateAudioRoute)
+        mediaController = EarDetectionMediaController(this, mediaOutput::selected)
         sessionTracker = ActiveMediaSessionTracker(audioManager) { playing, inCall ->
             PodsRepository.autoEq.onPlaybackStateChanged(playing, inCall)
         }
@@ -912,7 +904,6 @@ class PodsService : Service() {
             this, externalEventReceiver, externalFilter, ContextCompat.RECEIVER_EXPORTED,
         )
 
-        audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
         mediaController.start()
         headGestureCallController.start()
         sessionTracker.start()
@@ -948,7 +939,10 @@ class PodsService : Service() {
 
         serviceScope.launch {
             PodsPawApplication.activityVisibility.collect { visible ->
-                if (visible) headGestureCallController.start() else foregroundScan.clear()
+                if (visible) {
+                    headGestureCallController.start()
+                    mediaOutput.invalidate()
+                } else foregroundScan.clear()
                 aacpClient.onScanVisibilityChanged(visible)
                 val address = session.target ?: return@collect
                 if (visible && !session.suppressed && hasBluetoothPermissions(this@PodsService)) {
@@ -996,6 +990,7 @@ class PodsService : Service() {
                 ) surfaceRequests.trySend(Unit)
                 last = st
                 headGestureCallController.onPodsStateChanged(st)
+                mediaOutput.watch(!st.previewDemoMode && st.links.music)
                 if (preview != st.previewDemoMode) {
                     preview = st.previewDemoMode
                     if (preview) {
@@ -1193,39 +1188,10 @@ class PodsService : Service() {
         lastWidgets = widgets
     }
 
-    /** STREAM_MUSIC can move between two already connected outputs without a disconnect. */
-    private fun isTargetMediaOutput(connectedMac: String?): Boolean {
-        if (connectedMac.isNullOrBlank()) return false
-        val mediaDevices = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            runCatching { audioManager.getAudioDevicesForAttributes(attrs) }
-                .getOrElse { emptyList() }
-        } else {
-            // On Android 12 verify both the selected route type and a single matching output.
-            runCatching {
-                val selected = getSystemService(MediaRouter::class.java)?.getSelectedRoute(MediaRouter.ROUTE_TYPE_LIVE_AUDIO)
-                if (selected?.deviceType != MediaRouter.RouteInfo.DEVICE_TYPE_BLUETOOTH) emptyList()
-                else listOfNotNull(audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                    .singleOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP })
-            }.getOrElse { emptyList() }
-        }
-        return mediaDevices.any { info ->
-            val isBtType = info.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                info.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                info.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
-            if (!isBtType) return@any false
-            val devAddr = runCatching { info.address }.getOrNull()
-            devAddr.equals(connectedMac, ignoreCase = true)
-        }
-    }
-
     private fun evaluateAudioRoute() {
         val before = PodsRepository.state.value
         val links = before.links
-        val active = links.music && isTargetMediaOutput(before.deviceAddress)
+        val active = links.music && !before.previewDemoMode && mediaOutput.selected(before.deviceAddress)
         if (links.routed == active) return
         DiagnosticsLog.log("Service", "Target media output=$active")
         mediaController.reset()
@@ -1271,7 +1237,7 @@ class PodsService : Service() {
         serviceScope.cancel()
         runCatching { unregisterReceiver(internalActionReceiver) }
         runCatching { unregisterReceiver(externalEventReceiver) }
-        if (::audioManager.isInitialized) runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        if (::mediaOutput.isInitialized) mediaOutput.watch(false)
         if (::headGestureCallController.isInitialized) headGestureCallController.stop()
         if (::mediaController.isInitialized) mediaController.stop()
         if (::sessionTracker.isInitialized) sessionTracker.stop()
