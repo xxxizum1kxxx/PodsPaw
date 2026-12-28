@@ -280,7 +280,7 @@ fun MainShell(
     val pushSub: (SubDestination) -> Unit = { dest ->
         val next = pushSubDestination(navStack, dest)
         if (next != navStack) {
-            subTransition.beginPush()
+            subTransition.beginPush(waitForControlsLayout = dest == SubDestination.CONTROLS)
             navStack = next
         }
     }

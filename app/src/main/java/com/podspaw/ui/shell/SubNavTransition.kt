@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import com.podspaw.ui.theme.BackMotionTokens
 import com.podspaw.ui.theme.YoinMotion
 import kotlinx.coroutines.CoroutineScope
@@ -189,7 +190,7 @@ internal class SubNavTransitionState(
 
     private var activeJob: Job? = null
 
-    fun beginPush() {
+    fun beginPush(waitForControlsLayout: Boolean = false) {
         activeJob?.cancel()
         exitingDestination = null
         swipeEdge = BackEventCompat.EDGE_LEFT
@@ -198,6 +199,9 @@ internal class SubNavTransitionState(
         activeJob = scope.launch {
             gestureAnimatable.snapTo(0f)
             transitionAnimatable.snapTo(0f)
+            // Cold composition of the controls list can cost several frames. Keep it offscreen
+            // for the first layout and draw before starting the spring's clock.
+            if (waitForControlsLayout) repeat(2) { withFrameNanos { } }
             transitionAnimatable.animateTo(1f, YoinMotion.pageTransitionSpring())
             phase = SubNavPhase.IDLE
         }
