@@ -99,6 +99,52 @@ class HardwareWriteLifecycleTest {
         assertTrue(repo.state.value.acceptsControl(11L))
     }
 
+    @Test fun allowOffFollowsOnlyItsOwnPairAcrossUnrelatedConnectionsAndUnpairing() = session {
+        val other = "00:11:22:33:44:66"
+        val legacy = AppSettings.allowOffListeningMode.value
+        try {
+            repo.updateControls { it.copy(allowOffListeningMode = false) }
+            val edit = writes.single()
+            assertTrue(edit.valid())
+            edit.complete(WRITTEN)
+            runCurrent()
+            assertFalse(controls.allowOffListeningMode)
+            repo.selectTarget(other, "B")
+            assertTrue(controls.allowOffListeningMode)
+            repo.selectTarget(address.lowercase(), "A")
+            assertFalse(controls.allowOffListeningMode)
+            repo.forgetDevice(address)
+            repo.selectTarget(address, "A")
+            assertTrue(controls.allowOffListeningMode)
+            assertEquals(1, writes.size)
+        } finally {
+            repo.forgetDevice(address)
+            repo.forgetDevice(other)
+            AppSettings.set(AppSettings.allowOffListeningMode, legacy)
+        }
+    }
+
+    @Test fun aDeviceCorrectionOfAllowOffSurvivesReselectionEvenIfALaterEditWasNotSent() = session {
+        val other = "00:11:22:33:44:66"
+        try {
+            repo.applyRemoteControlCommand(ControlCommandId.ALLOW_OFF_OPTION, byteArrayOf(2))
+            assertFalse(controls.allowOffListeningMode)
+            repo.updateControls { it.copy(allowOffListeningMode = true) }
+            val queued = writes.single()
+            repo.selectTarget(other, "B")
+            assertTrue(controls.allowOffListeningMode)
+            assertFalse(queued.valid())
+            queued.complete(NOT_SENT)
+            runCurrent()
+            repo.selectTarget(address, "A")
+            assertFalse(controls.allowOffListeningMode)
+            assertEquals(1, writes.size)
+        } finally {
+            repo.forgetDevice(address)
+            repo.forgetDevice(other)
+        }
+    }
+
     @Test fun anUnstartedOrdinaryWriteCannotSurviveAReturnAndInstantReopen() = session {
         val worn = EarDetectionState(leftInEar = true, rightInEar = true)
         repo.updateEarDetection(worn)

@@ -24,6 +24,17 @@ class DeviceModelCacheTest {
         AppSettings.set(AppSettings.lastDeviceModel, "")
     }
 
+    @Test fun oldAllowOffChoiceCanMigrateOnlyOnceAndOnlyForTheLastAddress() {
+        assertNull(AppSettings.migrateAllowOff("A", null, hasHistory = false))
+        assertNull(AppSettings.migrateAllowOff("B", false, hasHistory = true))
+        assertEquals("", AppSettings.migrateAllowOff("", false, hasHistory = false))
+        for (choice in listOf(true, false)) {
+            val migrated = requireNotNull(AppSettings.migrateAllowOff("A", choice, hasHistory = false))
+            assertEquals(choice.toString(), DeviceValueCache.lookup(migrated, "a"))
+            assertNull(DeviceValueCache.lookup(migrated, "B"))
+        }
+    }
+
     @Test
     fun unpairingRetiresOnlyThatDevicesModelListeningAndIdentity() {
         val a = "AA:BB:CC:11:22:33"

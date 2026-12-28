@@ -366,7 +366,9 @@ object PodsRepository {
         val before = state.value
         if (fromRemote) {
             if (before.previewDemoMode || !before.aacpConnected) return
-            val display = hardwareWrites.reported(field, field.edit(before, value))
+            val received = field.edit(before, value)
+            if (field === HardwareSettings.allowOff) rememberAllowOff(received)
+            val display = hardwareWrites.reported(field, received)
             _state.update { field.restore(display, it) }
             if (field === HardwareSettings.allowOff) cancelRestrictedMode()
             return
@@ -432,6 +434,7 @@ object PodsRepository {
         }
         if (!resolution.flushed) return
         if (field === HardwareSettings.allowOff) {
+            rememberAllowOff(resolution.state)
             AppSettings.set(AppSettings.allowOffListeningMode, resolution.state.controls.allowOffListeningMode)
         }
         if (field === HardwareSettings.name) {
@@ -674,12 +677,22 @@ object PodsRepository {
         return AirPodsModels.guessByName(name)
     }
 
-    private fun PodsUiState.withoutDevice() = PodsUiState(
+    private fun rememberAllowOff(source: PodsUiState) {
+        val address = source.deviceAddress ?: return
+        val key = AppSettings.allowOffByAddress
+        val value = source.controls.allowOffListeningMode.toString()
+        if (DeviceValueCache.lookup(key.value, address) != value) {
+            AppSettings.set(key, DeviceValueCache.upsert(key.value, address, value))
+        }
+    }
+
+    private fun PodsUiState.withoutDevice(nextAddress: String? = null) = PodsUiState(
         phoneBatteryLevel = phoneBatteryLevel, phoneBatteryCharging = phoneBatteryCharging,
         rootlessSupported = rootlessSupported, hiddenApiExempted = hiddenApiExempted,
         controls = ControlsConfig(
             headGesturesEnabled = controls.headGesturesEnabled,
-            allowOffListeningMode = AppSettings.allowOffListeningMode.value,
+            allowOffListeningMode = DeviceValueCache.lookup(AppSettings.allowOffByAddress.value, nextAddress)
+                ?.toBooleanStrictOrNull() ?: AppSettings.allowOffListeningMode.default,
         ),
     )
 
@@ -688,7 +701,7 @@ object PodsRepository {
     internal fun forgetDevice(address: String) {
         if (address.isBlank()) return
         pairingModels.record(address, null)
-        for (key in listOf(AppSettings.deviceModelsByAddress, AppSettings.stereoModesByAddress)) {
+        for (key in listOf(AppSettings.deviceModelsByAddress, AppSettings.stereoModesByAddress, AppSettings.allowOffByAddress)) {
             AppSettings.set(key, DeviceValueCache.remove(key.value, address))
         }
         if (AppSettings.lastDeviceAddress.value.equals(address, ignoreCase = true)) {
@@ -724,7 +737,7 @@ object PodsRepository {
         clearReadings()
         val model = resolveInitialModel(address, name)
         _state.update {
-            it.withoutDevice().copy(
+            it.withoutDevice(address).copy(
                 deviceAddress = address, deviceName = name ?: model.shortName, model = model,
                 modelEvidence = if (pairingModels.lookup(address) != null) ModelEvidence.PAIRING else ModelEvidence.DISPLAY,
             )

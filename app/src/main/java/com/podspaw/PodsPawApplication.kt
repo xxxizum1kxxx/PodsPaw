@@ -65,11 +65,8 @@ class PodsPawApplication : Application() {
             selectedProfileId = AppSettings.autoEqSelectedProfileId.value,
         )
 
-        // Hydrate persisted local controls
-        PodsRepository.hydrateLocalControls(
-            headGestures = AppSettings.headGesturesEnabled.value,
-            allowOffListeningMode = AppSettings.allowOffListeningMode.value,
-        )
+        // Device-specific controls are restored after selecting the actual pair.
+        PodsRepository.hydrateLocalControls(headGestures = AppSettings.headGesturesEnabled.value)
 
         refreshCompatibilityState()
     }

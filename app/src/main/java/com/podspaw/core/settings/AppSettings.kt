@@ -2,7 +2,9 @@ package com.podspaw.core.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import com.podspaw.BuildConfig
+import com.podspaw.protocol.DeviceValueCache
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +63,7 @@ object AppSettings {
     val earDetectionAutoPlayPause: Key<Boolean> = register("ear_detection_play_pause", true)
     val headGesturesEnabled: Key<Boolean> = register("head_gestures_enabled", true)
     val allowOffListeningMode: Key<Boolean> = register("allow_off_listening_mode", true)
+    val allowOffByAddress: Key<String> = register("allow_off_by_address", "")
     val lastDeviceName: Key<String> = register("last_device_name", "")
     val lastDeviceAddress: Key<String> = register("last_device_address", "")
     val lastDeviceModel: Key<String> = register("last_device_model", "")
@@ -78,7 +81,20 @@ object AppSettings {
         val sp = context.applicationContext.getSharedPreferences("podspaw_settings", Context.MODE_PRIVATE)
         prefs = sp
         keys.values.forEach { loadInto(sp, it) }
+        // Old versions saved a single choice. Limit this display fallback to the last device
+        // and mark the migration complete even if no previous address was saved.
+        migrateAllowOff(
+            lastDeviceAddress.value, allowOffListeningMode.value.takeIf { sp.contains(allowOffListeningMode.name) },
+            hasHistory = sp.contains(allowOffByAddress.name),
+        )?.let { migrated ->
+            allowOffByAddress.flow.value = migrated
+            sp.edit { putString(allowOffByAddress.name, migrated) }
+        }
     }
+
+    /** Null skips the write. An empty history records that the legacy choice had no owner. */
+    internal fun migrateAllowOff(address: String?, legacy: Boolean?, hasHistory: Boolean): String? =
+        if (hasHistory || legacy == null) null else DeviceValueCache.upsert("", address, legacy.toString())
 
     @Synchronized
     internal fun setPreferencesForTest(sp: SharedPreferences?) {
