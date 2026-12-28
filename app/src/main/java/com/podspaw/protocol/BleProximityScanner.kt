@@ -10,8 +10,11 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import com.podspaw.PodsPawApplication
 import com.podspaw.data.DiagnosticsLog
 import java.util.Base64
 
@@ -184,13 +187,17 @@ class BleProximityScanner(
 ) {
     private var scanner: BluetoothLeScanner? = null
     private var callback: ScanCallback? = null
+    private val window = ProximityScanWindow()
+    private val endBurst = Runnable { applyWindow() }
+    private var fast = false
+    private var compatibilityMode = false
     private val trustedAddresses = mutableSetOf<String>()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var lidCloseRunnable: Runnable? = null
     private var owner: String? = null
     private var lastSample = -1L
     private var lastStampNanos = -1L
-    private var loggedClock = false
+    private var lastClockLog = -1L
     private var scanRound = 0
     private val outcomes = linkedMapOf<String, Int>()
 
@@ -229,7 +236,7 @@ class BleProximityScanner(
         lastLoggedSummary.clear()
         lastSample = -1L
         lastStampNanos = -1L
-        loggedClock = false
+        lastClockLog = -1L
         lidCloseRunnable?.let(handler::removeCallbacks)
         lidCloseRunnable = null
         val sp = context.getSharedPreferences("podspaw_keys", Context.MODE_PRIVATE)
@@ -260,9 +267,36 @@ class BleProximityScanner(
         }
     }
 
-    @SuppressLint("MissingPermission")
+    @Synchronized
+    fun onVisibilityChanged(visible: Boolean) {
+        window.visibilityChanged(visible, SystemClock.elapsedRealtime())
+        applyWindow()
+    }
+
+    @Synchronized
+    private fun applyWindow() {
+        if (callback == null || compatibilityMode) return
+        val remaining = window.remainingMs(SystemClock.elapsedRealtime())
+        if (fast != (remaining > 0)) {
+            // Preserve the verified target, ordering and lid deadline across a mode change.
+            stopRegistration()
+            register(remaining)
+        } else if (fast) {
+            handler.removeCallbacks(endBurst)
+            handler.postDelayed(endBurst, remaining)
+        }
+    }
+
+    @Synchronized
     fun start(): Boolean {
         if (callback != null) return true
+        val now = SystemClock.elapsedRealtime()
+        window.visibilityChanged(PodsPawApplication.hasVisibleActivity, now)
+        return register(window.remainingMs(now))
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun register(remaining: Long): Boolean {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_SCAN) !=
             PackageManager.PERMISSION_GRANTED
         ) {
@@ -279,40 +313,48 @@ class BleProximityScanner(
         val filter = ScanFilter.Builder()
             .setManufacturerData(AppleProximityDecoder.APPLE_MANUFACTURER_ID, mfg, mask)
             .build()
-        val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
-            .setReportDelay(0L)
-            .build()
+        fast = !compatibilityMode && remaining > 0
+        val mode = if (fast) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_BALANCED
+        val builder = ScanSettings.Builder().setScanMode(mode).setReportDelay(0L)
+        val passive = !compatibilityMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            ProximityScanType.requestPassive(builder, Build.VERSION.SDK_INT_FULL)
 
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                if (callback === this) handleScanResult(result)
+                handleScanResult(this, result)
             }
 
             override fun onBatchScanResults(results: MutableList<ScanResult>) {
-                for (result in results) {
-                    if (callback === this) handleScanResult(result)
-                }
+                for (result in results) handleScanResult(this, result)
             }
 
             override fun onScanFailed(errorCode: Int) {
-                if (callback !== this) return
-                DiagnosticsLog.log("BLE", "Scan failed: error=$errorCode")
-                callback = null
-                scanner = null
+                synchronized(this@BleProximityScanner) {
+                    if (callback !== this) return
+                    DiagnosticsLog.log("BLE", "Scan failed: error=$errorCode")
+                    failedRegistration(errorCode == SCAN_FAILED_FEATURE_UNSUPPORTED && (passive || fast))
+                }
             }
         }
         callback = cb
-        return runCatching {
-            leScanner.startScan(listOf(filter), settings, cb)
-            DiagnosticsLog.log("BLE", "Proximity scanner started")
+        return try {
+            leScanner.startScan(listOf(filter), builder.build(), cb)
+            if (fast) handler.postDelayed(endBurst, window.remainingMs(SystemClock.elapsedRealtime()))
+            DiagnosticsLog.log("BLE", "Proximity scanner started passive=$passive fast=$fast")
             true
-        }.getOrElse { t ->
+        } catch (t: RuntimeException) {
             DiagnosticsLog.log("BLE", "Scan start skipped: ${t.message}")
-            callback = null
-            scanner = null
-            false
+            failedRegistration((passive || fast) && (t is IllegalArgumentException || t is UnsupportedOperationException))
         }
+    }
+
+    private fun failedRegistration(unsupported: Boolean): Boolean {
+        handler.removeCallbacks(endBurst)
+        callback = null
+        scanner = null
+        if (!unsupported || compatibilityMode) return false
+        compatibilityMode = true
+        return register(0)
     }
 
     fun restart(): Boolean {
@@ -320,11 +362,17 @@ class BleProximityScanner(
         return start()
     }
 
-    @SuppressLint("MissingPermission")
+    @Synchronized
     fun stop() {
         report()
         lidCloseRunnable?.let { handler.removeCallbacks(it) }
         lidCloseRunnable = null
+        stopRegistration()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun stopRegistration() {
+        handler.removeCallbacks(endBurst)
         val cb = callback
         callback = null
         val leScanner = scanner
@@ -334,46 +382,55 @@ class BleProximityScanner(
         }
     }
 
-    @Synchronized
-    private fun handleScanResult(result: ScanResult) {
-        val target = owner ?: return count("noTarget")
-        val data = result.scanRecord?.getManufacturerSpecificData(AppleProximityDecoder.APPLE_MANUFACTURER_ID)
-            ?: return count("noPayload")
-        val addr = result.device.address ?: return count("noAddress")
-        if (!addr.equals(target, true) && addr !in trustedAddresses) {
-            val identity = irk ?: return count("noIdentity")
-            if (!BluetoothCryptography.verifyRpa(addr, identity)) return count("unmatched")
-            if (trustedAddresses.size >= 32) trustedAddresses.clear()
-            trustedAddresses += addr
+    private fun handleScanResult(source: ScanCallback, result: ScanResult) {
+        val status = synchronized(this) {
+            if (source !== callback) return
+            val target = owner ?: return count("noTarget")
+            val data = result.scanRecord?.getManufacturerSpecificData(AppleProximityDecoder.APPLE_MANUFACTURER_ID)
+                ?: return count("noPayload")
+            val addr = result.device.address ?: return count("noAddress")
+            if (!addr.equals(target, true) && addr !in trustedAddresses) {
+                val identity = irk ?: return count("noIdentity")
+                if (!BluetoothCryptography.verifyRpa(addr, identity)) return count("unmatched")
+                if (trustedAddresses.size >= 32) trustedAddresses.clear()
+                trustedAddresses += addr
+            }
+            val stamp = result.timestampNanos / 1_000_000
+            val uptime = android.os.SystemClock.uptimeMillis()
+            val elapsed = android.os.SystemClock.elapsedRealtime()
+            val sample = proximitySampleMs(stamp, elapsed, uptime)
+                ?: stamp.takeIf { it > 0 && elapsed - it in 0..BATTERY_HINT_MS }
+            if (DiagnosticsLog.isEnabled && (lastClockLog < 0 || elapsed - lastClockLog >= 10_000L)) {
+                lastClockLog = elapsed
+                DiagnosticsLog.log("BLE", "scan age ms elapsed=${elapsed - stamp} awake=${uptime - stamp} mapped=${sample?.let { elapsed - it }}")
+            }
+            if (sample == null) return count("expired")
+            if (result.timestampNanos <= lastStampNanos || sample < lastSample) return count("duplicateOrOlder")
+            val age = elapsed - sample
+            val decoded = AppleProximityDecoder.decode(target, data, encKey) ?: return count("invalid")
+            val merged = decoded.copy(sampleMs = sample).atDelivery(elapsed) ?: return count("expired")
+            count(if (merged.delayed) "batteryHint" else "accepted")
+            lastStampNanos = result.timestampNanos
+            lastSample = sample
+            lidCloseRunnable?.let(handler::removeCallbacks)
+            lidCloseRunnable = if (merged.delayed) null else Runnable {
+                val current = synchronized(this) {
+                    target == owner && sample == lastSample && lidCloseRunnable != null
+                }
+                if (current) onLidUnknown(target)
+            }.also { handler.postDelayed(it, LID_CLOSE_TIMEOUT_MS - age) }
+            if (DiagnosticsLog.isEnabled) {
+                val summary = "L=${merged.leftBattery}(c=${merged.leftCharging}) R=${merged.rightBattery}(c=${merged.rightCharging}) " +
+                    "C=${merged.caseBattery}(c=${merged.caseCharging},cache=${merged.caseFromCache}) " +
+                    "delayed=${merged.delayed} lid=${merged.lidOpen.takeIf { merged.lidReliable }} exact=${merged.exactPrecision}"
+                if (lastLoggedSummary[target] != summary) {
+                    lastLoggedSummary[target] = summary
+                    DiagnosticsLog.log("BLE", "ADV $target $summary ageMs=$age")
+                }
+            }
+            merged
         }
-        val stamp = result.timestampNanos / 1_000_000
-        val uptime = android.os.SystemClock.uptimeMillis()
-        val elapsed = android.os.SystemClock.elapsedRealtime()
-        val sample = proximitySampleMs(stamp, elapsed, uptime)
-            ?: stamp.takeIf { it > 0 && elapsed - it in 0..BATTERY_HINT_MS }
-        if (!loggedClock && DiagnosticsLog.isEnabled) {
-            loggedClock = true
-            DiagnosticsLog.log("BLE", "scan age ms elapsed=${elapsed - stamp} awake=${uptime - stamp} mapped=${sample?.let { elapsed - it }}")
-        }
-        if (sample == null) return count("expired")
-        if (result.timestampNanos <= lastStampNanos || sample < lastSample) return count("duplicateOrOlder")
-        val age = elapsed - sample
-        val decoded = AppleProximityDecoder.decode(target, data, encKey) ?: return count("invalid")
-        val merged = decoded.copy(sampleMs = sample).atDelivery(elapsed) ?: return count("expired")
-        count(if (merged.delayed) "batteryHint" else "accepted")
-        lastStampNanos = result.timestampNanos
-        lastSample = sample
-        lidCloseRunnable?.let(handler::removeCallbacks)
-        lidCloseRunnable = if (merged.delayed) null else Runnable {
-            if (target == owner && sample == lastSample) onLidUnknown(target)
-        }.also { handler.postDelayed(it, LID_CLOSE_TIMEOUT_MS - age) }
-        val summary = "L=${merged.leftBattery}(c=${merged.leftCharging}) R=${merged.rightBattery}(c=${merged.rightCharging}) " +
-            "C=${merged.caseBattery}(c=${merged.caseCharging},cache=${merged.caseFromCache}) " +
-            "delayed=${merged.delayed} lid=${merged.lidOpen} exact=${merged.exactPrecision}"
-        if (lastLoggedSummary[target] != summary) {
-            lastLoggedSummary[target] = summary
-            DiagnosticsLog.log("BLE", "ADV $target $summary")
-        }
-        onStatus(merged)
+        // Direct reads can acquire the connection lock. Release the scanner lock first.
+        onStatus(status)
     }
 }

@@ -602,8 +602,9 @@ class PodsService : Service() {
             },
             onProximity = { status ->
                 val ticket = session.generation
-                // Leave the scanner lock before opening or promoting a direct read.
-                serviceScope.launch(Dispatchers.Main) { proximity(status, ticket) }
+                // A burst may include both edges. Process each main-thread result before the
+                // next one takes a generation snapshot, including the first scan after idle.
+                serviceScope.launch(Dispatchers.Main.immediate) { proximity(status, ticket) }
             },
             onLidUnknown = { address ->
                 PodsRepository.onLidUnknown(address)
@@ -708,6 +709,7 @@ class PodsService : Service() {
 
         serviceScope.launch {
             PodsPawApplication.activityVisibility.collect { visible ->
+                aacpClient.onScanVisibilityChanged(visible)
                 val address = session.target ?: return@collect
                 if (visible && !session.suppressed && hasBluetoothPermissions(this@PodsService)) {
                     PodsRepository.refreshReadings()

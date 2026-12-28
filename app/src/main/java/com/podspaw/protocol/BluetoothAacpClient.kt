@@ -85,6 +85,8 @@ class BluetoothAacpClient(
     private val stashedReadings = mutableMapOf<BatteryComponent, Pair<BatteryReading, Long>>()
     private var publication = ReadPublication()
 
+    fun onScanVisibilityChanged(visible: Boolean) = bleScanner.onVisibilityChanged(visible)
+
     fun refreshVisibility(address: String) {
         synchronized(connectLock) {
             if (currentDevice?.address == address) publishIfReady()
