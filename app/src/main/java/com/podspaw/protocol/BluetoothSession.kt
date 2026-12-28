@@ -156,6 +156,12 @@ internal class BluetoothSession {
     private fun waitingForMusic(now: Long): Boolean =
         systemMusic?.let { it.first == target && now - it.second in 0..SYSTEM_ATTEMPT_MS } == true
 
+    /** Only a request initiated by Android before the app's first attempt needs an independent timer. */
+    val pendingSystemDeadline: Long?
+        get() = systemMusic?.takeIf {
+            it.first == target && !suppressed && !musicReleased && startedAt == null
+        }?.second?.plus(SYSTEM_ATTEMPT_MS)
+
     fun canSubmitMusic(now: Long): Boolean =
         startedAt != null && !suppressed && !musicReleased && !waitingForMusic(now)
 
@@ -232,7 +238,7 @@ internal class BluetoothSession {
     companion object {
         const val RETRY_MS = 4_000L
         const val AUDIO_TIMEOUT_MS = 8_000L
-        private const val SYSTEM_ATTEMPT_MS = 25_000L
+        const val SYSTEM_ATTEMPT_MS = 25_000L
         const val MANUAL_TIMEOUT_MS = 10_000L
         const val QUERY_TIMEOUT_MS = 1_500L
 

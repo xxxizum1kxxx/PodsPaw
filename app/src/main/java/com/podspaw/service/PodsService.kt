@@ -583,11 +583,29 @@ class PodsService : Service() {
     )
 
     private fun ensureAudio(device: BluetoothDevice) {
-        if (!mayRequestAudio()) return
-        if (!enabled() || audioBlocked || !session.requestAudio(
-                SystemClock.elapsedRealtime(), PodsRepository.state.value.links.music,
-            )
-        ) return
+        if (!mayRequestAudio() || !enabled() || audioBlocked || PodsRepository.state.value.links.music) return
+        val now = SystemClock.elapsedRealtime()
+        val pending = session.pendingSystemDeadline
+        if (pending != null && now <= pending) {
+            if (audioJob?.isActive != true) {
+                val wait = SystemMusicWait(session, device.address, pending)
+                audioJob = serviceScope.launch {
+                    wait.observe(
+                        now = SystemClock::elapsedRealtime,
+                        eligible = {
+                            enabled() && !audioBlocked && !PodsRepository.state.value.links.music && mayRequestAudio()
+                        },
+                        query = { queryProfile(BluetoothProfile.A2DP, targetOnly = true) },
+                        onUnconfirmed = {
+                            audioBlocked = true
+                            PodsRepository.updateLinks { it.copy(requestingMusic = false, musicUnavailable = true) }
+                        },
+                    )
+                }
+            }
+            return
+        }
+        if (!session.requestAudio(now, connectedOrConnecting = false)) return
         val ticket = session.generation
         PodsRepository.updateLinks { it.copy(requestingMusic = true, musicUnavailable = false) }
         audioJob?.cancel()
