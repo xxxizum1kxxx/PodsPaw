@@ -197,6 +197,23 @@ class BluetoothSessionTest {
         assertFalse(s.observeLid(true))
     }
 
+    @Test fun aLateDisconnectCannotSuppressEveryPairAfterTheTargetIsGone() {
+        for (radio in listOf(false, true)) {
+            val s = BluetoothSession()
+            s.begin("A")
+            if (radio) s.radioStopped(100) else assertTrue(s.releaseIdle(s.generation, false, false))
+            assertNull(s.target)
+            s.suppressAutomatic(110)
+            // Without an owner the scanner cannot select a pair to observe the next opening.
+            assertFalse(s.suppressed)
+            assertFalse(s.isCurrentSample(s.generation, 109))
+            assertTrue(s.acceptHint("B", s.generation, 111, visible = true, connected = false))
+            s.begin("B")
+            assertTrue(s.observeLid(true))
+            assertFalse(s.requestAudio(112, false))
+        }
+    }
+
     @Test fun aRadioRestartCannotUndoManualSuppressionOrCarryOverAnEarlierClose() {
         val s = BluetoothSession()
         s.begin("A")

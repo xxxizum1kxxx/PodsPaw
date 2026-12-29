@@ -54,17 +54,18 @@ internal class BluetoothSession {
         generation++
         reads = ProximityReads()
         wear.clear()
-        suppressed = stopAutomatic
-        if (stopAutomatic) sawClose = false
+        // Only an identified pair can supply the close and reopen that ends suppression.
+        // A late disconnect must still retire the old generation even after idle release.
+        suppressed = stopAutomatic && target != null
+        sawClose = false
         buttonAt = null
         outside = false
         usedWhileMusicConnected = false
         musicReleased = false
         resetAudio()
-        if (!stopAutomatic) {
+        if (!suppressed) {
             target = null
             consumedOpen = false
-            sawClose = false
         }
     }
 
