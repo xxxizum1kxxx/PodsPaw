@@ -411,6 +411,7 @@ fun MainShell(
                                             },
                                             onOpenControls = { openControls(false) },
                                             onOpenOneBudSettings = { openControls(true) },
+                                            stageVisible = dashboardStageVisible(renderStack.size, subTransition.phase),
                                         )
                                         // Drop editors and sheets immediately, including during the exit animation.
                                         PodsTab.EQ -> if (eqAvailable) AutoEqScreen()

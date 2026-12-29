@@ -26,6 +26,10 @@ internal enum class SubNavPhase {
     COMMITTING_POP,
 }
 
+/** A single moving page reveals the main tab during both forward and back gestures. */
+internal fun dashboardStageVisible(renderedLayers: Int, phase: SubNavPhase): Boolean =
+    renderedLayers == 0 || renderedLayers == 1 && phase != SubNavPhase.IDLE
+
 internal data class SubNavLayerPose(
     val scale: Float = 1f,
     val translationX: Float = 0f,

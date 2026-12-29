@@ -78,6 +78,7 @@ fun BreathingModeStage(
     size: Dp = 232.dp,
     disabledModes: Set<ListeningMode> = emptySet(),
     swipeFrom: ListeningMode = mode,
+    visible: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
@@ -113,7 +114,8 @@ fun BreathingModeStage(
         )
     }
     var connectingShapeIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(isConnecting) {
+    LaunchedEffect(isConnecting, visible) {
+        if (!visible) return@LaunchedEffect
         if (!isConnecting) {
             connectingShapeIndex = 0
             return@LaunchedEffect
@@ -162,7 +164,10 @@ fun BreathingModeStage(
         else -> 3f
     }
 
-    LaunchedEffect(spinDegPerSec, isConnecting) {
+    // The main tab stays composed under controls for predictive back. Pause its
+    // frame clock while fully covered and resume at the same angle on reveal.
+    LaunchedEffect(spinDegPerSec, isConnecting, visible) {
+        if (!visible) return@LaunchedEffect
         if (spinDegPerSec == 0f && !isConnecting) {
             pulseOffset.floatValue = 0f
             return@LaunchedEffect

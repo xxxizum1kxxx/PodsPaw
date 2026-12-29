@@ -293,6 +293,7 @@ fun DashboardScreen(
     onOpenEq: () -> Unit,
     onOpenControls: () -> Unit,
     onOpenOneBudSettings: () -> Unit = onOpenControls,
+    stageVisible: Boolean = true,
 ) {
     val wc = widthClass()
     val shortWindow = isShortWindow()
@@ -348,7 +349,10 @@ fun DashboardScreen(
                     verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
                 ) {
                     item(key = "stage") {
-                        CalmModeStageSection(hero, compact = shortWindow, hint = modeHint, onOpenControls = onOpenOneBudSettings)
+                        CalmModeStageSection(
+                            hero, compact = shortWindow, stageVisible = stageVisible,
+                            hint = modeHint, onOpenControls = onOpenOneBudSettings,
+                        )
                     }
                     item(key = "battery") { QuietBatterySection() }
                 }
@@ -410,7 +414,10 @@ fun DashboardScreen(
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (tightPhone) 14.dp else 16.dp),
             ) {
-                CalmModeStageSection(hero, compact = false, hint = modeHint, onOpenControls = onOpenOneBudSettings)
+                CalmModeStageSection(
+                    hero, compact = false, stageVisible = stageVisible,
+                    hint = modeHint, onOpenControls = onOpenOneBudSettings,
+                )
                 QuietBatterySection()
                 QuickAutoEqRow(
                     onOpenEq = onOpenEq,
@@ -523,6 +530,7 @@ private fun CalmHomeHeader(
 private fun CalmModeStageSection(
     slice: HeroStageSlice,
     compact: Boolean,
+    stageVisible: Boolean,
     hint: ModeHintState,
     onOpenControls: () -> Unit,
 ) {
@@ -647,6 +655,7 @@ private fun CalmModeStageSection(
             ) {
                 BreathingModeStage(
                     mode = slice.listeningMode,
+                    visible = stageVisible,
                     modeLabel = stageLabel,
                     swipeFrom = slice.listeningMode,
                     connected = connected,

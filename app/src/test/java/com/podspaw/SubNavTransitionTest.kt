@@ -7,6 +7,7 @@ import com.podspaw.ui.shell.SubNavTransitionTokens
 import com.podspaw.ui.shell.computeBeneathPose
 import com.podspaw.ui.shell.computeForegroundPose
 import com.podspaw.ui.shell.computeGestureCardMaxShiftPx
+import com.podspaw.ui.shell.dashboardStageVisible
 import com.podspaw.ui.shell.maxScrimAlpha
 import com.podspaw.ui.theme.BackMotionTokens
 import com.podspaw.ui.theme.YoinMotion
@@ -18,6 +19,18 @@ import java.io.File
 import kotlin.math.abs
 
 class SubNavTransitionTest {
+
+    @Test
+    fun onlyAnExposedDashboardKeepsTheBluetoothModeStageMoving() {
+        for (phase in SubNavPhase.entries) {
+            // The last controls layer can disappear immediately on reader loss.
+            assertTrue(dashboardStageVisible(0, phase))
+            assertEquals(phase != SubNavPhase.IDLE, dashboardStageVisible(1, phase))
+            // Moving a nested page exposes its parent, never the dashboard.
+            assertFalse(dashboardStageVisible(2, phase))
+            assertFalse(dashboardStageVisible(3, phase))
+        }
+    }
 
     private fun projectRoot(): File {
         var dir = File(System.getProperty("user.dir") ?: ".").absoluteFile
