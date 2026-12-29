@@ -507,7 +507,7 @@ object PodsRepository {
             AppSettings.set(AppSettings.allowOffListeningMode, resolution.state.controls.allowOffListeningMode)
         }
         if (field === HardwareSettings.name) {
-            AppSettings.set(AppSettings.lastDeviceName, resolution.state.deviceName)
+            rememberDeviceName(current.deviceAddress, resolution.state.deviceName)
             if (!retiring && current.isConnected && current.controlSession == edit.desired.controlSession) {
                 onRenameAlias?.invoke(resolution.state.deviceName)
             }
@@ -774,7 +774,8 @@ object PodsRepository {
             refreshReadings()
         }
         pairingModels.record(address, null)
-        for (key in listOf(AppSettings.deviceModelsByAddress, AppSettings.stereoModesByAddress, AppSettings.allowOffByAddress)) {
+        for (key in listOf(AppSettings.deviceModelsByAddress, AppSettings.stereoModesByAddress,
+            AppSettings.allowOffByAddress, AppSettings.deviceNamesByAddress)) {
             AppSettings.set(key, DeviceValueCache.remove(key.value, address))
         }
         if (AppSettings.lastDeviceAddress.value.equals(address, ignoreCase = true)) {
@@ -802,6 +803,26 @@ object PodsRepository {
         }
     }
 
+    // Local Android aliases can lag a rename made from another phone. Use these names only
+    // for presentation, never to establish product identity or initiate a rename.
+    private fun displayName(address: String?, paired: String?, model: AirPodsModelSpec): String {
+        val encoded = DeviceValueCache.lookup(AppSettings.deviceNamesByAddress.value, address)
+        val saved = encoded?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+        return saved?.takeIf { it.isNotBlank() } ?: paired?.takeIf { it.isNotBlank() } ?: model.shortName
+    }
+
+    private fun rememberDeviceName(address: String?, name: String) {
+        if (address.isNullOrBlank() || name.isBlank()) return
+        val key = AppSettings.deviceNamesByAddress
+        val encoded = java.net.URLEncoder.encode(name, "UTF-8")
+        if (DeviceValueCache.lookup(key.value, address) != encoded) {
+            AppSettings.set(key, DeviceValueCache.upsert(key.value, address, encoded))
+        }
+        if (address.equals(AppSettings.lastDeviceAddress.value, ignoreCase = true)) {
+            AppSettings.set(AppSettings.lastDeviceName, name)
+        }
+    }
+
     @Synchronized
     fun selectTarget(address: String, name: String?) {
         val previous = state.value
@@ -813,7 +834,7 @@ object PodsRepository {
         val model = resolveInitialModel(address, name)
         _state.update {
             it.withoutDevice(address).copy(
-                deviceAddress = address, deviceName = name ?: model.shortName, model = model,
+                deviceAddress = address, deviceName = displayName(address, name, model), model = model,
                 idleCaseAddress = address.takeIf { until != null },
                 modelEvidence = if (pairingModels.lookup(address) != null) ModelEvidence.PAIRING else ModelEvidence.DISPLAY,
             )
@@ -906,7 +927,7 @@ object PodsRepository {
             it.copy(
                 connectionState = ConnectionState.CONNECTING,
                 disconnectReason = DisconnectReason.NONE,
-                deviceName = name.ifBlank { model.shortName },
+                deviceName = displayName(address, name, model),
                 deviceAddress = address,
                 model = model,
                 modelNumber = null,
@@ -973,7 +994,7 @@ object PodsRepository {
                 caseBattery = box,
                 disconnectReason = DisconnectReason.NONE,
                 aacpConnected = true,
-                deviceName = name.ifBlank { model.shortName },
+                deviceName = displayName(address, name, model),
                 deviceAddress = address,
                 model = model,
                 modelEvidence = source,
@@ -984,7 +1005,7 @@ object PodsRepository {
             }
         }
         if (initialReadings.isNotEmpty()) refreshReadings()
-        AppSettings.set(AppSettings.lastDeviceName, name)
+        AppSettings.set(AppSettings.lastDeviceName, state.value.deviceName)
         if (address != null) AppSettings.set(AppSettings.lastDeviceAddress, address)
         AppSettings.set(AppSettings.lastDeviceModel, model.id)
         if (confirmedData) syncMedia(before) else {
@@ -1022,8 +1043,10 @@ object PodsRepository {
     fun onDeviceInfoReceived(info: AirPodsDeviceInfo, conflict: Boolean = false) {
         val before = state.value
         if (before.previewDemoMode || !before.aacpConnected) return
-        val displayName = if (info.name.isNotBlank()) {
-            hardwareWrites.reported(HardwareSettings.name, before.copy(deviceName = info.name)).deviceName
+        val reportedName = info.name.filterNot { it.isISOControl() }.trim()
+        val displayName = if (reportedName.isNotEmpty()) {
+            rememberDeviceName(before.deviceAddress, reportedName)
+            hardwareWrites.reported(HardwareSettings.name, before.copy(deviceName = reportedName)).deviceName
         } else before.deviceName
         val direct = readerModels.observe(info.modelNumber)
         val evidence = when {

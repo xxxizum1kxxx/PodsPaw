@@ -35,6 +35,8 @@ class HardwareWriteLifecycleTest {
     private val address = "00:11:22:33:44:55"
 
     private fun session(test: suspend TestScope.() -> Unit) = runTest {
+        val oldNames = AppSettings.deviceNamesByAddress.value
+        AppSettings.set(AppSettings.deviceNamesByAddress, "")
         val previousScope = repo.listeningScope
         repo.listeningScope = this
         repo.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
@@ -52,6 +54,7 @@ class HardwareWriteLifecycleTest {
             repo.stopObservingPairings()
             repo.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
             repo.listeningScope = previousScope
+            AppSettings.set(AppSettings.deviceNamesByAddress, oldNames)
         }
     }
 

@@ -1435,7 +1435,18 @@ class PodsService : Service() {
         val address = PodsRepository.state.value.deviceAddress ?: return
         if (!BluetoothAacpClient.hasBluetoothConnectPermission(this)) return
         val device = resolveDevice(address) ?: return
-        runCatching { device.setAlias(name) }
+        if (!CompanionDeviceBridge.isAssociated(applicationContext, address)) {
+            DiagnosticsLog.log("Service", "Local alias unchanged without device association")
+            return
+        }
+        runCatching {
+            // Keep a separate nickname deliberately chosen in Android settings.
+            val alias = device.alias
+            if (alias.isNullOrBlank() || alias == device.name) {
+                val result = device.setAlias(name)
+                DiagnosticsLog.log("Service", "Local alias result=$result")
+            }
+        }
             .onFailure { t -> DiagnosticsLog.log("Service", "setAlias skipped: ${t.javaClass.simpleName}") }
     }
 

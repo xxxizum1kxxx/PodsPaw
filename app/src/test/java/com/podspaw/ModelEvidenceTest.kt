@@ -63,6 +63,28 @@ class ModelEvidenceTest {
         assertFalse(state.aacpConnected)
     }
 
+    @Test fun externalNameChangesFollowOnlyThatPairAndNeverWriteBack() {
+        val remote = "早班车; A=B + 50%"
+        repo.selectTarget(a, "old")
+        repo.onConnected("old", a, pro3, confirmedData = true)
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(name = remote))
+        assertEquals(remote, AppSettings.lastDeviceName.value)
+        repo.onDisconnected()
+        repo.selectTarget(b, "old")
+        assertEquals("old", state.deviceName)
+        repo.selectTarget(a, "old")
+        assertEquals(remote, state.deviceName)
+        repo.onConnected("old", a, pro3, confirmedData = true)
+        assertEquals(remote, state.deviceName)
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(name = "new"))
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(name = " "))
+        assertEquals("new", state.deviceName)
+        assertEquals("new", AppSettings.lastDeviceName.value)
+        repo.forgetDevice(a)
+        repo.selectTarget(a, "paired")
+        assertEquals("paired", state.deviceName)
+    }
+
     @Test fun familyOnlyAirPodsFiveCannotGrantOrEraseTheWirelessCaseControls() {
         repo.selectTarget(a, "AirPods 5")
         repo.onConnected("AirPods 5", a, AirPodsModels.guessByName("AirPods 5"), confirmedData = true)
