@@ -316,6 +316,29 @@ private fun DashboardLandscapeShortPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS)
 }
 
+@Preview(name = "Landscape open case ZH", widthDp = 780, heightDp = 360, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardLandscapeCasePreview() {
+    PreviewShell(sampleNearbyCase(open = true), dark = false)
+}
+
+@Preview(name = "Landscape single ear", widthDp = 720, heightDp = 360, showBackground = true)
+@Composable
+private fun DashboardLandscapeSinglePreview() {
+    PreviewShell(singleBudSample(), dark = false)
+}
+
+@Preview(name = "Landscape adaptive ZH", widthDp = 880, heightDp = 412, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardLandscapeAdaptivePreview() {
+    PreviewShell(sampleConnectedState().copy(
+        deviceName = "AirPods Pro 3",
+        model = AirPodsModels.AirPodsPro3,
+        listeningMode = ListeningMode.ADAPTIVE,
+        adaptiveStrength = 64,
+    ), dark = true)
+}
+
 @Preview(name = "Tablet Dashboard ZH", widthDp = 1280, heightDp = 800, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun DashboardTabletZhPreview() {

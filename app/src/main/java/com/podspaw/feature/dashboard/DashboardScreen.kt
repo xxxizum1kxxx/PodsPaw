@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -321,6 +322,8 @@ fun DashboardScreen(
     if (wc == WidthClass.Expanded || shortWindow) {
         val outerPadH = if (shortWindow) 16.dp else 28.dp
         val gap = if (shortWindow) 14.dp else 24.dp
+        val contentPadding = PaddingValues(top = if (shortWindow) 6.dp else 22.dp, bottom = bottomInset + 20.dp)
+        val spacing = Arrangement.spacedBy(if (shortWindow) 8.dp else 18.dp)
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -345,8 +348,8 @@ fun DashboardScreen(
                 LazyColumn(
                     state = leftState,
                     modifier = Modifier.weight(1.05f).fillMaxHeight().seamViewport(leftState),
-                    contentPadding = PaddingValues(top = if (shortWindow) 16.dp else 22.dp, bottom = bottomInset + 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
+                    contentPadding = contentPadding,
+                    verticalArrangement = spacing,
                 ) {
                     item(key = "stage") {
                         CalmModeStageSection(
@@ -354,26 +357,32 @@ fun DashboardScreen(
                             hint = modeHint, onOpenControls = onOpenOneBudSettings,
                         )
                     }
-                    item(key = "battery") { QuietBatterySection() }
+                    if (shortWindow) {
+                        item(key = "features") { FeatureEntrySection(onOpenControls = onOpenControls) }
+                    } else {
+                        item(key = "battery") { QuietBatterySection() }
+                    }
                 }
                 LazyColumn(
                     state = rightState,
                     modifier = Modifier.weight(1f).fillMaxHeight().seamViewport(rightState),
-                    contentPadding = PaddingValues(top = if (shortWindow) 16.dp else 22.dp, bottom = bottomInset + 20.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (shortWindow) 12.dp else 18.dp),
+                    contentPadding = contentPadding,
+                    verticalArrangement = spacing,
                 ) {
+                    // In phone landscape the dock covers the bottom of the mode column.
+                    // Keep the whole battery row visible even with an adaptive slider or hint.
+                    if (shortWindow) item(key = "battery") { QuietBatterySection(compact = true) }
                     item(key = "quick_eq") {
                         QuickAutoEqRow(
                             onOpenEq = onOpenEq,
                             onSetQuickEnabled = setQuickEqEnabled,
+                            compact = shortWindow,
                         )
                     }
                     if (smartAudioCaps.isNotEmpty()) {
-                        item(key = "smart_audio") { SmartAudioSection(supportedCapabilities = smartAudioCaps) }
+                        item(key = "smart_audio") { SmartAudioSection(smartAudioCaps, compact = shortWindow) }
                     }
-                    item(key = "features") {
-                        FeatureEntrySection(onOpenControls = onOpenControls)
-                    }
+                    if (!shortWindow) item(key = "features") { FeatureEntrySection(onOpenControls = onOpenControls) }
                 }
             }
         }
@@ -958,8 +967,10 @@ internal fun verticalModeButtonShapes(index: Int, count: Int): ToggleButtonShape
 
 /** Calm tonal battery readout card (no decorative icons or emoji). */
 @Composable
-private fun QuietBatterySection() {
+private fun QuietBatterySection(compact: Boolean = false) {
     val slice = rememberPodsSlice(PodsUiState::toBatteryBentoSlice)
+    val content = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = if (compact) 9.dp else 15.dp)
+    val gap = if (compact) 2.dp else 5.dp
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
@@ -972,19 +983,21 @@ private fun QuietBatterySection() {
             QuietBatteryColumn(
                 label = stringResource(R.string.section_battery),
                 reading = slice.leftBattery,
+                gap = gap,
                 dark = dark,
                 showChargingRow = slice.showChargingRow,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
+                modifier = content,
             )
         } else {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 15.dp),
+                modifier = content,
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 QuietBatteryColumn(
                     label = stringResource(R.string.battery_left),
                     reading = slice.leftBattery,
+                    gap = gap,
                     dark = dark,
                     showChargingRow = slice.showChargingRow,
                     modifier = Modifier.weight(1f),
@@ -992,6 +1005,7 @@ private fun QuietBatterySection() {
                 QuietBatteryColumn(
                     label = stringResource(R.string.battery_right),
                     reading = slice.rightBattery,
+                    gap = gap,
                     dark = dark,
                     showChargingRow = slice.showChargingRow,
                     modifier = Modifier.weight(1f),
@@ -999,6 +1013,7 @@ private fun QuietBatterySection() {
                 QuietBatteryColumn(
                     label = stringResource(R.string.battery_case),
                     reading = slice.caseBattery,
+                    gap = gap,
                     dark = dark,
                     showChargingRow = slice.showChargingRow,
                     modifier = Modifier.weight(1f),
@@ -1012,6 +1027,7 @@ private fun QuietBatterySection() {
 private fun QuietBatteryColumn(
     label: String,
     reading: BatteryReading,
+    gap: Dp,
     dark: Boolean,
     showChargingRow: Boolean,
     modifier: Modifier = Modifier,
@@ -1037,7 +1053,7 @@ private fun QuietBatteryColumn(
             color = scheme.onSurfaceVariant,
             maxLines = 1,
         )
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(gap))
         Row(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -1057,7 +1073,7 @@ private fun QuietBatteryColumn(
                 )
             }
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(gap))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1096,7 +1112,7 @@ private fun QuietBatteryColumn(
                     color = scheme.primary,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    modifier = Modifier.padding(top = 5.dp),
+                    modifier = Modifier.padding(top = gap),
                 )
             }
         }
@@ -1108,6 +1124,7 @@ private fun QuietBatteryColumn(
 private fun QuickAutoEqRow(
     onOpenEq: () -> Unit,
     onSetQuickEnabled: (Boolean) -> Unit,
+    compact: Boolean = false,
 ) {
     val eqSlice = rememberAutoEqSlice(AutoEqUiState::toQuickAutoEqSlice)
     val scheme = MaterialTheme.colorScheme
@@ -1125,7 +1142,7 @@ private fun QuickAutoEqRow(
         border = BorderStroke(1.dp, scheme.cardBorderColor(dark)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = if (compact) 5.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1171,6 +1188,7 @@ private fun QuickAutoEqRow(
 @Composable
 private fun SmartAudioSection(
     supportedCapabilities: List<Capability>,
+    compact: Boolean = false,
 ) {
     if (supportedCapabilities.isEmpty()) return
     val slice = rememberPodsSlice(PodsUiState::toSmartAudioSlice)
@@ -1180,12 +1198,13 @@ private fun SmartAudioSection(
     val enabled = slice.isConnected
     val inactiveBg = scheme.cardContainerColor(dark)
     val inactiveBorder = BorderStroke(1.dp, scheme.cardBorderColor(dark))
+    val section = stringResource(R.string.section_smart_audio)
     Column(
         modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
     ) {
-        CalmSectionLabel(stringResource(R.string.section_smart_audio))
+        if (!compact) CalmSectionLabel(section)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().then(if (compact) Modifier.semantics { contentDescription = section } else Modifier),
             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
             supportedCapabilities.forEachIndexed { index, capability ->
