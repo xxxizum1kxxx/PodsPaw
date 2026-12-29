@@ -180,6 +180,15 @@ internal class ProximityReads {
 
     fun hasRecentSignal(now: Long): Boolean = lastSeen?.let { now - it in 0..LID_CLOSE_TIMEOUT_MS } == true
 
+    /** A screen return or a repeated profile lookup must respect the current burst.
+     * With no further advertisements, allow a later visit to check the device again. */
+    fun allowsRefresh(now: Long): Boolean {
+        if (closed || awaitingReply) return false
+        if (failures == 0) return true
+        if (now < notBefore) return false
+        return failures <= MAX_RETRIES || now - maxOf(endedAt, lastSeen ?: endedAt) > QUIET_MS
+    }
+
     /** Delayed battery hints have their own one-shot allowance, never bypass a cooldown. */
     fun allowsHint(sample: Long, now: Long): Boolean =
         !closed && !awaitingReply && sample > endedAt && failures <= MAX_RETRIES && now >= earliestMs

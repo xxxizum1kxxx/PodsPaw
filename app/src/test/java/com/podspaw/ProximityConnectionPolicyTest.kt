@@ -1,5 +1,6 @@
 package com.podspaw
 
+import android.bluetooth.BluetoothProfile
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsUiState
@@ -13,6 +14,7 @@ import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.atDelivery
 import com.podspaw.protocol.forProduct
 import com.podspaw.service.mayProbeOnReturn
+import com.podspaw.service.mayRefreshRead
 import com.podspaw.service.mayRequestAudio
 import org.junit.Assert.*
 import org.junit.Test
@@ -335,6 +337,54 @@ class ProximityConnectionPolicyTest {
         leftInEar = false, rightInEar = false, leftCharging = true, rightCharging = true,
         lidReliable = true, lidOpen = true, caseBattery = 82,
     )
+
+    @Test fun activityRecreationAndExistingProfilesCannotBypassThreeUnansweredReads() {
+        val reads = session.reads
+        val linked = BluetoothLinks(music = true, calls = true)
+        // Android 17 emulator. Three eight-second timeouts while the case keeps advertising.
+        for (start in listOf(1_000L, 9_765L, 20_274L)) {
+            reads.observe(open(start), start, start == 1_000L, false, true)
+            assertTrue(reads.consume(start))
+            reads.started(start)
+            assertFalse(session.mayRefreshRead("A", linked, start + 1))
+            reads.ended(start + 8_000)
+        }
+        for (now in listOf(28_500L, 37_281L, 47_000L, 57_000L, 60_034L)) {
+            reads.observe(open(now), now, false, false, true)
+            assertFalse(session.mayRefreshRead("A", linked, now))
+            assertFalse(session.mayRefreshRead("A", linked, now, BluetoothProfile.A2DP))
+            assertFalse(session.mayRefreshRead("A", linked, now, BluetoothProfile.HEADSET))
+            assertFalse(reads.consume(now))
+        }
+        assertTrue(session.mayRefreshRead("A", linked.copy(music = false), 60_035, BluetoothProfile.A2DP))
+        assertTrue(session.mayRefreshRead("A", linked.copy(calls = false), 60_035, BluetoothProfile.HEADSET))
+        assertFalse(session.mayRefreshRead("B", BluetoothLinks(), 60_035, BluetoothProfile.A2DP))
+        assertFalse(session.mayRefreshRead("A", linked, 72_034))
+        assertTrue(session.mayRefreshRead("A", linked, 72_035))
+        reads.close()
+        assertFalse(session.mayRefreshRead("A", linked, 90_000))
+        reads.observe(open(90_001), 90_001, true, false, true)
+        assertTrue(reads.consume(90_001))
+    }
+
+    @Test fun refreshRespectsReadCooldownAndExplicitReconnectOwnsAFreshBudget() {
+        val reads = session.reads
+        val linked = BluetoothLinks(music = true)
+        assertTrue(session.mayRefreshRead("A", linked, 100))
+        for ((index, end) in listOf(9_000L, 18_000L, 29_000L).withIndex()) {
+            reads.started(end - 8_000)
+            reads.ended(end)
+            val gap = if (index == 0) 750L else 2_500L
+            assertFalse(session.mayRefreshRead("A", linked, end + gap - 1))
+            assertEquals(index < 2, session.mayRefreshRead("A", linked, end + gap))
+        }
+        assertFalse(session.mayRefreshRead("A", linked, 41_000))
+        assertTrue(session.mayRefreshRead("A", linked, 41_001))
+        session.suppressAutomatic(41_100)
+        assertFalse(session.mayRefreshRead("A", BluetoothLinks(), 41_200, BluetoothProfile.A2DP))
+        session.begin("A", pressedAt = 41_300)
+        assertTrue(session.mayRefreshRead("A", linked, 41_301))
+    }
 
     @Test fun foregroundReturnCannotJumpAheadOfRecognizablePro3Signals() {
         val model = AirPodsModels.AirPodsPro3.id

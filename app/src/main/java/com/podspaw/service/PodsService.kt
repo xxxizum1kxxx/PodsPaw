@@ -840,9 +840,12 @@ class PodsService : Service() {
         if (!prepare(match.device, musicConfirmed = profile == BluetoothProfile.A2DP,
                 profileCandidate = candidate, current = current)
         ) return
-        // Reuse this result synchronously. No metadata cache survives into the next event.
+        // Reconcile the Android profile even when another data read would exceed the limit.
+        val previous = PodsRepository.state.value.links
         bluetoothCoordinator.onProfileConnectedDevices(listOf(candidate), profile) {
-            readDevice(match.device, silent = true, profileCandidate = candidate)
+            if (session.mayRefreshRead(candidate.address, previous, SystemClock.elapsedRealtime(), profile)) {
+                readDevice(match.device, silent = true, profileCandidate = candidate)
+            }
         }
     }
 
@@ -976,7 +979,7 @@ class PodsService : Service() {
                             visible = PodsPawApplication.hasVisibleActivity && enabled() && hasBluetoothPermissions(this@PodsService),
                             busy = aacpClient.activeDeviceAddress != null,
                             scannerAvailable = aacpClient.canRecognizeNearby(address),
-                        )
+                        ) && session.mayRefreshRead(address, PodsRepository.state.value.links, SystemClock.elapsedRealtime())
                     ) {
                         DiagnosticsLog.log("BLE", "Foreground scan unavailable, using the deferred data check")
                         resolveDevice(address)?.let { readDevice(it, silent = true) }
@@ -1277,6 +1280,7 @@ class PodsService : Service() {
                         startupDevice?.let { device ->
                             val model = PodsRepository.timingModelFor(device.address)
                             val state = PodsRepository.state.value
+                            if (!session.mayRefreshRead(device.address, state.links, SystemClock.elapsedRealtime())) return@let
                             val canRecognize = aacpClient.canRecognizeNearby(device.address)
                             if (session.mayProbeOnReturn(device.address, state, model?.id, canRecognize)) {
                                 readDevice(device, silent = true)

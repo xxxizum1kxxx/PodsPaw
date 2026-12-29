@@ -1,5 +1,6 @@
 package com.podspaw.service
 
+import android.bluetooth.BluetoothProfile
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
@@ -7,6 +8,16 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BluetoothSession
 
 internal enum class ReadIntent { SILENT, OPEN }
+
+/** Compare a passive query with the links from before its result was applied. A newly
+ * observed system connection can still recover a reader, even after scans went unanswered. */
+internal fun BluetoothSession.mayRefreshRead(
+    address: String, previous: BluetoothLinks, now: Long, profile: Int? = null,
+): Boolean {
+    if (suppressed || target != null && target != address) return false
+    return profile == BluetoothProfile.A2DP && !previous.music ||
+        profile == BluetoothProfile.HEADSET && !previous.calls || reads.allowsRefresh(now)
+}
 
 internal fun BluetoothSession.dropClassicLink(address: String, now: Long, automatic: Boolean) {
     markDisconnected(now)
