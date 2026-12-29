@@ -375,6 +375,34 @@ class CaseLatencyTest {
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun repeatedIdleClosureAfterSleepUsesCaptureTimeWithoutResumingTheApp() = runTest {
+        val previousScope = repo.expiryScope
+        val previousSleep = repo.suspendedMs
+        try {
+            var sleep = 0L
+            repo.expiryScope = this
+            repo.elapsedMs = { 10_000L + testScheduler.currentTime + sleep }
+            repo.suspendedMs = { sleep }
+            val closed = report(false).copy(sampleMs = 10_000L)
+            repo.onIdleCaseClosed(closed)
+            runCurrent()
+            sleep = 2_500
+            repo.onIdleCaseClosed(closed.copy(sampleMs = 10_100L))
+            advanceTimeBy(1_099)
+            runCurrent()
+            assertTrue(data.caseAtRest)
+            advanceTimeBy(1)
+            runCurrent()
+            assertFalse(data.caseAtRest)
+        } finally {
+            repo.onDisconnected()
+            repo.expiryScope = previousScope
+            repo.elapsedMs = originalClock
+            repo.suspendedMs = previousSleep
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun idleClosuresExpireFromCaptureAndNeverRefreshHistoryOrPublishBuds() = runTest {
         val previousScope = repo.expiryScope
         try {

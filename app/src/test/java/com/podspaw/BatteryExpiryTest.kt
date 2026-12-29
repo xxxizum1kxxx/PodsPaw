@@ -44,17 +44,20 @@ class BatteryExpiryTest {
     private fun virtualTime(test: TestScope.() -> Unit) = runTest {
         val originalScope = repo.expiryScope
         val clock = repo.elapsedMs
+        val suspended = repo.suspendedMs
         val timer = SupervisorJob()
         try {
             repo.onDisconnected()
             repo.expiryScope = CoroutineScope(coroutineContext + timer)
             repo.elapsedMs = { currentTime + sleep }
+            repo.suspendedMs = { sleep }
             repo.selectTarget("A", "Pods")
             test()
         } finally {
             repo.onDisconnected()
             timer.cancel()
             repo.elapsedMs = clock
+            repo.suspendedMs = suspended
             repo.expiryScope = originalScope
         }
     }
@@ -80,6 +83,29 @@ class BatteryExpiryTest {
         runCurrent()
         assertFalse(repo.state.value.caseBattery.isAvailable || repo.state.value.leftBattery.isAvailable)
         assertFalse(owner.children.any())
+    }
+
+    @Test fun aBudUpdateAfterSleepKeepsBothOriginalCaseDeadlinesWithoutAnActivityResume() = virtualTime {
+        repo.updateBatteries(listOf(box))
+        runCurrent()
+        sleep += 25_000L
+        repo.updateBatteries(listOf(left))
+        advanceTimeBy(4_999)
+        runCurrent()
+        assertTrue(repo.state.value.caseBattery.isCharging)
+        advanceTimeBy(1)
+        runCurrent()
+        assertTrue(repo.state.value.caseBattery.historical)
+        assertFalse(repo.state.value.caseBattery.isCharging)
+        sleep += 265_000L
+        repo.updateBatteries(listOf(left))
+        advanceTimeBy(4_999)
+        runCurrent()
+        assertTrue(repo.state.value.caseBattery.isAvailable)
+        advanceTimeBy(1)
+        runCurrent()
+        assertFalse(repo.state.value.caseBattery.isAvailable)
+        assertTrue(repo.state.value.leftBattery.isAvailable)
     }
 
     @Test fun earlierCaseBoundaryPreemptsTheBudTimerAndResumeAccountsForSleep() = virtualTime {

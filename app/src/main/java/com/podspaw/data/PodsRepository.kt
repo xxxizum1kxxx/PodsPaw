@@ -84,6 +84,11 @@ object PodsRepository {
     internal var expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var batteryExpiry: Job? = null
     private var nextExpiry: Long? = null
+    private var sleepAtArm = 0L
+    internal var suspendedMs: () -> Long = {
+        runCatching { android.os.SystemClock.elapsedRealtime() - android.os.SystemClock.uptimeMillis() }
+            .getOrDefault(0L)
+    }
     private var openHintUntilMs: Long? = null
     private var observedLidAt: Long? = null
     // Only a qualifying closure can renew this deadline. Lidless reports can
@@ -114,6 +119,14 @@ object PodsRepository {
     /** Rebase the coroutine delay on elapsed time after Android has suspended the process. */
     fun refreshReadings() = refreshReadings(rebase = true)
 
+    private fun canReuseExpiry(now: Long, deadline: Long?, slept: Long): Boolean {
+        val armed = nextExpiry ?: return false
+        // Coroutine delays count awake time. A radio event can precede activity resume.
+        // Compare with the original arm, allowing rounding between the two clock reads.
+        return deadline != null && now < armed && armed <= deadline && batteryExpiry?.isActive == true &&
+            kotlin.math.abs(slept - sleepAtArm) <= 2L
+    }
+
     @Synchronized
     private fun refreshReadings(rebase: Boolean, endingReader: Boolean = false) {
         if (_state.value.previewDemoMode) return
@@ -136,11 +149,10 @@ object PodsRepository {
         ).minOrNull()
         // Keep an earlier alarm when repeated samples only move expiry later. It will recheck
         // the latest observations once. A newly earlier boundary must still preempt this alarm.
-        val armed = nextExpiry
-        val reuse = !rebase && armed != null && deadline != null && now < armed && armed <= deadline &&
-            batteryExpiry?.isActive == true
-        if (!reuse) {
+        val slept = if (deadline != null) suspendedMs() else 0L
+        if (rebase || !canReuseExpiry(now, deadline, slept)) {
             batteryExpiry?.cancel()
+            sleepAtArm = slept
             nextExpiry = deadline
             batteryExpiry = deadline?.let { due ->
                 expiryScope.launch {
@@ -1045,11 +1057,10 @@ object PodsRepository {
         ) return
         val until = sample + LID_CLOSE_TIMEOUT_MS
         val same = current.idleCaseAddress == scan.address
-        if (same && until <= (closedSampleUntilMs ?: 0L)) return
-        closedSampleUntilMs = until
+        closedSampleUntilMs = if (same) maxOf(until, closedSampleUntilMs ?: 0L) else until
         // The earlier alarm will recheck the latest deadline. Repeated closed frames
         // need no new timer, state emission or Android surface update.
-        if (same && nextExpiry?.let { it > now && it <= until } == true && batteryExpiry?.isActive == true) return
+        if (same && canReuseExpiry(now, closedSampleUntilMs, suspendedMs())) return
         _state.update { it.copy(idleCaseAddress = scan.address) }
         refreshReadings(rebase = false)
         if (!same) notifyObserver()
