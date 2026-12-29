@@ -95,6 +95,10 @@ class PodsPawApplication : Application() {
         val activityVisibility: kotlinx.coroutines.flow.StateFlow<Boolean> get() = visible
         var hasVisibleActivity: Boolean
             get() = visible.value
-            internal set(value) { visible.value = value }
+            internal set(value) {
+                val changed = visible.value != value
+                visible.value = value
+                if (BuildConfig.DEBUG && changed) DiagnosticsLog.log("App", "visible=$value")
+            }
     }
 }

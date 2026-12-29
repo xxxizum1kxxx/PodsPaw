@@ -114,9 +114,11 @@ class BluetoothJournalTest {
         DiagnosticsLog.log("BLE", "private paused")
         assertEquals(1, latest.readLines().size)
         DiagnosticsLog.setEnabled(true)
+        DiagnosticsLog.log("Settings", "Auto-connect → false")
         repeat(220) { DiagnosticsLog.log("Service", "event $it") }
         val saved = latest.readLines()
-        assertEquals(221, saved.size)
+        assertEquals(222, saved.size)
+        assertTrue(saved[1].contains("Settings: Auto-connect → false"))
         assertTrue(saved.first().startsWith("wallMs="))
         assertTrue(saved.first().contains(" bootMs=123 "))
         assertTrue(saved.first().contains("first device#1  observation"))

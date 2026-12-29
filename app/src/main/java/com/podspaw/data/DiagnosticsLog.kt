@@ -73,7 +73,7 @@ object DiagnosticsLog {
         if (BuildConfig.DEBUG && journal != null) {
             when (tag) {
                 "App", "Diagnostics", "BLE", "AACP", "L2CAP", "Service", "Companion", "Pods",
-                "Dashboard", "Battery", "Listening", "Media", "Stem", "CA" ->
+                "Dashboard", "Battery", "Listening", "Media", "Stem", "CA", "Settings" ->
                     journal?.append("wallMs=${now.time} bootMs=${bootTimeMs()} $line")
             }
         }

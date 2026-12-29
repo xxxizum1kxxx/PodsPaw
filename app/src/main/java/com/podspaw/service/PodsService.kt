@@ -26,6 +26,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.podspaw.BuildConfig
 import com.podspaw.PodsPawApplication
 import com.podspaw.R
 import com.podspaw.audio.engine.ActiveMediaSessionTracker
@@ -396,6 +397,13 @@ class PodsService : Service() {
             readRetryJob?.cancel()
             idleJob?.cancel()
             session.reads.started(SystemClock.elapsedRealtime())
+            if (BuildConfig.DEBUG && DiagnosticsLog.isEnabled) {
+                DiagnosticsLog.log(
+                    "Service",
+                    "Read started generation=${session.generation} silent=$silent presence=$presence " +
+                        "explicit=$explicitRequest profile=${profileCandidate != null}",
+                )
+            }
         }
     }
 
@@ -788,6 +796,7 @@ class PodsService : Service() {
     /** An elapsed deadline still applies when Android suspends the delayed callback in deep sleep. */
     private fun expireManualReconnect(now: Long) {
         if (!session.manual || session.manualActive(now)) return
+        if (BuildConfig.DEBUG) DiagnosticsLog.log("Service", "Manual reconnect expired")
         cancelManualReconnectTimeout()
         PodsRepository.updateLinks {
             it.copy(requestingMusic = false, musicUnavailable = !it.music && it.position != BudPosition.INSIDE)
@@ -1103,7 +1112,10 @@ class PodsService : Service() {
                 serviceScope.launch(Dispatchers.Main) { mediaController.reset(owner) }
             }
         }
-        PodsRepository.onDisconnectRequested = { disconnectActiveDevice() }
+        PodsRepository.onDisconnectRequested = {
+            if (BuildConfig.DEBUG) DiagnosticsLog.log("Service", "Disconnect requested")
+            disconnectActiveDevice()
+        }
         PodsRepository.onRenameAlias = { name -> applyDeviceAliasBestEffort(name) }
         // Repository updates may hold the reader lock. Coalesce a burst and render on the next main turn.
         PodsRepository.onStateUpdatedForNotification = { surfaceRequests.trySend(Unit) }
@@ -1252,7 +1264,24 @@ class PodsService : Service() {
             isForeground, widget, PodsRepository.state.value.previewDemoMode,
             automatic = AppSettings.autoConnectEnabled.value, button = button != null,
         )
-        if (!hasBluetoothPermissions(this) || first && !eligible) {
+        val permitted = hasBluetoothPermissions(this)
+        if (BuildConfig.DEBUG && DiagnosticsLog.isEnabled) {
+            val source = when (intent?.action) {
+                ACTION_CHECK_ACTIVE_PROFILES -> "check"
+                ACTION_CONNECT_DEVICE -> "device"
+                ACTION_RECONNECT -> "button"
+                ACTION_SET_MODE -> "mode"
+                null -> if (intent == null) "restart" else "default"
+                else -> "other"
+            }
+            DiagnosticsLog.log(
+                "Service",
+                "Start source=$source first=$first background=${start.fromBackground} " +
+                    "visible=${PodsPawApplication.hasVisibleActivity} automatic=${AppSettings.autoConnectEnabled.value} " +
+                    "buttonCurrent=${button != null} permitted=$permitted eligible=$eligible",
+            )
+        }
+        if (!permitted || first && !eligible) {
             // A cold widget action has no owning reader. Never turn a stale tap into discovery.
             stopSelf(startId)
             return START_NOT_STICKY
@@ -1429,6 +1458,7 @@ class PodsService : Service() {
 
     override fun onDestroy() {
         serviceDestroyed = true
+        if (BuildConfig.DEBUG) DiagnosticsLog.log("Service", "Destroyed")
         surfaceRequests.close()
         serviceScope.cancel()
         runCatching { unregisterReceiver(internalActionReceiver) }
@@ -1535,7 +1565,9 @@ class PodsService : Service() {
         /** Only the dashboard and quick sheet's explicit connection buttons grant manual intent. */
         internal fun requestReconnect(context: Context, target: ReconnectTarget) {
             val pressedAt = SystemClock.elapsedRealtime()
-            if (!target.matches(PodsRepository.state.value)) return
+            val matches = target.matches(PodsRepository.state.value)
+            if (BuildConfig.DEBUG) DiagnosticsLog.log("Service", "Connect pressedAt=$pressedAt current=$matches")
+            if (!matches) return
             if (!hasBluetoothPermissions(context)) {
                 PodsRepository.onDisconnected(DisconnectReason.MISSING_PERMISSION)
                 return
