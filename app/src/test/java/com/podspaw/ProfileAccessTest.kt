@@ -156,6 +156,28 @@ class ProfileAccessTest {
         }
     }
 
+    @Test fun checkingMetadataConsumesTheSameBudgetAsTheMusicStateLookup() = runTest {
+        val session = BluetoothSession().apply { begin("A") }
+        val access = ProfileAccess(1, StandardTestDispatcher(testScheduler))
+        val queries = ProfileQueries()
+        val deadline = BluetoothSession.QUERY_TIMEOUT_MS
+        for (time in listOf(deadline - 1, deadline)) {
+            val attempt = queries.checkMusic(session, "A", 0)
+            val probe = Probe()
+            var elapsed = 0L
+            probe.start(this, access, current = { queries.current(attempt, session, elapsed) }) {
+                val state = BluetoothProfile.STATE_CONNECTED
+                elapsed = time // elapsed time can advance while the scheduler is suspended
+                state
+            }
+            runCurrent()
+            probe.deliver(probe.proxy)
+            runCurrent()
+            assertEquals(if (time < deadline) 1 else 0, probe.accepted)
+            assertEquals(listOf(probe.proxy), probe.closed)
+        }
+    }
+
     @Test fun aBlockingPlatformReadLeavesTheOwnerThreadFreeToProcessEvents() = runBlocking {
         val ownerThread = Thread.currentThread()
         val ready = CompletableDeferred<(Any?) -> Unit>()

@@ -162,13 +162,21 @@ class BluetoothAacpClient(
         silentProbe: Boolean = false,
         showProgress: Boolean = !silentProbe,
         explicitRequest: Boolean = false,
+        profileCandidate: BluetoothDeviceCandidate? = null,
     ): Boolean {
         if (!hasBluetoothConnectPermission(context)) {
             DiagnosticsLog.log("AACP", "Connect skipped: BLUETOOTH_CONNECT not granted")
             if (!silentProbe) reportDisconnectedIfNotDemo(DisconnectReason.MISSING_PERMISSION)
             return false
         }
-        if (!isAirPodsDevice(device)) return false
+        if (profileCandidate == null) {
+            if (!isAirPodsDevice(device)) return false
+        } else {
+            if (profileCandidate.address != device.address) return false
+            if (!isAirPodsCandidate(profileCandidate.name, profileCandidate.uuids) &&
+                PodsRepository.timingModelFor(profileCandidate.address) == null
+            ) return false
+        }
         val manager = context.getSystemService(BluetoothManager::class.java)
         val adapter = manager?.adapter
         if (adapter == null || !adapter.isEnabled) {

@@ -328,6 +328,7 @@ class PodsService : Service() {
     @SuppressLint("MissingPermission")
     private fun prepare(
         device: BluetoothDevice, button: ReconnectRequest? = null, musicConfirmed: Boolean = false,
+        profileCandidate: BluetoothDeviceCandidate? = null, current: () -> Boolean = { true },
     ): Boolean {
         if (serviceDestroyed || PodsRepository.state.value.previewDemoMode || !hasBluetoothPermissions(this)) return false
         val address = device.address
@@ -337,7 +338,10 @@ class PodsService : Service() {
         if (!manual && session.target != null && session.target != address &&
             !session.canReplaceProbe(musicConfirmed, links.music || links.calls)
         ) return false
-        if (!device.stillPaired()) return false
+        if (profileCandidate != null) {
+            if (address != profileCandidate.address || button != null) return false
+        } else if (!device.stillPaired()) return false
+        if (!current()) return false
         if (button != null) {
             if (button.target.address != null && address != button.target.address ||
                 !button.current(session, PodsRepository.state.value, SystemClock.elapsedRealtime())
@@ -357,7 +361,8 @@ class PodsService : Service() {
             if (button != null) {
                 session.beginFromButton(address, aacpClient.activeDeviceAddress, PodsRepository.state.value, button.pressedAt)
             } else session.begin(address)
-            PodsRepository.selectTarget(address, runCatching { device.name }.getOrNull())
+            val name = if (profileCandidate != null) profileCandidate.name else runCatching { device.name }.getOrNull()
+            PodsRepository.selectTarget(address, name)
             PodsRepository.updateLinks {
                 it.copy(sessionId = SystemClock.elapsedRealtimeNanos(), caseDismissed = false, musicReleased = false)
             }
@@ -371,16 +376,21 @@ class PodsService : Service() {
         silent: Boolean,
         presence: Boolean = false,
         explicitRequest: Boolean = false,
+        profileCandidate: BluetoothDeviceCandidate? = null,
     ) {
         // Final profile callbacks can arrive after the case closed but before
         // Android delivers the disconnect. Do not reopen a socket in that gap.
         val state = PodsRepository.state.value
         if (silent && !session.manual && state.caseClosedFor(device.address)) return
-        if (!prepare(device)) return
+        if (profileCandidate == null) {
+            if (!prepare(device)) return
+        } else if (session.target != device.address || !enabled()) return
         // A selected device actually appeared. Give foreground feedback even if its first
         // direct reply is still in flight. Startup probes and background wakes stay silent.
         val showProgress = !silent || (presence && PodsPawApplication.hasVisibleActivity)
-        if (aacpClient.connect(device, silentProbe = silent, showProgress = showProgress, explicitRequest = explicitRequest)) {
+        if (aacpClient.connect(device, silentProbe = silent, showProgress = showProgress,
+                explicitRequest = explicitRequest, profileCandidate = profileCandidate)
+        ) {
             readRetryJob?.cancel()
             idleJob?.cancel()
             session.reads.started(SystemClock.elapsedRealtime())
@@ -582,9 +592,11 @@ class PodsService : Service() {
 
     private fun profilesChanged(address: String, profiles: Set<Int>) {
         expireManualReconnect(SystemClock.elapsedRealtime())
-        val device = resolveDevice(address) ?: return
-        if (profiles.isEmpty() && session.target != address) return
-        if (session.target != address && !prepare(device, musicConfirmed = BluetoothProfile.A2DP in profiles)) return
+        if (session.target != address) {
+            if (profiles.isEmpty()) return
+            val device = resolveDevice(address) ?: return
+            if (!prepare(device, musicConfirmed = BluetoothProfile.A2DP in profiles)) return
+        }
         if (session.suppressed) return
         val music = BluetoothProfile.A2DP in profiles
         val calls = BluetoothProfile.HEADSET in profiles
@@ -697,14 +709,15 @@ class PodsService : Service() {
     private data class MusicCheck(
         val state: Int,
         val submission: SystemAudioConnect.Result? = null,
+        val connected: ProfileDevice? = null,
     )
 
     @SuppressLint("MissingPermission")
     private fun requestA2dpConnect(device: BluetoothDevice) {
         val address = device.address ?: return
         val attempt = profileQueries.checkMusic(session, address, SystemClock.elapsedRealtime())
-        fun current(): Boolean = enabled() && profileQueries.current(attempt, session, SystemClock.elapsedRealtime()) &&
-            !audioBlocked && hasBluetoothPermissions(this)
+        fun current(): Boolean = enabled() && !audioBlocked && hasBluetoothPermissions(this) &&
+            profileQueries.current(attempt, session, SystemClock.elapsedRealtime())
 
         if (!current() || !mayRequestAudio()) return
         withProfile(
@@ -717,7 +730,9 @@ class PodsService : Service() {
             },
             read = { proxy ->
                 val state = proxy.getConnectionState(device)
-                if (state != BluetoothProfile.STATE_DISCONNECTED) {
+                if (state == BluetoothProfile.STATE_CONNECTED) {
+                    MusicCheck(state, connected = readProfileDevice(device))
+                } else if (state != BluetoothProfile.STATE_DISCONNECTED) {
                     MusicCheck(state)
                 } else {
                     val result = SystemAudioConnect.submit(
@@ -745,9 +760,7 @@ class PodsService : Service() {
         ) { check ->
             when (check.state) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    toCandidate(device)?.let {
-                        bluetoothCoordinator.onProfileConnectedDevices(listOf(it), BluetoothProfile.A2DP)
-                    }
+                    check.connected?.let { acceptProfile(it, BluetoothProfile.A2DP, ::current) }
                     return@withProfile
                 }
                 BluetoothProfile.STATE_CONNECTING -> {
@@ -808,9 +821,34 @@ class PodsService : Service() {
         queryProfile(BluetoothProfile.HEADSET)
     }
 
+    private data class ProfileDevice(val device: BluetoothDevice, val candidate: BluetoothDeviceCandidate)
+
+    /** Read all device metadata on the bounded worker. A pairing change revokes the pending result. */
+    private fun readProfileDevice(device: BluetoothDevice): ProfileDevice? {
+        val candidate = toCandidate(device) ?: return null
+        if (!candidate.confirmedPairing && !BluetoothAacpClient.isAirPodsCandidate(candidate.name, candidate.uuids)) {
+            return null
+        }
+        return ProfileDevice(device, candidate)
+    }
+
+    private fun acceptProfile(match: ProfileDevice, profile: Int, current: () -> Boolean) {
+        val candidate = match.candidate
+        if (!BluetoothAacpClient.isAirPodsCandidate(candidate.name, candidate.uuids) &&
+            PodsRepository.timingModelFor(candidate.address) == null
+        ) return
+        if (!prepare(match.device, musicConfirmed = profile == BluetoothProfile.A2DP,
+                profileCandidate = candidate, current = current)
+        ) return
+        // Reuse this result synchronously. No metadata cache survives into the next event.
+        bluetoothCoordinator.onProfileConnectedDevices(listOf(candidate), profile) {
+            readDevice(match.device, silent = true, profileCandidate = candidate)
+        }
+    }
+
     private data class ProfileSnapshot(
-        val devices: List<BluetoothDevice>,
-        val eligible: List<BluetoothDevice>,
+        val addresses: List<String>,
+        val eligible: List<ProfileDevice>,
         val absentTarget: BluetoothDevice?,
         val targetState: Int?,
     )
@@ -830,15 +868,15 @@ class PodsService : Service() {
                 val devices = proxy.connectedDevices.toList()
                 val missing = target?.takeIf { address -> devices.none { it.address == address } }?.let(::resolveDevice)
                 val state = missing?.let(proxy::getConnectionState)
-                ProfileSnapshot(devices, devices.filter(BluetoothAacpClient::isAirPodsDevice), missing, state)
+                ProfileSnapshot(devices.map { it.address }, devices.mapNotNull(::readProfileDevice), missing, state)
             },
         ) { snapshot ->
             // Consume only on the main thread after the last system call. A broadcast or
             // replacement while the worker was blocked must still be able to revoke this result.
             if (!profileQueries.take(request, profile, session, SystemClock.elapsedRealtime())) return@withProfile
-            if (target != null && snapshot.devices.none { it.address == target }) {
+            if (target != null && target !in snapshot.addresses) {
                 val device = snapshot.absentTarget ?: return@withProfile
-                if (!profileQueries.confirmsAbsent(target, snapshot.devices.map { it.address }, snapshot.targetState)) {
+                if (!profileQueries.confirmsAbsent(target, snapshot.addresses, snapshot.targetState)) {
                     return@withProfile
                 }
                 val previouslyConnected = PodsRepository.state.value.links.music
@@ -849,14 +887,10 @@ class PodsService : Service() {
                 }
                 if (PodsRepository.state.value.links.requestingMusic || session.manual) return@withProfile
             }
-            val address = request.select(snapshot.eligible.map { it.address }, AppSettings.lastDeviceAddress.value)
+            val address = request.select(snapshot.eligible.map { it.candidate.address }, AppSettings.lastDeviceAddress.value)
                 ?: return@withProfile
-            val match = snapshot.eligible.first { it.address == address }
-            val candidate = toCandidate(match) ?: return@withProfile
-            if (!request.valid(session, SystemClock.elapsedRealtime()) ||
-                !prepare(match, musicConfirmed = profile == BluetoothProfile.A2DP)
-            ) return@withProfile
-            bluetoothCoordinator.onProfileConnectedDevices(listOf(candidate), profile)
+            val match = snapshot.eligible.first { it.candidate.address == address }
+            acceptProfile(match, profile) { request.valid(session, SystemClock.elapsedRealtime()) }
         }
     }
 
@@ -890,7 +924,7 @@ class PodsService : Service() {
                 adapter.isEnabled && adapter.getProfileProxy(context, listener, profile)
             },
             close = { adapter.closeProfileProxy(profile, it) },
-            current = { current() && hasBluetoothPermissions(context) },
+            current = { hasBluetoothPermissions(context) && current() },
             read = read,
             accept = accept,
             unavailable = onUnavailable,

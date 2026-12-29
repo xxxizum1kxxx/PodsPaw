@@ -164,13 +164,14 @@ class BluetoothEventCoordinator(
     fun onProfileConnectedDevices(
         candidates: List<BluetoothDeviceCandidate>,
         profile: Int = BluetoothProfile.A2DP,
+        onSelected: (String) -> Unit = onConnectDevice,
     ): Boolean {
         if (!isAutoConnectEnabled()) return false
         if (profile != BluetoothProfile.A2DP && profile != BluetoothProfile.HEADSET) return false
         val match = candidates.filter(::accepts).distinctBy { normalize(it.address) }.singleOrNull() ?: return false
         connectedProfilesByAddress.getOrPut(normalize(match.address)) { mutableSetOf() }.add(profile)
         onProfilesChanged?.invoke(match.address, connectedProfilesByAddress[normalize(match.address)].orEmpty().toSet())
-        onConnectDevice(match.address)
+        onSelected(match.address)
         return true
     }
 }

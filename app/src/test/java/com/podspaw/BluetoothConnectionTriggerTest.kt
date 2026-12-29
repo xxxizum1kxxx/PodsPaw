@@ -61,6 +61,22 @@ class BluetoothConnectionTriggerTest {
     }
 
     @Test
+    fun verifiedProfileDataIsUsedOnlyForTheSelectedReadInThatCallback() {
+        val events = mutableListOf<String>()
+        val coordinator = BluetoothEventCoordinator(
+            isAutoConnectEnabled = { true }, onConnectDevice = { events.add("lookup $it") },
+            onDisconnectDevice = {}, onQueryActiveProfiles = {},
+            onProfilesChanged = { address, _ -> events.add("connected $address") },
+        )
+        val pair = BluetoothDeviceCandidate("A", "AirPods", null)
+        val other = pair.copy(address = "B")
+        assertFalse(coordinator.onProfileConnectedDevices(listOf(pair, other)) { events.add("ambiguous") })
+        assertTrue(coordinator.onProfileConnectedDevices(listOf(pair)) { events.add("verified $it") })
+        coordinator.onAclConnected(pair)
+        assertEquals(listOf("connected A", "verified A", "lookup A"), events)
+    }
+
+    @Test
     fun onlyAnAdapterEventMayDisconnectWithoutAnAddress() {
         val disconnected = mutableListOf<String?>()
         val profiles = mutableListOf<Set<Int>>()
