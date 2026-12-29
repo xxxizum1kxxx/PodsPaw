@@ -3,11 +3,14 @@ package com.podspaw.protocol.quirks
 import com.podspaw.protocol.AirPodsModels
 
 /**
- * Timing suggestions inferred from Pixel and Pro 3 traces. No Android dependencies, I/O, link
+ * Observations inferred from Pixel and Pro 3 traces. No Android dependencies, I/O, link
  * authority or retry budget. The common policy owns the observations and dispatches all reads.
  */
 internal object AirPodsPro3Quirks {
     fun appliesTo(modelId: String?) = modelId == AirPodsModels.AirPodsPro3.id
+
+    // On the tested firmware, 14 and 10 both echoed the previous successful level of 15.
+    const val MIN_CHIME_PERCENT = 15
 
     fun preferScan(modelId: String?, canRecognize: Boolean) = appliesTo(modelId) && canRecognize
 

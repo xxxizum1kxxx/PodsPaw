@@ -5,6 +5,7 @@ import com.podspaw.protocol.AirPodsFormFactor
 import com.podspaw.protocol.Capability
 import com.podspaw.protocol.ControlCommandId
 import com.podspaw.protocol.HardwareCustomEq
+import com.podspaw.protocol.quirks.AirPodsPro3Quirks
 
 /** One independent hardware setting. The mute and end-call choices always travel together. */
 internal class HardwareSetting<T>(
@@ -37,6 +38,9 @@ internal class HardwareSetting<T>(
 
 /** Listening mode and single-bud permission have their own confirmation policy. */
 internal object HardwareSettings {
+    fun chimeMinimum(state: PodsUiState): Int =
+        if (AirPodsPro3Quirks.appliesTo(state.reportedModel?.id)) AirPodsPro3Quirks.MIN_CHIME_PERCENT else 0
+
     private fun <T> control(
         id: ControlCommandId,
         read: (ControlsConfig) -> T,

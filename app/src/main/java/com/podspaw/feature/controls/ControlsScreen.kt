@@ -91,6 +91,7 @@ internal data class StemsAndCallsSlice(
     val pressSpeed: Int,
     val holdDuration: Int,
     val chimeVolume: Int = 80,
+    val chimeMinimum: Int = 0,
     val volumeSwipe: Boolean,
     val volumeSwipeSpeed: Int,
     val model: AirPodsModelSpec,
@@ -136,6 +137,7 @@ internal fun PodsUiState.toStemsAndCallsSlice(): StemsAndCallsSlice = StemsAndCa
     pressSpeed = controls.pressSpeed,
     holdDuration = controls.holdDuration,
     chimeVolume = controls.chimeVolume,
+    chimeMinimum = HardwareSettings.chimeMinimum(this),
     volumeSwipe = controls.volumeSwipe,
     volumeSwipeSpeed = controls.volumeSwipeSpeed,
     model = model,
@@ -524,7 +526,7 @@ private fun CallsAndTonesGroup(
                 title = stringResource(R.string.controls_tone_volume),
                 valueLabel = "${localChime.roundToInt()}%",
                 value = localChime,
-                valueRange = 0f..100f,
+                valueRange = stems.chimeMinimum.toFloat()..100f,
                 onValueChange = { v ->
                     if (BuildConfig.DEBUG && draft == null) DiagnosticsLog.log("Settings", "Tone start=${stems.chimeVolume}")
                     draft = v

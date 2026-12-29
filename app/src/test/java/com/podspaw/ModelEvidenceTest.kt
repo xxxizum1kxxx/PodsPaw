@@ -204,6 +204,22 @@ class ModelEvidenceTest {
         assertNull(state.reportedModel)
     }
 
+    @Test fun chimeFloorAppliesOnlyToTheCurrentlyIdentifiedProThree() {
+        repo.selectTarget(a, "AirPods Pro 3")
+        repo.onConnected("AirPods Pro 3", a, pro3, confirmedData = true)
+        assertEquals(0, HardwareSettings.chimeMinimum(state))
+        report("A3063")
+        assertEquals(15, HardwareSettings.chimeMinimum(state))
+        repo.finishReading(a, false)
+        assertEquals(0, HardwareSettings.chimeMinimum(state))
+        repo.onDisconnected()
+        repo.selectTarget(b, "AirPods Pro 3")
+        repo.onConnected("AirPods Pro 3", b, pro3, confirmedData = true)
+        report("A3047")
+        assertEquals(pro2, state.reportedModel)
+        assertEquals(0, HardwareSettings.chimeMinimum(state))
+    }
+
     @Test fun nicknameOldCacheAndFreshAdvertisementCannotAuthorizeSpecialBehavior() {
         val cache = AppSettings.deviceModelsByAddress
         AppSettings.set(cache, DeviceModelCache.upsert(cache.value, a, pro3.id))

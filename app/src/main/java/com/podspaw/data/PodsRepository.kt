@@ -536,7 +536,9 @@ object PodsRepository {
     fun updateHardwareEq(eq: HardwareCustomEq, fromRemote: Boolean = false) =
         editSetting(HardwareSettings.equalizer, eq, fromRemote)
 
-    fun setChimeVolume(level: Int) = editSetting(HardwareSettings.chime, level.coerceIn(0, 100), false)
+    @Synchronized
+    fun setChimeVolume(level: Int) =
+        editSetting(HardwareSettings.chime, level.coerceIn(HardwareSettings.chimeMinimum(state.value), 100), false)
 
     /** Check and apply under the same lock used to replace a reader. */
     @Synchronized
@@ -552,6 +554,9 @@ object PodsRepository {
         val original = state.value
         val before = original.controls
         var after = transform(before)
+        if (after.chimeVolume != before.chimeVolume) {
+            after = after.copy(chimeVolume = after.chimeVolume.coerceIn(HardwareSettings.chimeMinimum(original), 100))
+        }
         if (!original.supportsOneBudSetting) after = after.copy(ancWithOneBud = before.ancWithOneBud)
         if (Capability.HEAD_GESTURES !in original.model.capabilities) {
             after = after.copy(headTrackingEnabled = false, headGesturesEnabled = before.headGesturesEnabled)
