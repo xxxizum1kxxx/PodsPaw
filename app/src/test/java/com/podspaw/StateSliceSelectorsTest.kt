@@ -1,7 +1,9 @@
 package com.podspaw
 
 import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.audio.eq.AcousticCouplingClass
 import com.podspaw.audio.eq.BuiltInEqCatalog
+import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
@@ -42,6 +44,8 @@ import com.podspaw.ui.shell.isAvailable
 import com.podspaw.ui.shell.selectDistinct
 import com.podspaw.ui.theme.audioControlHint
 import com.podspaw.ui.theme.connectionLabel
+import com.podspaw.ui.theme.displayNameRes
+import com.podspaw.ui.theme.modelLabelRes
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -357,6 +361,56 @@ class StateSliceSelectorsTest {
         assertEquals(2, bands.size)
         assertEquals(3, intensity.size)
         assertEquals(1, tilt.size)
+
+        // Updating ear-gain presence emits PersonalTilt + Hero, not IntensityAndEngine
+        flow.value = flow.value.copy(
+            tilt = flow.value.tilt.copy(presenceGainDb = 1.5f),
+            projectedLoudnessDeltaDb = -0.4,
+        )
+        assertEquals(2, tilt.size)
+        assertEquals(3, intensity.size)
+        assertEquals(5, hero.size)
+
+        // Toggling smart headroom / equal-loudness A/B emits IntensityAndEngine + Hero, not PersonalTilt
+        flow.value = flow.value.copy(
+            tilt = flow.value.tilt.copy(smartHeadroom = false, loudnessMatchedBypass = false),
+            projectedPreampDb = -2.2,
+            projectedLoudnessDeltaDb = -1.1,
+        )
+        assertEquals(4, intensity.size)
+        assertEquals("PersonalTiltSlice must stay idle when headroom/loudness switches toggle", 2, tilt.size)
+        assertEquals(6, hero.size)
+    }
+
+    @Test
+    fun couplingAwareTargetAndModelLabelsAreDistinctPerAcousticClass() {
+        val modelLabels = AcousticCouplingClass.entries.map { it.modelLabelRes() }.toSet()
+        assertEquals(3, modelLabels.size)
+        assertEquals(R.string.eq_coupling_in_ear, AcousticCouplingClass.IN_EAR_OCCLUDED.modelLabelRes())
+        assertEquals(R.string.eq_coupling_semi_open, AcousticCouplingClass.SEMI_OPEN_CONCHA.modelLabelRes())
+        assertEquals(R.string.eq_coupling_over_ear, AcousticCouplingClass.OVER_EAR_CIRCUMAURAL.modelLabelRes())
+
+        for (curve in listOf(
+            TargetCurve.JM1_TILT,
+            TargetCurve.JM1_NEUTRAL,
+            TargetCurve.HARMAN_2019,
+            TargetCurve.SMOOTH_TREBLE,
+        )) {
+            val perClass = AcousticCouplingClass.entries.map { curve.displayNameRes(it) }.toSet()
+            assertEquals("Expected distinct coupling-aware target labels for $curve", 3, perClass.size)
+        }
+        assertEquals(
+            R.string.eq_curve_oe_olive_clark,
+            TargetCurve.HARMAN_2019.displayNameRes(AcousticCouplingClass.OVER_EAR_CIRCUMAURAL),
+        )
+        assertEquals(
+            R.string.eq_curve_open_balanced,
+            TargetCurve.JM1_TILT.displayNameRes(AcousticCouplingClass.SEMI_OPEN_CONCHA),
+        )
+        assertEquals(
+            R.string.eq_curve_ie_jm1_tilt,
+            TargetCurve.JM1_TILT.displayNameRes(AcousticCouplingClass.IN_EAR_OCCLUDED),
+        )
     }
 
     @Test

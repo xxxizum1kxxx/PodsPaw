@@ -25,6 +25,7 @@ import com.podspaw.audio.engine.AutoEqEngineStatus
 import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.BuiltInProfileOverride
+import com.podspaw.audio.eq.GraphicEqProjector
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.AncRestriction
 import com.podspaw.feature.dashboard.ModeHintBanner
@@ -287,6 +288,63 @@ private fun AutoEqProPro3DarkZhPreview() {
             engineStatus = AutoEqEngineStatus.Active(127),
             projectedPreampDb = -3.0,
             canUndo = true,
+        ),
+        autoEqProMode = true,
+    )
+}
+
+@Preview(name = "Auto-EQ Pro AirPods 4 ANC Dark ZH", widthDp = 412, heightDp = 1600, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AutoEqProAirPods4AncDarkZhPreview() {
+    val ap4 = BuiltInEqCatalog.byId("ap4_jm1_tilt") ?: BuiltInEqCatalog.defaultForModel("airpods_4_anc")
+    val projected = GraphicEqProjector.project(ap4)
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods 4 (ANC)",
+            model = AirPodsModels.AirPods4ANC,
+        ),
+        dark = true,
+        tab = PodsTab.EQ,
+        autoEqState = AutoEqUiState(
+            enabled = true,
+            bypassed = false,
+            airPodsConnected = true,
+            connectionStateKnown = true,
+            routedToAirPods = true,
+            audioRouteKnown = true,
+            activeProfile = ap4,
+            engineStatus = AutoEqEngineStatus.Active(127),
+            projectedPreampDb = projected.preampDb,
+            projectedLoudnessDeltaDb = projected.kWeightedLoudnessDeltaDb,
+        ),
+        autoEqProMode = true,
+    )
+}
+
+@Preview(name = "Auto-EQ Pro AirPods Max Light EN", widthDp = 412, heightDp = 1600, locale = "en", showBackground = true)
+@Composable
+private fun AutoEqProMaxLightEnPreview() {
+    val max = BuiltInEqCatalog.byId("max_jm1_tilt") ?: BuiltInEqCatalog.defaultForModel("airpods_max")
+    val projected = GraphicEqProjector.project(max)
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Max",
+            model = AirPodsModels.AirPodsMaxUSBC,
+            leftBattery = BatteryReading(BatteryComponent.HEADSET, 84, BatteryStatus.NOT_CHARGING),
+        ),
+        dark = false,
+        tab = PodsTab.EQ,
+        autoEqState = AutoEqUiState(
+            enabled = true,
+            bypassed = false,
+            airPodsConnected = true,
+            connectionStateKnown = true,
+            routedToAirPods = true,
+            audioRouteKnown = true,
+            activeProfile = max,
+            engineStatus = AutoEqEngineStatus.Active(127),
+            projectedPreampDb = projected.preampDb,
+            projectedLoudnessDeltaDb = projected.kWeightedLoudnessDeltaDb,
         ),
         autoEqProMode = true,
     )
