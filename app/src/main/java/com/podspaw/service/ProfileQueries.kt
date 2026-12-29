@@ -1,7 +1,6 @@
 package com.podspaw.service
 
 import android.bluetooth.BluetoothProfile
-import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BluetoothSession
 
@@ -38,11 +37,13 @@ internal class ProfileQueries {
     fun current(attempt: AudioAttempt, session: BluetoothSession, now: Long): Boolean =
         attempt === musicCheck && attempt.current(session, now)
 
-    /** Veto a revoked approval on the worker after dispatch from the main thread. */
-    fun stillApproved(attempt: AudioAttempt, session: BluetoothSession, state: PodsUiState, now: Long): Boolean =
-        attempt === musicCheck && attempt.fresh(session, now) && state.deviceAddress == attempt.address &&
-            !state.previewDemoMode && state.links.requestingMusic && !state.links.music &&
-            !state.caseClosed && state.links.position != BudPosition.INSIDE
+    /** A worker can only veto a main-thread approval. Recheck the current wear
+     * evidence, including a private reader's return, then the original generations. */
+    fun stillApproved(
+        attempt: AudioAttempt, session: BluetoothSession, state: PodsUiState, now: Long, readerInside: Boolean = false,
+    ): Boolean =
+        state.deviceAddress == attempt.address && state.links.requestingMusic && !state.links.music &&
+            session.mayRequestAudio(state, now, readerInside) && attempt.fresh(session, now) && attempt === musicCheck
 
     fun start(profile: Int, session: BluetoothSession, now: Long, targetOnly: Boolean = false): Request? {
         if (session.suppressed || targetOnly && session.target == null) return null

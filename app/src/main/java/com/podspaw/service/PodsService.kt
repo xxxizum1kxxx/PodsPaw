@@ -82,7 +82,8 @@ internal fun BluetoothSession.mayProbeOnReturn(
 
 /** A proximity report only bridges the gap until a direct position is available. */
 internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long, readerInside: Boolean = false): Boolean {
-    if (readerInside || suppressed || target == null || target != state.deviceAddress ||
+    val address = target ?: return false
+    if (readerInside || suppressed || address != state.deviceAddress ||
         state.previewDemoMode || state.caseClosed
     ) return false
     val wear = !state.isConfirmedMax && hasRecentWear(now)
@@ -726,6 +727,7 @@ class PodsService : Service() {
                                     session.canSubmitMusic(SystemClock.elapsedRealtime())
                             } && !serviceDestroyed && profileQueries.stillApproved(
                                 attempt, session, PodsRepository.state.value, SystemClock.elapsedRealtime(),
+                                readerInside = aacpClient.confirmsBothInside(address),
                             )
                         },
                         companionConnect = { BluetoothDevice::class.java.getMethod("connect").invoke(device) as? Int },

@@ -1,12 +1,13 @@
 package com.podspaw.protocol
 
-/** One target per service. Mutated only on the service main thread. */
+/** One target per service. The main thread is the sole writer. Volatile fields
+ * let the music worker veto expired evidence immediately before submission. */
 internal class BluetoothSession {
-    var target: String? = null
+    @Volatile var target: String? = null
         private set
     @Volatile var generation = 0L
         private set
-    private var buttonAt: Long? = null
+    @Volatile private var buttonAt: Long? = null
     val manualStartedAt: Long? get() = buttonAt
     val manual: Boolean get() = buttonAt != null
 
@@ -14,9 +15,9 @@ internal class BluetoothSession {
 
     fun acceptsButton(pressedAt: Long, now: Long): Boolean =
         pressedAt > disconnectedAt && freshButton(pressedAt, now)
-    var suppressed = false
+    @Volatile var suppressed = false
         private set
-    var outside = false
+    @Volatile var outside = false
         private set
     var reads = ProximityReads()
         private set

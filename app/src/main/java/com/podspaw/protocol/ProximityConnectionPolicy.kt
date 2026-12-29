@@ -11,7 +11,8 @@ internal class WearEvidence {
     private var lastSample = -1L
     private var pendingLeft = false
     private var pendingSince: Long? = null
-    private var confirmedAt: Long? = null
+    // Only the confirmed timestamp is visible to the final music eligibility check.
+    @Volatile private var confirmedAt: Long? = null
     private var confirmedSingleLeft: Boolean? = null
 
     fun fresh(now: Long): Boolean = confirmedAt?.let { now - it in 0..MAX_AGE_MS } == true

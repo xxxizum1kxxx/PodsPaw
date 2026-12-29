@@ -4,10 +4,13 @@ import android.bluetooth.BluetoothProfile
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.BleProximityStatus
+import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.BluetoothDeviceCandidate
 import com.podspaw.protocol.BluetoothEventCoordinator
 import com.podspaw.service.ProfileQueries
+import com.podspaw.service.mayRequestAudio
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -126,6 +129,7 @@ class ProfileQueriesTest {
         assertTrue(session.requestAudio(9_500, false))
         val attempt = lookups.checkMusic(session, "A", 9_500)
         assertTrue(lookups.stillApproved(attempt, session, state, 9_999))
+        assertFalse(lookups.stillApproved(attempt, session, state, 9_999, readerInside = true))
         assertFalse(lookups.stillApproved(attempt, session, state, 10_000))
         for (changed in listOf(
             state.copy(deviceAddress = "B"), state.copy(previewDemoMode = true),
@@ -138,6 +142,43 @@ class ProfileQueriesTest {
         val next = lookups.checkMusic(session, "A", 9_999)
         session.onPosition(false, true)
         assertFalse(lookups.stillApproved(next, session, state, 9_999))
+    }
+
+    @Test fun partialReturnBetweenApprovalAndDispatchCannotUseARetainedOutsidePosition() {
+        session.begin("A")
+        session.onPosition(out = true, bothInside = false)
+        val current = PodsUiState(
+            deviceAddress = "A", aacpConnected = true,
+            links = BluetoothLinks(position = BudPosition.OUTSIDE, requestingMusic = true),
+            earDetection = EarDetectionState(leftInEar = true, rightInCase = true),
+        )
+        assertTrue(session.requestAudio(100, false))
+        val attempt = lookups.checkMusic(session, "A", 100)
+        assertTrue(lookups.stillApproved(attempt, session, current, 101))
+        assertFalse(lookups.stillApproved(attempt, session, current, 101, readerInside = true))
+        // A direct [in case, missing] keeps OUTSIDE for display only.
+        session.onPosition(out = false, bothInside = false)
+        val partial = current.copy(earDetection = EarDetectionState(leftInCase = true, rightKnown = false))
+        assertFalse(session.mayRequestAudio(partial, 102))
+        assertFalse(lookups.stillApproved(attempt, session, partial, 102))
+        assertFalse(lookups.stillApproved(attempt, session, current.copy(aacpConnected = false), 103))
+    }
+
+    @Test fun workerCannotBorrowTimeFromAProfileQueryAfterWearExpires() {
+        val worn = BleProximityStatus(
+            "A", "AirPods", 63, 98, null, false, false, false, true, true,
+            lidOpen = false, exactPrecision = true, lidReliable = false, sampleMs = 100,
+        )
+        session.begin("A")
+        assertTrue(session.observeWear(worn, 100))
+        val state = PodsUiState(deviceAddress = "A", links = BluetoothLinks(requestingMusic = true))
+        assertTrue(session.requestAudio(1_400, false))
+        val attempt = lookups.checkMusic(session, "A", 1_400)
+        assertTrue(lookups.stillApproved(attempt, session, state, 1_600))
+        assertFalse(lookups.stillApproved(attempt, session, state, 1_601))
+        assertTrue(session.observeWear(worn.copy(sampleMs = 1_650), 1_650))
+        session.observeWear(worn.copy(leftInEar = false, rightInEar = false, sampleMs = 1_700), 1_700)
+        assertFalse(lookups.stillApproved(attempt, session, state, 1_701))
     }
 
     @Test fun staleMusicCanBeCorrectedForTheSameButtonButNeverAfterAnInCaseReply() {
