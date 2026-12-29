@@ -200,6 +200,71 @@ class CaseLatencyTest {
         assertFalse(data.proximityOnly)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun androidMusicCannotKeepAnUnansweredScanAlive() = runTest {
+        val previousScope = repo.expiryScope
+        try {
+            repo.expiryScope = this
+            repo.elapsedMs = { 10_000L + testScheduler.currentTime }
+            repo.onBleProximityUpdate(report(true).copy(exactPrecision = false), discover = true)
+            repo.updateLinks { it.copy(music = true, routed = true) }
+            repo.markReading(address)
+            advanceTimeBy(8_000)
+            repo.finishReading(address, failed = true)
+            advanceTimeBy(21_999)
+            assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
+            advanceTimeBy(1)
+            runCurrent()
+            assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
+            assertFalse(data.links.discovered || data.leftBattery.isAvailable || data.rightBattery.isAvailable)
+            assertTrue(data.links.music && data.links.routed && data.caseBattery.historical)
+            assertFalse(data.mediaAvailable || data.links.requestingMusic)
+            advanceTimeBy(270_000)
+            runCurrent()
+            assertFalse(data.caseBattery.isAvailable)
+        } finally {
+            repo.onDisconnected()
+            repo.expiryScope = previousScope
+            repo.elapsedMs = originalClock
+        }
+    }
+
+    @Test fun scansExpirePerSideFromSamplingAndCanRecoverWithoutAnotherAudioEvent() {
+        repo.onBleProximityUpdate(report(true), discover = true)
+        now += 29_000
+        val rightOnly = report(true).copy(
+            sampleMs = now - 5_000, leftBattery = null, caseBattery = null, rightBattery = 47,
+        )
+        repo.onBleProximityUpdate(requireNotNull(rightOnly.atDelivery(now)), discover = true)
+        now += 1_000
+        repo.refreshReadings()
+        assertFalse(data.leftBattery.isAvailable)
+        assertEquals(47, data.rightBattery.level)
+        assertTrue(data.links.discovered && data.caseBattery.historical)
+        now += 24_000
+        repo.refreshReadings()
+        assertFalse(data.links.discovered || data.rightBattery.isAvailable)
+        repo.onBleProximityUpdate(report(true), discover = true)
+        assertEquals(DashboardStatus.DATA_CONNECTED, data.toHeroStageSlice().status)
+        assertFalse(data.aacpConnected || data.links.requestingMusic)
+    }
+
+    @Test fun directLevelsSurviveScanExpiryButReaderLossCannotReviveAnOldScan() {
+        repo.onBleProximityUpdate(report(true), discover = true)
+        receiveData()
+        now += 31_000
+        repo.refreshReadings()
+        assertTrue(data.leftBattery.isAvailable && data.aacpConnected)
+        repo.finishReading(address, failed = false)
+        assertFalse(data.leftBattery.isAvailable || data.rightBattery.isAvailable || data.links.discovered)
+        assertTrue(data.caseBattery.historical)
+        repo.onBleProximityUpdate(report(true), discover = true)
+        now += 31_000 // A delayed wake can deliver the reader before the expiry timer.
+        repo.onConnected("Pods", address, AirPodsModels.AirPodsPro3, confirmedData = true)
+        assertTrue(data.aacpConnected)
+        assertFalse(data.leftBattery.isAvailable || data.rightBattery.isAvailable)
+    }
+
     @Test fun verifiedCloseCollapsesCaseBeforeAndroidReleasesAudioAndSurvivesLateReplies() {
         receiveData()
         repo.updateLinks { it.copy(music = true, routed = true, discovered = true) }

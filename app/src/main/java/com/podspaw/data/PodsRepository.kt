@@ -111,9 +111,11 @@ object PodsRepository {
     fun refreshReadings() = refreshReadings(rebase = true)
 
     @Synchronized
-    private fun refreshReadings(rebase: Boolean) {
+    private fun refreshReadings(rebase: Boolean, endingReader: Boolean = false) {
         if (_state.value.previewDemoMode) return
         val now = elapsedMs()
+        val unconfirmed = endingReader || !_state.value.aacpConnected
+        val scanExpiry = if (unconfirmed) batteries.expireUnconfirmedScans(now) else null
         val left = batteries.reading(BatteryComponent.LEFT, now)
         val right = batteries.reading(BatteryComponent.RIGHT, now)
         val case = batteries.reading(BatteryComponent.CASE, now)
@@ -123,7 +125,7 @@ object PodsRepository {
         // evidence must neither manufacture a closure nor undo a previously confirmed one.
         val expiredLid = observedLidAt?.let { now - it !in 0 until LID_CLOSE_TIMEOUT_MS } == true
         if (expiredLid) observedLidAt = null
-        val deadline = listOfNotNull(batteries.nextChange(now), standbyUntil, openHintUntilMs).minOrNull()
+        val deadline = listOfNotNull(batteries.nextChange(now), standbyUntil, openHintUntilMs, scanExpiry).minOrNull()
         // Keep an earlier alarm when repeated samples only move expiry later. It will recheck
         // the latest observations once. A newly earlier boundary must still preempt this alarm.
         val armed = nextExpiry
@@ -147,11 +149,15 @@ object PodsRepository {
         }
         val before = _state.value
         _state.update {
-            val links = when {
+            val lid = when {
                 expiredLid -> it.links.copy(lidKnown = false, caseOpenHint = false)
                 it.links.caseOpenHint && openHintUntilMs == null -> it.links.copy(caseOpenHint = false)
                 else -> it.links
             }
+            // Android music can stay up indefinitely after data reads time out.
+            val links = if (unconfirmed && scanExpiry == null && !lid.caseOpenHint && lid.discovered) {
+                lid.copy(discovered = false)
+            } else lid
             it.copy(
                 links = links, bleLidOpen = !expiredLid && it.bleLidOpen, caseStandbyUntil = standbyUntil,
                 leftBattery = left, rightBattery = right, caseBattery = case,
@@ -815,7 +821,7 @@ object PodsRepository {
         val before = state.value
         resetCommands()
         batteries.endDirect()
-        refreshReadings()
+        refreshReadings(rebase = true, endingReader = true)
         _state.update { old ->
             old.copy(
                 aacpConnected = false,
@@ -878,6 +884,7 @@ object PodsRepository {
             batteries.record(reading, BatteryReadingMerger.Source.DIRECT, observed)
         }
         val now = elapsedMs()
+        if (!before.aacpConnected) batteries.expireUnconfirmedScans(now)
         val left = batteries.reading(BatteryComponent.LEFT, now)
         val right = batteries.reading(BatteryComponent.RIGHT, now)
         val box = batteries.reading(BatteryComponent.CASE, now)

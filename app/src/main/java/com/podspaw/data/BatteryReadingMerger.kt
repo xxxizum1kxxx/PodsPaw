@@ -86,7 +86,26 @@ internal class BatteryReadingMerger {
         return next.takeUnless { it == Long.MAX_VALUE }
     }
 
-    private fun lifetime(part: BatteryComponent) = if (part == CASE) 30_000L else HIDE_MS
+    /**
+     * Without a confirmed reader a scan is the only evidence for a data connection.
+     * Expire each broadcast at its own deadline, keeping the case history and timestamp
+     * cursors intact. A later reader must not bring back the dropped samples.
+     */
+    fun expireUnconfirmedScans(now: Long): Long? {
+        var next = Long.MAX_VALUE
+        for (index in samples.indices) {
+            val sample = samples[index] ?: continue
+            if (sample.source == Source.DIRECT) continue
+            val expiry = sample.time + LIVE_MS
+            if (expiry <= now) samples[index] = null else next = minOf(next, expiry)
+        }
+        return next.takeUnless { it == Long.MAX_VALUE }
+    }
 
-    companion object { const val HIDE_MS = 300_000L }
+    private fun lifetime(part: BatteryComponent) = if (part == CASE) LIVE_MS else HIDE_MS
+
+    companion object {
+        private const val LIVE_MS = 30_000L
+        const val HIDE_MS = 300_000L
+    }
 }
