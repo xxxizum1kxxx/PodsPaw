@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -63,6 +62,7 @@ import com.podspaw.ui.components.isShortWindow
 import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.seam.seamGraphic
 import com.podspaw.ui.components.seam.seamViewport
+import com.podspaw.ui.components.topAndSideInsets
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberPodsSlice
@@ -99,7 +99,7 @@ fun HeadTrackingScreen(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .topAndSideInsets()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
             CalmSubPageHeader(
@@ -134,7 +134,7 @@ fun HeadTrackingScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 760.dp)
-                .statusBarsPadding(),
+                .topAndSideInsets(),
         ) {
             CalmSubPageHeader(
                 title = stringResource(R.string.controls_head_entry),
@@ -387,7 +387,7 @@ fun StemTimingScreen(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .topAndSideInsets()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
             CalmSubPageHeader(
@@ -421,7 +421,7 @@ fun StemTimingScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 760.dp)
-                .statusBarsPadding(),
+                .topAndSideInsets(),
         ) {
             CalmSubPageHeader(
                 title = stringResource(R.string.controls_timing_entry),
@@ -527,7 +527,7 @@ fun CallsAndMicScreen(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .topAndSideInsets()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
             CalmSubPageHeader(
@@ -561,7 +561,7 @@ fun CallsAndMicScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 760.dp)
-                .statusBarsPadding(),
+                .topAndSideInsets(),
         ) {
             CalmSubPageHeader(
                 title = stringResource(R.string.controls_calls_entry),

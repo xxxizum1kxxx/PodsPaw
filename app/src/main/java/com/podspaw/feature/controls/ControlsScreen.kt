@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -73,6 +72,7 @@ import com.podspaw.ui.components.rememberSheetFinisher
 import com.podspaw.ui.components.rememberToast
 import com.podspaw.ui.components.seam.seamViewport
 import com.podspaw.ui.components.sheetBottomPadding
+import com.podspaw.ui.components.topAndSideInsets
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.rememberPodsSlice
 import com.podspaw.ui.theme.YoinMotion
@@ -257,7 +257,7 @@ fun ControlsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
+                .topAndSideInsets()
                 .padding(horizontal = if (shortWindow) 16.dp else 24.dp),
         ) {
             CalmSubPageHeader(title = stringResource(R.string.entry_controls), onBack = onBack)
@@ -299,7 +299,7 @@ fun ControlsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .readingWidth(max = 760.dp)
-                .statusBarsPadding(),
+                .topAndSideInsets(),
         ) {
             CalmSubPageHeader(
                 title = stringResource(R.string.entry_controls),

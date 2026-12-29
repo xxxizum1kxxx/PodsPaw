@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -122,6 +121,7 @@ import com.podspaw.ui.components.readingWidth
 import com.podspaw.ui.components.seam.seamGraphic
 import com.podspaw.ui.components.seam.seamText
 import com.podspaw.ui.components.seam.seamViewport
+import com.podspaw.ui.components.topAndSideInsets
 import com.podspaw.ui.components.widthClass
 import com.podspaw.ui.shell.LocalPreviewPodsState
 import com.podspaw.ui.shell.rememberAutoEqSlice
@@ -328,7 +328,7 @@ fun DashboardScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .observeModeHintActivity(modeHint)
-                .statusBarsPadding()
+                .topAndSideInsets()
                 .padding(horizontal = outerPadH),
         ) {
             CalmHomeHeader(
@@ -397,7 +397,7 @@ fun DashboardScreen(
                 .fillMaxSize()
                 .observeModeHintActivity(modeHint)
                 .readingWidth(max = 720.dp)
-                .statusBarsPadding(),
+                .topAndSideInsets(),
         ) {
             CalmHomeHeader(
                 slice = hero,

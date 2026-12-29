@@ -1,7 +1,12 @@
 package com.podspaw.ui.components
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -52,6 +57,11 @@ val SideRailRight: AppSettings.Key<Boolean> = AppSettings.register("side_rail_ri
 /** Centers reading-width content (lists, text pages) on wide windows. */
 fun Modifier.readingWidth(max: Dp = 840.dp): Modifier =
     this.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = max)
+
+/** Keep controls clear of side navigation and cutouts. Lists already reserve the bottom inset. */
+@Composable
+internal fun Modifier.topAndSideInsets(): Modifier =
+    windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
 
 /**
  * Space the shell's floating bar occupies at the bottom (0 on pushed pages).
