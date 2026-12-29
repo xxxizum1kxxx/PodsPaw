@@ -2,6 +2,8 @@ package com.podspaw
 
 import com.podspaw.audio.eq.TargetCurve
 import com.podspaw.data.ConnectionState
+import com.podspaw.data.BatteryReadingMerger
+import com.podspaw.data.BatteryReadingMerger.Source
 import com.podspaw.data.PodsUiState
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.ListeningSync
@@ -68,6 +70,47 @@ class NotificationStateMachineTest {
 
     private fun bud(component: BatteryComponent, level: Int, status: BatteryStatus = BatteryStatus.NOT_CHARGING) =
         BatteryReading(component, level, status)
+
+    @Test fun fallingBackToAnOlderChargingOrHighSampleCannotRestartALowAlert() {
+        for (scan in listOf(bud(BatteryComponent.LEFT, 10, BatteryStatus.CHARGING), bud(BatteryComponent.LEFT, 20))) {
+            val sm = NotificationStateMachine()
+            val merger = BatteryReadingMerger()
+            val low = bud(BatteryComponent.LEFT, 10)
+            fun update(reading: BatteryReading, at: Long): Boolean {
+                merger.record(reading, Source.DIRECT, at)
+                val state = controlled.copy(leftBattery = merger.reading(BatteryComponent.LEFT, at))
+                return sm.evaluate(state, false, false, false, true, 15, null)
+                    .any { it is NotificationActionEffect.ShowLowBatteryAlert }
+            }
+            merger.record(scan, Source.PRECISE, 10)
+            assertTrue(update(low, 11))
+            sm.alertDelivery(BatteryComponent.LEFT, true)
+            assertFalse(update(low.copy(status = BatteryStatus.DISCONNECTED), 12))
+            assertEquals(scan.level, merger.reading(BatteryComponent.LEFT, 12).level)
+            assertFalse(update(low.copy(level = 9), 13))
+            assertFalse(update(scan, 14))
+            assertTrue(update(low, 15))
+        }
+    }
+
+    @Test fun anOldLowReadingCannotTriggerAnAlertUntilMeasuredAgain() {
+        val sm = NotificationStateMachine()
+        val merger = BatteryReadingMerger()
+        val low = bud(BatteryComponent.LEFT, 10)
+        fun alert(at: Long): Boolean {
+            val state = controlled.copy(leftBattery = merger.reading(BatteryComponent.LEFT, at))
+            return sm.evaluate(state, false, false, false, true, 15, null)
+                .any { it is NotificationActionEffect.ShowLowBatteryAlert }
+        }
+        merger.record(low, Source.COARSE, 10)
+        merger.record(low.copy(level = 52), Source.DIRECT, 11)
+        assertFalse(alert(11))
+        merger.endDirect()
+        assertEquals(10, merger.reading(BatteryComponent.LEFT, 12).level)
+        assertFalse(alert(12))
+        merger.record(low, Source.COARSE, 13)
+        assertTrue(alert(13))
+    }
 
     @Test fun alternateHeadsetAndLeftSlotsShareOneDischargeCycle() {
         for (first in listOf(BatteryComponent.LEFT, BatteryComponent.HEADSET)) {

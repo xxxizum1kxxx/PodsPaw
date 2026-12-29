@@ -14,19 +14,30 @@ internal class BatteryReadingMerger {
     // for every advertisement while a case is open.
     private val samples = arrayOfNulls<Sample>(BatteryComponent.entries.size * Source.entries.size)
     private val observed = LongArray(samples.size) { Long.MIN_VALUE }
+    private val retired = arrayOfNulls<Sample>(BatteryComponent.entries.size)
     private var lastCase: Sample? = null
 
-    private fun slot(part: BatteryComponent, source: Source): Int {
-        val key = if (part == BatteryComponent.HEADSET) BatteryComponent.LEFT else part
-        return key.ordinal * Source.entries.size + source.ordinal
+    private fun partIndex(part: BatteryComponent) =
+        if (part == BatteryComponent.HEADSET) BatteryComponent.LEFT.ordinal else part.ordinal
+
+    private fun slot(part: BatteryComponent, source: Source) = partIndex(part) * Source.entries.size + source.ordinal
+
+    private fun Sample.newerThan(other: Sample): Boolean =
+        time > other.time || time == other.time && source > other.source
+
+    private fun retire(key: Int) {
+        val sample = samples[key] ?: return
+        samples[key] = null
+        if (sample.reading.component == CASE) return
+        val part = partIndex(sample.reading.component)
+        val previous = retired[part]
+        if (previous == null || sample.newerThan(previous)) retired[part] = sample
     }
 
     /** Keep the original case observation time. Losing one link need not invalidate the other. */
     fun endDirect(disconnected: Boolean = false) {
-        if (disconnected) {
-            samples.fill(null)
-        } else {
-            for (part in BatteryComponent.entries) samples[slot(part, Source.DIRECT)] = null
+        for (key in samples.indices) {
+            if (disconnected || samples[key]?.source == Source.DIRECT) retire(key)
         }
     }
 
@@ -39,11 +50,11 @@ internal class BatteryReadingMerger {
     fun record(reading: BatteryReading, source: Source, time: Long) {
         val part = reading.component
         val key = slot(part, source)
-        if (reading.historical || time < 0 || time < observed[key]) return
+        if (reading.historical || reading.fallback || time < 0 || time < observed[key]) return
         if (reading.status != BatteryStatus.DISCONNECTED && !reading.isAvailable) return
         observed[key] = time
         if (!reading.isAvailable) {
-            samples[key] = null
+            retire(key)
             return
         }
         val sample = Sample(reading.copy(approximate = source == Source.COARSE), time, source)
@@ -68,7 +79,11 @@ internal class BatteryReadingMerger {
 
     fun reading(part: BatteryComponent, now: Long): BatteryReading {
         val best = choose(part, now)
-        if (best != null) return best.reading
+        if (best != null) {
+            // Compare actual measurements, never the later time of a missing-value report.
+            val prior = retired[partIndex(part)]
+            return if (prior?.newerThan(best) == true) best.reading.copy(fallback = true) else best.reading
+        }
         val old = lastCase
         if (part == CASE && old != null && now - old.time in 0 until HIDE_MS) {
             return old.reading.copy(status = BatteryStatus.NOT_CHARGING, historical = true)
@@ -97,7 +112,7 @@ internal class BatteryReadingMerger {
             val sample = samples[index] ?: continue
             if (sample.source == Source.DIRECT) continue
             val expiry = sample.time + LIVE_MS
-            if (expiry <= now) samples[index] = null else next = minOf(next, expiry)
+            if (expiry <= now) retire(index) else next = minOf(next, expiry)
         }
         return next.takeUnless { it == Long.MAX_VALUE }
     }

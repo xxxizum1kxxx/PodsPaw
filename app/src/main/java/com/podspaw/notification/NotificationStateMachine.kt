@@ -124,7 +124,7 @@ class NotificationStateMachine {
         val buds = if (state.isConfirmedMax) listOf(state.primaryBattery) else listOf(state.leftBattery, state.rightBattery)
         val retained = mutableSetOf<BatteryComponent>()
         for (reading in buds) {
-            if (!reading.isAvailable || reading.historical) continue
+            if (!reading.isAvailable || reading.historical || reading.fallback) continue
             if (reading.isCharging || reading.level >= resetLevel) {
                 alertedComponents.remove(reading.component.slot)
                 continue

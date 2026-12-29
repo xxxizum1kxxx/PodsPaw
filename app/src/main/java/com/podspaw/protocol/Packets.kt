@@ -118,6 +118,8 @@ data class BatteryReading(
     val status: BatteryStatus,
     val approximate: Boolean = false,
     val historical: Boolean = false,
+    // A still-visible value older than a withdrawn measurement. Never starts a discharge cycle.
+    internal val fallback: Boolean = false,
 ) {
     val percentage: String get() = if (!isAvailable) "—" else (if (approximate) "≈" else "") + "$level%"
     val isAvailable: Boolean get() = status != BatteryStatus.DISCONNECTED && level in 0..100

@@ -95,6 +95,22 @@ class BatteryReadingMergerTest {
         assertFalse(merger.reading(CASE, 300000).isAvailable)
     }
 
+    @Test fun withdrawalUsesTheOriginalSampleTimeAndKeepsLeftAndHeadsetOnOneTimeline() {
+        val left = BatteryReading(LEFT, 20, NOT_CHARGING)
+        val headset = BatteryReading(HEADSET, 10, NOT_CHARGING)
+        merger.record(left, COARSE, 100)
+        merger.record(headset, DIRECT, 100)
+        merger.record(headset.copy(status = DISCONNECTED), DIRECT, 110)
+        val older = merger.reading(LEFT, 110)
+        assertTrue(older.fallback && older.isAvailable)
+        merger.record(older, DIRECT, 111)
+        merger.record(left.copy(component = RIGHT), COARSE, 100)
+        assertFalse(merger.reading(RIGHT, 111).fallback)
+        merger.record(left.copy(level = 30), COARSE, 105)
+        assertFalse(merger.reading(HEADSET, 111).fallback)
+        assertEquals(30, merger.reading(HEADSET, 111).level)
+    }
+
     @Test fun preciseUpgradesCoarseAndIndependentSourcesCanTakeOver() {
         val left = BatteryReading(LEFT, 80, NOT_CHARGING)
         merger.record(left, COARSE, 0)
