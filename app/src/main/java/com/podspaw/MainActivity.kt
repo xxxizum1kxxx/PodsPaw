@@ -268,7 +268,9 @@ private fun AutoEqProPro3DarkZhPreview() {
     val modifiedBands = factory.bands.mapIndexed { idx, band ->
         if (idx == 0) band.copy(gainDb = 1.2) else band
     }
-    val modified = factory.copy(bands = modifiedBands, preampDb = -3.0)
+    val strictPreamp = GraphicEqProjector.computeSafePreamp(modifiedBands)
+    val modified = factory.copy(bands = modifiedBands, preampDb = strictPreamp)
+    val projected = GraphicEqProjector.project(modified)
     PreviewShell(
         sampleConnectedState().copy(
             deviceName = "AirPods Pro 3",
@@ -284,9 +286,10 @@ private fun AutoEqProPro3DarkZhPreview() {
             routedToAirPods = true,
             audioRouteKnown = true,
             activeProfile = modified,
-            builtInOverrides = mapOf(factory.id to BuiltInProfileOverride(modifiedBands, -3.0)),
+            builtInOverrides = mapOf(factory.id to BuiltInProfileOverride(modifiedBands, strictPreamp)),
             engineStatus = AutoEqEngineStatus.Active(127),
-            projectedPreampDb = -3.0,
+            projectedPreampDb = projected.preampDb,
+            projectedLoudnessDeltaDb = projected.kWeightedLoudnessDeltaDb,
             canUndo = true,
         ),
         autoEqProMode = true,

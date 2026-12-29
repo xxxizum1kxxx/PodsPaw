@@ -1176,6 +1176,7 @@ private fun QuickAutoEqRow(
                     intensityPercent = eqSlice.intensityPercent,
                     preampDb = eqSlice.projectedPreampDb,
                     tilt = eqSlice.tilt,
+                    couplingClass = eqSlice.activeProfile.couplingClass,
                     compact = true,
                     active = isOn,
                 )
