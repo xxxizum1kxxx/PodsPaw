@@ -39,6 +39,7 @@ object AutoEqParser {
         name: String = "Imported PEQ",
         modelKey: String = "custom",
         modelDisplayName: String = "Custom",
+        couplingClass: AcousticCouplingClass = AcousticCouplingClass.fromModelKey(modelKey),
     ): AutoEqProfile {
         var explicitPreamp: Double? = null
         val bands = mutableListOf<PeqBand>()
@@ -82,8 +83,8 @@ object AutoEqParser {
             resolvedBands = bands
             sourceNote = "Imported AutoEQ / Equalizer APO"
         } else if (!pts.isNullOrEmpty()) {
-            resolvedBands = fitGraphicEqToPeq(pts)
-            sourceNote = "Imported AutoEQ GraphicEQ (12-band PEQ fit)"
+            resolvedBands = fitGraphicEqToPeq(pts, couplingClass, enforceCouplingCaps = modelKey != "custom")
+            sourceNote = "Imported AutoEQ GraphicEQ (regularized 12-band PEQ fit)"
         } else {
             resolvedBands = emptyList()
             sourceNote = "Imported AutoEQ / Equalizer APO"
@@ -102,6 +103,7 @@ object AutoEqParser {
             bands = resolvedBands,
             sourceNote = sourceNote,
             isBuiltIn = false,
+            couplingClass = couplingClass,
         )
     }
 
@@ -121,56 +123,41 @@ object AutoEqParser {
 
     /**
      * Fits a log-spaced GraphicEQ curve onto 12 well-behaved PEQ bands (LSC + 10 PK + HSC)
-     * via ridge-regularized least squares using exact RBJ biquad basis functions.
+     * via [PsychoacousticEqSolver.fitRegularizedPeq] using exact RBJ biquad basis functions
+     * and asymmetric ridge regularization.
      */
-    private fun fitGraphicEqToPeq(points: List<Pair<Double, Double>>): List<PeqBand> {
+    private fun fitGraphicEqToPeq(
+        points: List<Pair<Double, Double>>,
+        couplingClass: AcousticCouplingClass = AcousticCouplingClass.IN_EAR_OCCLUDED,
+        enforceCouplingCaps: Boolean = false,
+    ): List<PeqBand> {
         val template = listOf(
-            Triple(FilterType.LOW_SHELF, 105.0, 0.707),
-            Triple(FilterType.PEAKING, 160.0, 1.4),
-            Triple(FilterType.PEAKING, 250.0, 1.4),
-            Triple(FilterType.PEAKING, 400.0, 1.4),
-            Triple(FilterType.PEAKING, 630.0, 1.4),
-            Triple(FilterType.PEAKING, 1000.0, 1.4),
-            Triple(FilterType.PEAKING, 1600.0, 1.4),
-            Triple(FilterType.PEAKING, 2500.0, 1.4),
-            Triple(FilterType.PEAKING, 4000.0, 1.4),
-            Triple(FilterType.PEAKING, 6300.0, 1.4),
-            Triple(FilterType.PEAKING, 9000.0, 1.6),
-            Triple(FilterType.HIGH_SHELF, 12000.0, 0.707),
+            PsychoacousticEqSolver.BandTemplate(FilterType.LOW_SHELF, 105.0, 0.707),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 160.0, 1.4),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 250.0, 1.4),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 400.0, 1.4),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 630.0, 1.4),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 1000.0, 1.4),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 1600.0, 1.4),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 2500.0, 1.4),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 4000.0, 1.4),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 6300.0, 1.4),
+            PsychoacousticEqSolver.BandTemplate(FilterType.PEAKING, 9000.0, 1.6),
+            PsychoacousticEqSolver.BandTemplate(FilterType.HIGH_SHELF, 12000.0, 0.707),
         )
         val freqs = GraphicEqProjector.CenterFrequenciesHz
         val targets = DoubleArray(freqs.size) { i -> interpolateLog(points, freqs[i]) }
-
-        // Evaluate 1 dB unit basis response for each filter band
-        val m = template.size
-        val n = freqs.size
-        val basis = Array(m) { j ->
-            val (type, fc, q) = template[j]
-            val unitBand = PeqBand(type = type, freqHz = fc, gainDb = 1.0, q = q)
-            val coeff = BiquadFilter.coefficients(unitBand)
-            DoubleArray(n) { i -> BiquadFilter.magnitudeDb(coeff, freqs[i]) }
-        }
-
-        // Build normal equations (A^T A + lambda I) g = A^T y
-        val lambda = 0.08
-        val ata = Array(m) { DoubleArray(m) }
-        val aty = DoubleArray(m)
-        for (j in 0 until m) {
-            for (k in 0 until m) {
-                var sum = if (j == k) lambda else 0.0
-                for (i in 0 until n) sum += basis[j][i] * basis[k][i]
-                ata[j][k] = sum
-            }
-            var rhs = 0.0
-            for (i in 0 until n) rhs += basis[j][i] * targets[i]
-            aty[j] = rhs
-        }
-
-        val gains = solveLinearSystem(ata, aty) ?: DoubleArray(m)
-        return template.mapIndexed { idx, (type, fc, q) ->
-            val rounded = kotlin.math.round(gains[idx].coerceIn(-18.0, 18.0) * 10.0) / 10.0
-            PeqBand(type = type, freqHz = fc, gainDb = rounded, q = q, enabled = abs(rounded) >= 0.05)
-        }
+        return PsychoacousticEqSolver.fitRegularizedPeq(
+            freqsHz = freqs,
+            targetDeltaDb = targets,
+            couplingClass = couplingClass,
+            template = template,
+            ridgeLambda = 0.08,
+            positivePenaltyRatio = if (enforceCouplingCaps) 2.2 else 1.25,
+            iterations = 5,
+            maxCutDb = -18.0,
+            enforceCouplingCaps = enforceCouplingCaps,
+        )
     }
 
     private fun interpolateLog(points: List<Pair<Double, Double>>, freqHz: Double): Double {
@@ -189,33 +176,6 @@ object AutoEqParser {
             }
         }
         return points.last().second
-    }
-
-    private fun solveLinearSystem(matrix: Array<DoubleArray>, rhs: DoubleArray): DoubleArray? {
-        val n = rhs.size
-        val a = Array(n) { i -> matrix[i].copyOf() }
-        val b = rhs.copyOf()
-        for (col in 0 until n) {
-            var pivot = col
-            for (row in col + 1 until n) {
-                if (abs(a[row][col]) > abs(a[pivot][col])) pivot = row
-            }
-            if (abs(a[pivot][col]) < 1e-12) return null
-            val tmpRow = a[col]; a[col] = a[pivot]; a[pivot] = tmpRow
-            val tmpVal = b[col]; b[col] = b[pivot]; b[pivot] = tmpVal
-
-            val diag = a[col][col]
-            for (k in col until n) a[col][k] /= diag
-            b[col] /= diag
-
-            for (row in 0 until n) {
-                if (row == col) continue
-                val factor = a[row][col]
-                for (k in col until n) a[row][k] -= factor * a[col][k]
-                b[row] -= factor * b[col]
-            }
-        }
-        return b
     }
 
     fun export(
