@@ -781,6 +781,20 @@ private fun singleBudSample() = sampleConnectedState().copy(
     leftBattery = BatteryReading(BatteryComponent.LEFT, 100, BatteryStatus.CHARGING),
 )
 
+@Preview(name = "Unworn earbuds", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardUnwornPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods Pro 3",
+            model = AirPodsModels.AirPodsPro3,
+            listeningMode = ListeningMode.ADAPTIVE,
+            earDetection = EarDetectionState(),
+        ),
+        dark = true,
+    )
+}
+
 @Preview(name = "Single ear", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun DashboardSingleEarPreview() {

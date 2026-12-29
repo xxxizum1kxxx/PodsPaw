@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
@@ -75,6 +76,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -810,13 +812,16 @@ private fun ModeControlStack(compact: Boolean, onExplain: (AncRestriction) -> Un
                 Surface(
                     onClick = { onExplain(slice.restriction) },
                     shape = verticalModeButtonShapes(index, supportedModes.size).shape,
-                    color = inactiveBg,
-                    border = inactiveBorder,
-                    modifier = Modifier.fillMaxWidth().height(buttonHeight).semantics { stateDescription = reason },
+                    color = if (checked) lerp(inactiveBg, activeBg, 0.27f) else inactiveBg,
+                    border = if (checked) null else inactiveBorder,
+                    modifier = Modifier.fillMaxWidth().height(buttonHeight).semantics {
+                        selected = checked
+                        stateDescription = reason
+                    },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(label, style = MaterialTheme.typography.labelLarge.centered(),
-                            color = scheme.onSurfaceVariant.copy(alpha = 0.46f))
+                            color = scheme.onSurfaceVariant.copy(alpha = if (checked) 0.90f else 0.46f))
                     }
                 }
                 return@forEachIndexed
