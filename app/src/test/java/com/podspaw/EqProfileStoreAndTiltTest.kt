@@ -27,15 +27,27 @@ class EqProfileStoreAndTiltTest {
     }
 
     @Test
-    fun personalTiltAppliesBassShelfAnd8kHzGuard() {
-        val tilt = PersonalTiltConfig(bassShelfDb = 3.0f, spectralTiltDbPerOct = -0.5f, trebleSmoothAbove8kHz = true)
+    fun personalTiltAppliesBassShelfPresenceAndSoftKneeTrebleGuard() {
+        val tilt = PersonalTiltConfig(
+            bassShelfDb = 3.0f,
+            presenceGainDb = 1.5f,
+            spectralTiltDbPerOct = -0.5f,
+            trebleSmoothAbove8kHz = true,
+        )
         assertTrue(tilt.tiltOffsetDb(100.0) > 1.0)
         assertEquals(0.0, tilt.tiltOffsetDb(1000.0), 0.01)
         assertTrue(tilt.tiltOffsetDb(10000.0) < -1.0)
 
-        // 8 kHz guard tames extreme positive boost while preserving cuts
+        // Soft-knee guard untouched below 6.5 kHz, smooth partial knee at 7.5 kHz, tames extreme boosts at 10 kHz, preserves cuts
+        assertEquals(4.0, tilt.applyTrebleGuard(6000.0, 4.0), 1e-6)
+        val at7500 = tilt.applyTrebleGuard(7500.0, 4.0)
+        assertTrue("Expected smooth partial attenuation at 7.5 kHz, got $at7500", at7500 in 2.2..3.9)
         assertTrue(tilt.applyTrebleGuard(10000.0, 6.0) < 3.0)
         assertEquals(-3.5, tilt.applyTrebleGuard(10000.0, -3.5), 1e-6)
+
+        // Sanitized clamps presenceGainDb to [-3, +3]
+        assertEquals(3.0f, PersonalTiltConfig(presenceGainDb = 9.0f).sanitized().presenceGainDb, 1e-6f)
+        assertEquals(-3.0f, PersonalTiltConfig(presenceGainDb = -9.0f).sanitized().presenceGainDb, 1e-6f)
     }
 
     @Test
@@ -161,9 +173,13 @@ class EqProfileStoreAndTiltTest {
         val salvaged = EqProfileStore.decode(withCorruptProfile)
         assertEquals(overrideBands, salvaged.builtInOverrides["pro3_harman_2019"]?.bands)
 
-        // Backward compatibility: older JSON lacking builtInOverrides decodes cleanly
-        val legacyJson = """{"customProfiles":[],"modelProfileSelection":{},"tilt":{},"bypassedPackages":[],"schemaVersion":1}"""
+        // Backward compatibility: older JSON lacking builtInOverrides and new tilt fields decodes cleanly
+        val legacyJson = """{"customProfiles":[],"modelProfileSelection":{},"tilt":{"bassShelfDb":2.0,"spectralTiltDbPerOct":-0.3,"trebleSmoothAbove8kHz":true},"bypassedPackages":[],"schemaVersion":1}"""
         val legacy = EqProfileStore.decode(legacyJson)
         assertTrue(legacy.builtInOverrides.isEmpty())
+        assertEquals(2.0f, legacy.tilt.bassShelfDb, 1e-5f)
+        assertEquals(0.0f, legacy.tilt.presenceGainDb, 1e-5f)
+        assertEquals(true, legacy.tilt.smartHeadroom)
+        assertEquals(true, legacy.tilt.loudnessMatchedBypass)
     }
 }

@@ -50,6 +50,7 @@ class AutoEqControllerTest {
     ) : EqBackend {
         var lastEnabled: Boolean = false
         var lastProjected: GraphicEqProjector.ProjectedEq? = null
+        var lastBypassLoudnessMatchDb: Double? = null
         var applyCount: Int = 0
         var released: Boolean = false
         private var currentHealth: EqBackendHealth = initialHealth
@@ -73,8 +74,17 @@ class AutoEqControllerTest {
         }
 
         override fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) {
+            apply(projected, enabled, bypassLoudnessMatchDb = null)
+        }
+
+        override fun apply(
+            projected: GraphicEqProjector.ProjectedEq,
+            enabled: Boolean,
+            bypassLoudnessMatchDb: Double?,
+        ) {
             lastProjected = projected
             lastEnabled = enabled
+            lastBypassLoudnessMatchDb = bypassLoudnessMatchDb
             applyCount++
             onApply?.invoke(Thread.currentThread())
         }
@@ -973,5 +983,57 @@ class AutoEqControllerTest {
         assertFalse(first.isBuiltIn)
         assertEquals(64, first.rawResponsePointsDb.size)
         assertTrue(first.targetResponsePointsDb.isEmpty())
+    }
+
+    @Test
+    fun loudnessMatchedBypassPassesKWeightedDeltaOnManualAbAndHardBypassesOnCallDisableOrToggleOff() {
+        val created = mutableListOf<FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also(created::add) },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_4_anc")
+        val backend = created.single()
+        assertTrue(backend.lastEnabled)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+        assertTrue(
+            "projectedLoudnessDeltaDb should be updated on reconcile",
+            controller.state.value.projectedLoudnessDeltaDb < 0.0,
+        )
+
+        // Manual A/B bypass with loudnessMatchedBypass = true (default) passes clamped K-weighted delta
+        controller.toggleBypass()
+        assertFalse(backend.lastEnabled)
+        val expectedMatch = controller.state.value.projectedLoudnessDeltaDb.coerceIn(-12.0, 0.0)
+        assertEquals(expectedMatch, backend.lastBypassLoudnessMatchDb!!, 1e-6)
+
+        // Disabling loudnessMatchedBypass while bypassed clears match to null (exact 0 dB bypass)
+        controller.updateTilt { it.copy(loudnessMatchedBypass = false) }
+        assertFalse(backend.lastEnabled)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+
+        // Re-enabling loudnessMatchedBypass restores matched A/B attenuation
+        controller.updateTilt { it.copy(loudnessMatchedBypass = true) }
+        assertEquals(expectedMatch, backend.lastBypassLoudnessMatchDb!!, 1e-6)
+
+        // Voice call yield must hard-bypass at 0 dB (null loudness match)
+        controller.onPlaybackStateChanged(mediaPlaying = true, inCall = true)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+
+        // Returning from call restores matched A/B while still manually bypassed
+        controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
+        assertEquals(expectedMatch, backend.lastBypassLoudnessMatchDb!!, 1e-6)
+
+        // System bypass (e.g. Find My chime) must hard-bypass at 0 dB
+        controller.setSystemBypass("find_my", true)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+        controller.setSystemBypass("find_my", false)
+        assertEquals(expectedMatch, backend.lastBypassLoudnessMatchDb!!, 1e-6)
+
+        // Full disable releases backend with hard bypass at 0 dB
+        controller.setEnabled(false)
+        assertTrue(backend.released)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
     }
 }

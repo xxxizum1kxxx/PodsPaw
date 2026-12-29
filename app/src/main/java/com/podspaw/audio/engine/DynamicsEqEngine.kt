@@ -33,6 +33,16 @@ interface EqBackend {
     fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean)
 
     /**
+     * Applies EQ or, when [enabled] is false and [bypassLoudnessMatchDb] is non-null,
+     * holds flat 0 dB PostEQ bands with K-weighted attenuation for 0.0 LU A/B comparison.
+     */
+    fun apply(
+        projected: GraphicEqProjector.ProjectedEq,
+        enabled: Boolean,
+        bypassLoudnessMatchDb: Double?,
+    ) = apply(projected, enabled)
+
+    /**
      * Immediate, zero-ramp write for millisecond-level bypass on disconnect, audio route switch,
      * or active cellular/VoIP call transitions.
      */
@@ -262,12 +272,26 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
     }
 
     override fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) {
+        apply(projected, enabled, bypassLoudnessMatchDb = null)
+    }
+
+    override fun apply(
+        projected: GraphicEqProjector.ProjectedEq,
+        enabled: Boolean,
+        bypassLoudnessMatchDb: Double?,
+    ) {
         if (released) return
         val resampled = synchronized(effectLock) {
             GraphicEqProjector.resampleToBandCount(projected, activeBandCountField, sampleRateHz)
         }
+        val matchDb = bypassLoudnessMatchDb?.takeIf { !enabled && it.isFinite() }
+        val targetDpEnabled = enabled || matchDb != null
         val targetGains = if (enabled) sanitizeGains(resampled.bandGainsDb, resampled.bandGainsDb.size) else DoubleArray(resampled.bandGainsDb.size)
-        val targetPreamp = if (enabled && resampled.preampDb.isFinite()) resampled.preampDb.coerceIn(-24.0, 0.0) else 0.0
+        val targetPreamp = when {
+            enabled && resampled.preampDb.isFinite() -> resampled.preampDb.coerceIn(-24.0, 0.0)
+            matchDb != null -> matchDb.coerceIn(-12.0, 0.0)
+            else -> 0.0
+        }
 
         val startGains: DoubleArray
         val startPreamp: Double
@@ -279,12 +303,12 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             needsFallback = useFallback || dp == null
             if (!needsFallback) {
                 val maxDelta = maxDeltaDb(lastGains, targetGains)
-                if (enabled == currentEnabled && maxDelta < 0.02 && abs(lastPreamp - targetPreamp) < 0.02) {
+                if (targetDpEnabled == currentEnabled && maxDelta < 0.02 && abs(lastPreamp - targetPreamp) < 0.02) {
                     return
                 }
                 val cutoffs = if (halCutoffs.size == targetGains.size) halCutoffs else resampled.upperCutoffFrequenciesHz
-                if (enabled == currentEnabled && maxDelta <= 2.5 && abs(lastPreamp - targetPreamp) <= 2.5) {
-                    if (!writeDpLocked(cutoffs, targetGains, targetPreamp, enabled, logApply = true)) {
+                if (targetDpEnabled == currentEnabled && maxDelta <= 2.5 && abs(lastPreamp - targetPreamp) <= 2.5) {
+                    if (!writeDpLocked(cutoffs, targetGains, targetPreamp, targetDpEnabled, logApply = true)) {
                         applyFallbackLocked(projected, enabled)
                         scope.launch { onHealthChangedListener?.invoke() }
                     }
@@ -305,7 +329,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                         val blendedPreamp = startPreamp + (targetPreamp - startPreamp) * alpha
                         val writeOk = synchronized(effectLock) {
                             if (released) return@launch
-                            writeDpLocked(cutoffs, blendedGains, blendedPreamp, enabled || step < steps, logApply = step == steps)
+                            writeDpLocked(cutoffs, blendedGains, blendedPreamp, targetDpEnabled || step < steps, logApply = step == steps)
                         }
                         if (!writeOk) {
                             synchronized(effectLock) {
@@ -408,7 +432,12 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             val minMb = range[0].toInt()
             val maxMb = range[1].toInt()
             val bands = eq.numberOfBands.toInt()
-            val preampOffset = if (enabled && projected.preampDb.isFinite()) projected.preampDb.coerceIn(-24.0, 0.0) else 0.0
+            // Legacy 5-band Equalizer has no lookahead limiter: always enforce strict pure-sine headroom
+            val preampOffset = if (enabled && projected.strictPreampDb.isFinite()) {
+                projected.strictPreampDb.coerceIn(-24.0, 0.0)
+            } else {
+                0.0
+            }
             for (i in 0 until bands) {
                 val gainDb = if (!enabled) {
                     0.0

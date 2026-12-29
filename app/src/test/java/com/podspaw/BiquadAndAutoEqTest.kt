@@ -94,8 +94,12 @@ class BiquadAndAutoEqTest {
             val projected = GraphicEqProjector.project(profile, intensityPercent = 100)
             val maxGain = projected.bandGainsDb.maxOrNull() ?: 0.0
             assertTrue(
-                "${profile.id}: projected preamp ${projected.preampDb} + maxGain $maxGain must be <= -0.49 dB",
-                projected.preampDb + maxGain <= -0.49,
+                "${profile.id}: projected strictPreamp ${projected.strictPreampDb} + maxGain $maxGain must be <= -0.49 dB",
+                projected.strictPreampDb + maxGain <= -0.49,
+            )
+            assertTrue(
+                "${profile.id}: projected smart preamp ${projected.preampDb} must stay >= strictPreamp ${projected.strictPreampDb}",
+                projected.preampDb >= projected.strictPreampDb - 1e-6,
             )
             assertTrue(
                 "${profile.id}: catalog preampDb ${profile.preampDb} + maxGain $maxGain must be <= -0.49 dB",
@@ -175,15 +179,18 @@ class BiquadAndAutoEqTest {
     }
 
     @Test
-    fun autoEqParserExportIncludesProjectedPreampTiltBassShelfAndHeaderMetadata() {
+    fun autoEqParserExportIncludesStrictPreampPresenceTiltBassShelfAndHeaderMetadata() {
         val profile = BuiltInEqCatalog.defaultForModel("airpods_pro_2")
         val tilt = PersonalTiltConfig(
             bassShelfDb = 3.0f,
+            presenceGainDb = 1.5f,
             spectralTiltDbPerOct = -0.45f,
             trebleSmoothAbove8kHz = true,
+            smartHeadroom = true,
         )
         val projected = GraphicEqProjector.project(profile, intensityPercent = 120, tilt = tilt)
 
+        // Even when passed smart preampDb, desktop APO export must enforce strictPreampDb
         val exported = AutoEqParser.export(
             profile = profile,
             preampDb = projected.preampDb,
@@ -192,19 +199,25 @@ class BiquadAndAutoEqTest {
         )
 
         assertTrue(exported.contains("# Intensity: 120%"))
+        assertTrue(exported.contains("Presence (2.8 kHz): +1.5 dB"))
         assertTrue(exported.contains("Spectral tilt: -0.45 dB/oct"))
-        assertTrue(exported.contains("Treble guard (>8 kHz): ON"))
-        assertTrue(exported.contains("Preamp: ${String.format(java.util.Locale.US, "%.1f", projected.preampDb)} dB"))
+        assertTrue(exported.contains("Treble guard (>6.5 kHz): ON"))
+        assertTrue(exported.contains("# K-weighted loudness"))
+        assertTrue(exported.contains("Preamp: ${String.format(java.util.Locale.US, "%.1f", projected.strictPreampDb)} dB"))
 
         val reparsed = AutoEqParser.parse(exported)
-        assertEquals(projected.preampDb, reparsed.preampDb, 0.1)
-        assertEquals(profile.bands.size + 1, reparsed.bands.size)
-        // Profile bands are scaled by intensityPercent (120%) while bass shelf tilt remains unscaled
+        assertEquals(projected.strictPreampDb, reparsed.preampDb, 0.1)
+        assertEquals(profile.bands.size + 2, reparsed.bands.size)
+        // Profile bands are scaled by intensityPercent (120%) while personal tilt bands remain unscaled
         assertEquals(profile.bands.first().gainDb * 1.2, reparsed.bands.first().gainDb, 0.1)
-        val appendedBassShelf = reparsed.bands.last()
+        val appendedBassShelf = reparsed.bands[reparsed.bands.size - 2]
         assertEquals(FilterType.LOW_SHELF, appendedBassShelf.type)
         assertEquals(105.0, appendedBassShelf.freqHz, 0.1)
         assertEquals(3.0, appendedBassShelf.gainDb, 0.1)
+        val appendedPresence = reparsed.bands.last()
+        assertEquals(FilterType.PEAKING, appendedPresence.type)
+        assertEquals(2800.0, appendedPresence.freqHz, 0.1)
+        assertEquals(1.5, appendedPresence.gainDb, 0.1)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.podspaw.audio.engine
 
 import androidx.compose.runtime.Immutable
+import com.podspaw.audio.eq.AcousticCouplingClass
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.BuiltInProfileOverride
@@ -67,7 +68,8 @@ data class AutoEqUiState(
     val audioRouteKnown: Boolean = false,
     val activeSessionsCount: Int = 0,
     val engineStatus: AutoEqEngineStatus = AutoEqEngineStatus.Standby(),
-    val projectedPreampDb: Double = -4.8,
+    val projectedPreampDb: Double = -1.6,
+    val projectedLoudnessDeltaDb: Double = 0.0,
     val canUndo: Boolean = false,
     val lastUndoAction: EqUndoAction? = null,
 ) {
@@ -215,13 +217,15 @@ class AutoEqController(
             undoStack.clear()
             pendingDragSnapshot = null
             val next = if (!nextBase.shouldAttachBackend) {
+                val proj = GraphicEqProjector.project(
+                    nextBase.activeProfile,
+                    nextBase.intensityPercent,
+                    nextBase.tilt,
+                )
                 nextBase.copy(
                     engineStatus = computeEngineStatus(nextBase, targetSessions = emptySet()),
-                    projectedPreampDb = GraphicEqProjector.project(
-                        nextBase.activeProfile,
-                        nextBase.intensityPercent,
-                        nextBase.tilt,
-                    ).preampDb,
+                    projectedPreampDb = proj.preampDb,
+                    projectedLoudnessDeltaDb = proj.kWeightedLoudnessDeltaDb,
                 )
             } else {
                 nextBase
@@ -325,6 +329,7 @@ class AutoEqController(
         isBuiltIn = false,
         rawResponsePointsDb = BuiltInEqCatalog.defaultForModel(modelKey).rawResponsePointsDb,
         targetResponsePointsDb = emptyList(),
+        couplingClass = AcousticCouplingClass.fromModelKey(modelKey),
     )
 
     /** Returns a copy of [source] with [updatedBands] and safe preamp in place (never forks built-in presets). */
@@ -1040,6 +1045,12 @@ class AutoEqController(
         }
 
         if (projected != null) {
+            val useLoudnessMatchedBypass = !shouldApply &&
+                s.bypassed &&
+                s.shouldAttachBackend &&
+                !s.inCallBypass &&
+                s.systemBypassReasons.isEmpty() &&
+                s.tilt.loudnessMatchedBypass
             for (id in targetSessions) {
                 if (shouldApply) {
                     val backend = backends.getOrPut(id) {
@@ -1047,21 +1058,26 @@ class AutoEqController(
                             created.setOnHealthChanged { onBackendHealthChanged() }
                         }
                     }
-                    backend.apply(projected, true)
+                    backend.apply(projected, true, null)
                 } else {
                     // Stay attached during A/B bypass and voice-call yield for click-free, zero-recreation resume
                     val backend = backends[id] ?: continue
-                    if (immediateDisable || s.inCallBypass) {
+                    if (immediateDisable || s.inCallBypass || s.systemBypassReasons.isNotEmpty()) {
                         backend.applyImmediate(projected, false)
+                    } else if (useLoudnessMatchedBypass) {
+                        val matchedDb = projected.kWeightedLoudnessDeltaDb.coerceIn(-12.0, 0.0)
+                        backend.apply(projected, false, matchedDb)
                     } else {
-                        backend.apply(projected, false)
+                        backend.apply(projected, false, null)
                     }
                 }
             }
         }
 
         val status = computeEngineStatus(s, targetSessions)
-        val nextPreampDb = (projected ?: GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)).preampDb
+        val effectiveProjected = projected ?: GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)
+        val nextPreampDb = effectiveProjected.preampDb
+        val nextLoudnessDeltaDb = effectiveProjected.kWeightedLoudnessDeltaDb
         val nextBandCount = (status as? AutoEqEngineStatus.Active)?.bandCount ?: s.activeBandCount
 
         synchronized(lock) {
@@ -1069,6 +1085,7 @@ class AutoEqController(
                 if (it.activeSessionsCount == openSessionsSnapshot.size &&
                     it.engineStatus == status &&
                     it.projectedPreampDb == nextPreampDb &&
+                    it.projectedLoudnessDeltaDb == nextLoudnessDeltaDb &&
                     it.activeBandCount == nextBandCount
                 ) {
                     it
@@ -1077,6 +1094,7 @@ class AutoEqController(
                         activeSessionsCount = openSessionsSnapshot.size,
                         engineStatus = status,
                         projectedPreampDb = nextPreampDb,
+                        projectedLoudnessDeltaDb = nextLoudnessDeltaDb,
                         activeBandCount = nextBandCount,
                     )
                 }
