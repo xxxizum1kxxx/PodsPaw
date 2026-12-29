@@ -628,6 +628,55 @@ class ProximityConnectionPolicyTest {
         }
     }
 
+    @Test fun firstRealOpeningAfterThreeStartupTimeoutsStillGetsOneBoundedBurst() {
+        for (model in listOf(null, AirPodsModels.AirPodsPro3)) {
+            val reads = ProximityReads().apply { selectTiming(model) }
+            // Android 17 kept its music link while the app checked the device before any scan.
+            for (start in listOf(1_000L, 16_480L, 33_316L)) {
+                reads.started(start)
+                reads.ended(start + 8_000)
+            }
+            val attempts = mutableListOf<Long>()
+            for (now in 50_727L..100_727L step 100) {
+                reads.observe(open(now), now, now == 50_727L, false, true)
+                if (reads.consume(now)) {
+                    attempts += now
+                    reads.started(now)
+                    reads.ended(now + 10)
+                }
+            }
+            assertEquals(listOf(50_727L, 51_527L, 54_127L), attempts)
+            assertFalse(reads.allowsRefresh(100_728))
+        }
+    }
+
+    @Test fun firstUsePreservesSocketCooldownAndCannotBeRearmedBySwitchingEvidence() {
+        for (wearFirst in listOf(false, true)) {
+            val reads = ProximityReads().apply { selectTiming(AirPodsModels.AirPodsPro3) }
+            for (end in listOf(9_000L, 19_000L, 30_000L)) {
+                reads.started(end - 8_000)
+                reads.ended(end)
+            }
+            // Neither a delayed hint nor an uncertain lid can reset the exhausted budget.
+            reads.observe(open(30_001).copy(delayed = true), 30_002, true, false, true)
+            reads.observe(open(30_020).copy(lidReliable = false), 30_021, false, false, true)
+            assertNull(reads.delayMs(32_500))
+            val use = if (wearFirst) wearing(30_100) else open(30_100)
+            reads.observe(use, 30_100, !wearFirst, wearFirst, true)
+            assertFalse(reads.allowsRefresh(32_499))
+            assertFalse(reads.consume(32_499))
+            assertTrue(reads.consume(32_500))
+            for ((index, start) in listOf(32_500L, 33_500L, 36_500L).withIndex()) {
+                reads.started(start)
+                reads.ended(start + 100)
+                val next = start + if (index == 0) 1_000L else 3_000L
+                val wear = (index % 2 == 0) != wearFirst
+                reads.observe(if (wear) wearing(next) else open(next), next, !wear, wear, true)
+                assertEquals(index < 2, reads.consume(next))
+            }
+        }
+    }
+
     @Test fun repeatedReportsNeverCreateAnUnboundedRetryLoop() {
         val reads = session.reads
         val attempts = mutableListOf<Long>()

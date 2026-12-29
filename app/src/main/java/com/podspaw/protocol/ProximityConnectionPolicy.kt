@@ -73,6 +73,7 @@ internal class WearEvidence {
 internal class ProximityReads {
     private var startedAt: Long? = null
     private var lastSeen: Long? = null
+    private var sawOpeningOrWear = false
     private var endedAt = -1L
     private var pendingSample: Long? = null
     private var closed = false
@@ -129,6 +130,7 @@ internal class ProximityReads {
         timing?.reset()
         pendingSample = null
         lastSeen = null
+        sawOpeningOrWear = false
         failures = 0
         closed = true
     }
@@ -154,7 +156,13 @@ internal class ProximityReads {
         if (!opening && !worn && !status.hasLiveReading) return
         if (status.lidReliable && !status.lidOpen && !worn) return
         val returned = lastSeen?.let { sample - it > QUIET_MS } == true
-        if (returned) {
+        // Android may retain music through failed checks before the case opens.
+        // Grant one fresh budget on the first reliable opening or corroborated wear
+        // in this burst, even if battery-only reports arrived first. Keep notBefore.
+        if (returned) sawOpeningOrWear = false
+        val firstUse = !sawOpeningOrWear && (worn || status.lidReliable && status.lidOpen)
+        if (firstUse) sawOpeningOrWear = true
+        if (returned || firstUse && failures > 0) {
             failures = 0
             timing?.reset()
         }
@@ -183,9 +191,7 @@ internal class ProximityReads {
     /** A screen return or a repeated profile lookup must respect the current burst.
      * With no further advertisements, allow a later visit to check the device again. */
     fun allowsRefresh(now: Long): Boolean {
-        if (closed || awaitingReply) return false
-        if (failures == 0) return true
-        if (now < notBefore) return false
+        if (closed || awaitingReply || now < earliestMs) return false
         return failures <= MAX_RETRIES || now - maxOf(endedAt, lastSeen ?: endedAt) > QUIET_MS
     }
 
