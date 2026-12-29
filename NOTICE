@@ -34,11 +34,35 @@ Upstream References & Derived Components
    License: MIT License
    Included as a source composite build under third_party/yoin-symbols/.
 
-5. Auto-EQ Acoustic Reference Data (https://github.com/jaakkopasanen/AutoEq)
+5. AutoEq Acoustic Measurement Data (https://github.com/jaakkopasanen/AutoEq)
    License: MIT License
-   Built-in presets for AirPods Pro 2, AirPods Pro 1, AirPods 4 (ANC), and
-   AirPods Max are fitted against public B&K 5128 frequency-response CSVs and
-   target curves (`JM-1 with Harman filters`, `Diffuse field 5128 -1dB per
-   octave`, `Harman in-ear 2019`) from the AutoEq project (rtings /
-   HypetheSonics measurements). AirPods Pro 3 presets remain clearly marked
-   literature-grounded estimates pending published 5128 CSV measurements.
+   Public B&K 5128 raw frequency-response measurement CSVs (rtings /
+   HypetheSonics datasets) used as raw measurement baselines for AirPods
+   Pro 2, AirPods Pro 1, AirPods 4 (ANC), and AirPods Max in PodsPaw's
+   3-class psychoacoustic EQ catalog. AirPods Pro 3 and passive open-fit
+   AirPods (1-4) baselines remain clearly marked literature-grounded
+   estimates pending published B&K 5128 CSV measurements.
+
+Acoustic Standards & Psychoacoustic Methodology References
+----------------------------------------------------------
+
+The following published acoustic frameworks and signal-processing standards
+inform PodsPaw's Uncertainty-Aware Psychoacoustic Regularized EQ engine
+(implemented from scratch in pure Kotlin with no external code copied):
+
+- JM-1 Diffuse Field Framework (Joel Merrifield; ISO 11904-1 B&K 5128
+  diffuse-field baseline with preference tilt bounds) for occluded in-ear
+  reference targets.
+- Olive & Clark (AES 159th Convention, October 2025) B&K 5128 fixture-
+  specific headphone preference target methodology for in-ear and
+  over-ear circumaural targets.
+- Glasberg & Moore (1990) Equivalent Rectangular Bandwidth (ERB) auditory
+  filterbank scale for frequency-dependent perceptual smoothing and high-
+  frequency coupling-uncertainty widening.
+- Regularized inverse headphone EQ principles (Valimaki & Liski) for
+  asymmetric positive-boost regularization and non-minimum-phase pinna/
+  canal notch immunity.
+- ITU-R BS.1770-5 K-weighting loudness model (loudness-centered fitting
+  and 0.0 LU Equal-Loudness A/B Bypass) and IEC 60268-1 program-spectrum
+  weighting (Smart Headroom).
+- Robert Bristow-Johnson (RBJ) Audio EQ Cookbook biquad filter equations.

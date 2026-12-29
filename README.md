@@ -43,13 +43,12 @@ PodsPaw reimagines **LibrePods** from the ground up in Jetpack Compose (`minSdk 
    - Material You Home Screen Widgets (`BatteryWidget`, `NoiseControlWidget`) and translucent `QuickSettingsSheetActivity`.
 
 2. **Built-in Auto-EQ Studio (`audio/eq/`, `audio/engine/`)**
-   - Pure-Kotlin **RBJ Audio EQ Cookbook** biquad evaluator (`Peaking`, `LowShelf`, `HighShelf`) projected onto **127 log-spaced bands** (20 Hz – 24 kHz) using exact geometric upper-edge cutoffs (`sqrt(c[i]*c[i+1])`, matching AOSP `DynamicsProcessing.EqBand` semantics), with click-free gain ramping and automatic safe preamp headroom (`<= -0.5 dB`).
-   - Real **B&K 5128 CSV-fitted presets** derived from [jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT) measurements (`rtings` / `HypetheSonics`) with RMS fit errors (20 Hz–7 kHz):
-     - **AirPods Pro 2 (USB-C / Lightning)**: `JM-1 (5128 Tilt)` (**0.53 dB**), `JM-1 Neutral` (**0.55 dB**), `Harman IE 2019v2` (**0.40 dB**), `Warm Vocal`.
-     - **AirPods Pro 3**: literature-grounded estimates pending published 5128 CSVs (`JM-1 (5128 Tilt)`, `JM-1 Neutral`, `Harman IE 2019v2`, `Smooth Treble`).
-     - **AirPods Pro 1** (**0.48 dB**), **AirPods 4 (ANC)** (**1.20 dB**), and **AirPods Max** (**0.77 dB**).
-   - 4-layer interactive `FrCurveCanvas` (**Raw 5128**, **Target**, **Delta**, **Result**) with direct drag-to-tune PEQ nodes, **Personal JM-1 Tilt** card (bass shelf ±6 dB, spectral tilt ±1.2 dB/oct, > 8 kHz treble guard), persistent `EqProfileStore`, `ActiveMediaSessionTracker` with in-call yield, **A/B bypass**, **0%–150% intensity morph**, and **Equalizer APO `.txt`** import/export.
-   - Android `DynamicsProcessing` 127-band PostEQ + `-0.5 dB` safety limiter (with `Equalizer` fallback), plus direct access to AirPods' built-in **Hardware 3-band EQ** (`Low` / `Mid` / `High`).
+   - **Three-Class Uncertainty-Aware Psychoacoustic Regularized EQ** (`AcousticCouplingClass` + `PsychoacousticEqSolver`): replaces naive sealed-IEM curve inversion with coupling-specific targets, Glasberg & Moore ERB smoothing (widened above `4 kHz`), ITU-R BS.1770-5 K-weighted loudness centering, and asymmetric bounded-boost regularization across **6 model keys (24 built-in presets)** grounded in public B&K 5128 raw measurements from [jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT):
+     - **In-Ear Occluded** (`AirPods Pro 1 / 2 / 3`): B&K 5128 JM-1 (`-0.8 dB/oct`), 5128 DF, and Olive 5128 IE targets with ERB canal-variance taper (`AirPods Pro 3` remains clearly marked as a literature-grounded 5128 estimate pending published CSVs).
+     - **Semi-Open Concha** (`AirPods 4 ANC` and passive open-fit `AirPods 1–4`): Dedicated Open-Concha target (`~+4.8 dB` natural open ear-gain), `< 65 Hz` excursion guard (`0 dB` positive sub-bass cap), and wide-Q upper-bass mud unmasking (`170–320 Hz`).
+     - **Over-Ear Circumaural** (`AirPods Max`): Olive & Clark (AES 2025) B&K 5128 Over-Ear targets with `5.6 kHz` pinna-notch immunity (suppressing non-minimum-phase dip boosts) and broad midrange presence restoration.
+   - Pure-Kotlin **RBJ Audio EQ Cookbook** biquad evaluator (`Peaking`, `LowShelf`, `HighShelf`) projected onto **127 log-spaced bands** (20 Hz – 24 kHz) with exact geometric upper-edge cutoffs (`sqrt(c[i]*c[i+1])`, matching AOSP `DynamicsProcessing.EqBand` semantics), click-free gain ramping, **IEC 60268-1 Smart Headroom** (100% headroom below `300 Hz`, backed by `DynamicsProcessing`'s `-0.5 dBFS` lookahead limiter; strict peak headroom on legacy `Equalizer` fallback and Equalizer APO `.txt` export), and **ITU-R BS.1770-5 Equal-Loudness (0.0 LU) A/B Bypass** so toggling A/B stays level-matched without disturbing Bluetooth Absolute Volume or Apple H2 LDEQ.
+   - 4-layer interactive `FrCurveCanvas` (**Raw 5128**, **Target**, **Delta**, **Result**) with direct drag-to-tune PEQ nodes, **3 orthogonal macro controls** (**Bass** ±6 dB, **Ear-Gain Presence** 2.8 kHz ±3 dB, **Spectral Tilt / Warmth** ±1.2 dB/oct) plus soft-knee **Resonance guard** (> 6.5 kHz), `0%–150%` intensity morph (`100%` = regularized optimum), persistent `EqProfileStore`, `ActiveMediaSessionTracker` with in-call yield, **Equalizer APO `.txt`** import/export, and direct access to AirPods' built-in **Hardware 3-band EQ** (`Low` / `Mid` / `High`).
 
 3. **Clean 2-Channel Notifications (`notification/`)**
    - `podspaw_live_status` (`IMPORTANCE_LOW`, silent, no badge): shown **only while connected** (or optional silent standby monitor). Displays device name, listening mode, `L / R / Case` battery summary, active Auto-EQ tag, and up to 2 concise inline actions (`Mode`, `EQ`).
@@ -97,7 +96,7 @@ For contributors and AI coding agents, see [`AGENTS.md`](AGENTS.md) and [`CONTRI
 | --- | --- | --- |
 | [`app/src/main/java/com/podspaw/ui/`](app/src/main/java/com/podspaw/ui/) | UI Kit | Yoin/PiliPaw theme, `YoinMotion`, `SeamTide`, `MainShell`, `AirPodsArtwork` |
 | [`app/src/main/java/com/podspaw/feature/`](app/src/main/java/com/podspaw/feature/) | Features | `dashboard`, `eq` (+ `FrCurveCanvas`), `controls`, `settings`, `onboarding`, `widgets` |
-| [`app/src/main/java/com/podspaw/audio/`](app/src/main/java/com/podspaw/audio/) | Auto-EQ | RBJ `BiquadFilter`, `GraphicEqProjector`, `AutoEqParser`, `BuiltInEqCatalog`, `DynamicsEqEngine`, `AutoEqController` |
+| [`app/src/main/java/com/podspaw/audio/`](app/src/main/java/com/podspaw/audio/) | Auto-EQ | `AcousticCouplingClass`, `PsychoacousticEqSolver`, RBJ `BiquadFilter`, `GraphicEqProjector`, `BuiltInEqCatalog`, `AutoEqParser`, `DynamicsEqEngine`, `AutoEqController` |
 | [`app/src/main/java/com/podspaw/notification/`](app/src/main/java/com/podspaw/notification/) | Notifications | Pure-Kotlin `NotificationStateMachine` & 2-channel `PodsNotificationManager` |
 | [`app/src/main/java/com/podspaw/protocol/`](app/src/main/java/com/podspaw/protocol/) | Protocol | `AirPodsModels`, `Packets`, `AacpStreamFramer`, `BleProximityScanner`, `HeadGestureEngine`, `BluetoothAacpClient` |
 | [`app/src/main/java/com/podspaw/service/`](app/src/main/java/com/podspaw/service/) | Services | `PodsService`, `PodsQuickSettingsService`, `BootReceiver` |
@@ -132,4 +131,5 @@ Only `README.md` / `README.zh-CN.md` are bilingual; all other documentation unde
 - [p2o51/Yoin](https://github.com/p2o51/Yoin) — Design language & motion/color/typography philosophy
 - [p2o51/PiliPaw](https://github.com/p2o51/PiliPaw) — Material 3 Expressive Paw UI kit & Google Sans Flex
 - [p2o51/yoin-symbols](https://github.com/p2o51/yoin-symbols) (MIT) — Unified Compose icon set
-- [jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT) — Public B&K 5128 CSV measurements & target curves
+- [jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq) (MIT) — Public B&K 5128 raw frequency-response measurement CSVs
+- JM-1 (ISO 11904-1 DF), Olive & Clark (AES 2025 5128 preference), Glasberg & Moore ERB, ITU-R BS.1770-5, and IEC 60268-1 — Psychoacoustic regularization & loudness frameworks (see [NOTICE](NOTICE))
