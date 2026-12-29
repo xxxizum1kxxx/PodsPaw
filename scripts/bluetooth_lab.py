@@ -23,6 +23,7 @@ HELP = """One command per line
   Broadcast         open  shut  quiet
   Next reader       inside  silent  wearfirst  noposition  protwo  max
   Current reader    inside  single  right  both  battery  split  disconnect
+  Mode response     modequiet (default)  modeecho  modeconflict
   Android music     releaseaudio
   Stop              quit"""
 
@@ -67,6 +68,7 @@ POSITIONS = {
     "right": position(0, 2),
     "both": position(0, 0),
 }
+MODE_RESPONSES = ("modequiet", "modeecho", "modeconflict")
 
 
 def responses(mode):
@@ -127,6 +129,7 @@ class Accessory:
         self.sequence += 1
         sequence = self.sequence
         self.channel = channel
+        self.mode_response = "modequiet"
         log("channel", sequence)
         reply_task = None
 
@@ -143,6 +146,17 @@ class Accessory:
                 log("recv", sequence, f"{data[4]:02x}", "len", len(data))
                 if data[4] == 9 and len(data) == 11:
                     log("control", data[6], data[7])
+                    if (
+                        self.channel is channel
+                        and data[6] == 0x0D
+                        and 1 <= data[7] <= 4
+                        and self.mode_response != "modequiet"
+                    ):
+                        value = data[7]
+                        if self.mode_response == "modeconflict":
+                            value = 3 if value != 3 else 4
+                        channel.write(setting(0x0D, value))
+                        log("mode reply", value)
             if reply_task is None:
                 reply_task = asyncio.create_task(self.reply(channel, self.mode))
 
@@ -186,12 +200,14 @@ class Accessory:
             self.mode = "inside"
             if self.channel is not None:
                 self.channel.write(POSITIONS[action])
-        elif action not in (*POSITIONS, "battery", "split", "disconnect"):
+        elif action not in (*POSITIONS, *MODE_RESPONSES, "battery", "split", "disconnect"):
             log(HELP)
         elif (channel := self.channel) is None:
             log("No current data reader")
         elif action == "disconnect":
             await channel.disconnect()
+        elif action in MODE_RESPONSES:
+            self.mode_response = action
         elif action == "battery":
             channel.write(battery(66, 96, 85))
         elif action == "split":
