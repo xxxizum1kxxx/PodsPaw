@@ -13,6 +13,7 @@ import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.atDelivery
 import com.podspaw.protocol.forProduct
+import com.podspaw.service.afterPairingLookup
 import com.podspaw.service.mayProbeOnReturn
 import com.podspaw.service.mayRefreshRead
 import com.podspaw.service.mayRequestAudio
@@ -337,6 +338,56 @@ class ProximityConnectionPolicyTest {
         leftInEar = false, rightInEar = false, leftCharging = true, rightCharging = true,
         lidReliable = true, lidOpen = true, caseBattery = 82,
     )
+
+    @Test fun pairingLookupCanDowngradeAnOpeningOrWearToBatteryOnly() {
+        val opening = open(1_000)
+        val ticket = session.generation
+        assertSame(opening, session.afterPairingLookup(opening, ticket, 4_500, pending, true))
+        val hint = checkNotNull(session.afterPairingLookup(opening, ticket, 4_501, pending, true))
+        assertTrue(hint.delayed)
+        assertFalse(hint.lidReliable || hint.lidOpen)
+        assertEquals(82, hint.caseBattery)
+        assertEquals(1_000L, hint.sampleMs)
+        val lateWear = checkNotNull(session.afterPairingLookup(wearing(1_010), ticket, 4_511, pending, true))
+        assertFalse(lateWear.leftInEar || lateWear.rightInEar || session.observeWear(lateWear, 4_511))
+        assertFalse(session.requestAudio(4_511, false))
+        assertTrue(session.retryFromHint("A", ticket, visible = true, busy = false))
+        assertFalse(session.retryFromHint("A", ticket, visible = true, busy = false))
+        assertNull(session.afterPairingLookup(open(2_000), ticket, 12_001, pending, true))
+    }
+
+    @Test fun aNewlyDelayedScanMustStillQualifyForForegroundRecovery() {
+        val opening = open(2_000)
+        val ticket = session.generation
+        val closed = pending.copy(links = pending.links.copy(caseDismissed = true))
+        val answered = pending.copy(aacpConnected = true)
+        assertNull(session.afterPairingLookup(opening, ticket, 6_000, closed, true))
+        assertNull(session.afterPairingLookup(opening, ticket, 6_000, answered, true))
+        assertNull(session.afterPairingLookup(opening, ticket, 6_000, pending, false))
+        assertNull(session.afterPairingLookup(opening.copy(address = "B"), ticket, 6_000, pending, true))
+        assertNotNull(session.afterPairingLookup(opening, ticket, 6_000, pending, true))
+        assertNull(session.afterPairingLookup(opening, ticket, 6_001, pending, true))
+        session.invalidate()
+        session.begin("A")
+        assertNull(session.afterPairingLookup(open(6_002), ticket, 6_003, pending, true))
+        assertNotNull(session.afterPairingLookup(open(6_002), session.generation, 6_003, pending, true))
+    }
+
+    @Test fun aSlowPairingLookupCannotReleaseManualSuppressionOnAnOldOpening() {
+        session.suppressAutomatic(100)
+        val ticket = session.generation
+        assertFalse(session.observeWhileSuppressed(open(200).copy(lidOpen = false)))
+        val opening = open(250)
+        assertTrue(session.observeWhileSuppressed(opening))
+        assertNull(session.afterPairingLookup(opening, ticket, 3_751, pending, true))
+        assertTrue(session.suppressed)
+        assertNotNull(session.afterPairingLookup(open(3_800), ticket, 3_809, pending, true))
+        assertFalse(session.suppressed)
+        assertNull(session.target)
+        session.begin("A")
+        assertTrue(session.observeLid(true))
+        assertFalse(session.observeLid(true))
+    }
 
     @Test fun activityRecreationAndExistingProfilesCannotBypassThreeUnansweredReads() {
         val reads = session.reads

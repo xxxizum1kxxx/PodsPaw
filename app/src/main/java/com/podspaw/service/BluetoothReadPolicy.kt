@@ -5,9 +5,31 @@ import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
+import com.podspaw.protocol.atDelivery
 
 internal enum class ReadIntent { SILENT, OPEN }
+
+/** Android may have stalled while checking the paired device. Only consume the
+ * opening after that check. A report that aged out of the live window can still
+ * supply a foreground battery sample, subject to the ordinary late-read limit. */
+internal fun BluetoothSession.afterPairingLookup(
+    scan: BleProximityStatus, ticket: Long, now: Long, state: PodsUiState, visible: Boolean,
+): BleProximityStatus? {
+    val sample = scan.sampleMs ?: return null
+    if (state.previewDemoMode || !isCurrentSample(ticket, sample) || target != null && target != scan.address) return null
+    val status = scan.atDelivery(now) ?: return null
+    if (status.delayed) {
+        if (state.caseClosedFor(status.address) ||
+            !acceptHint(status.address, ticket, sample, visible, state.aacpConnected)
+        ) return null
+    } else if (suppressed) {
+        if (!observeWhileSuppressed(status) || !observeLid(status.lidOpen)) return null
+        invalidate()
+    }
+    return status
+}
 
 /** Compare a passive query with the links from before its result was applied. A newly
  * observed system connection can still recover a reader, even after scans went unanswered. */

@@ -304,6 +304,9 @@ class PodsService : Service() {
     }
 
     @SuppressLint("MissingPermission")
+    private fun BluetoothDevice.pairedName(): String? = runCatching { name }.getOrNull()
+
+    @SuppressLint("MissingPermission")
     private fun toCandidate(device: BluetoothDevice, disconnect: Boolean = false): BluetoothDeviceCandidate? {
         val address = device.address ?: return null
         if (!BluetoothAacpClient.hasBluetoothConnectPermission(this)) {
@@ -311,7 +314,7 @@ class PodsService : Service() {
             return null
         }
         if (!disconnect && !device.stillPaired()) return null
-        val name = runCatching { device.name }.getOrNull()
+        val name = device.pairedName()
         val uuids = runCatching { device.uuids?.mapNotNull { it.uuid } }.getOrNull()
         return BluetoothDeviceCandidate(address, name, uuids, PodsRepository.timingModelFor(address) != null)
     }
@@ -325,10 +328,9 @@ class PodsService : Service() {
         (session.manualActive(SystemClock.elapsedRealtime()) || AppSettings.autoConnectEnabled.value) &&
         !PodsRepository.state.value.previewDemoMode
 
-    @SuppressLint("MissingPermission")
     private fun prepare(
         device: BluetoothDevice, button: ReconnectRequest? = null, musicConfirmed: Boolean = false,
-        profileCandidate: BluetoothDeviceCandidate? = null, current: () -> Boolean = { true },
+        pairedCandidate: BluetoothDeviceCandidate? = null, current: () -> Boolean = { true },
     ): Boolean {
         if (serviceDestroyed || PodsRepository.state.value.previewDemoMode || !hasBluetoothPermissions(this)) return false
         val address = device.address
@@ -338,8 +340,8 @@ class PodsService : Service() {
         if (!manual && session.target != null && session.target != address &&
             !session.canReplaceProbe(musicConfirmed, links.music || links.calls)
         ) return false
-        if (profileCandidate != null) {
-            if (address != profileCandidate.address || button != null) return false
+        if (pairedCandidate != null) {
+            if (address != pairedCandidate.address || button != null) return false
         } else if (!device.stillPaired()) return false
         if (!current()) return false
         if (button != null) {
@@ -361,7 +363,7 @@ class PodsService : Service() {
             if (button != null) {
                 session.beginFromButton(address, aacpClient.activeDeviceAddress, PodsRepository.state.value, button.pressedAt)
             } else session.begin(address)
-            val name = if (profileCandidate != null) profileCandidate.name else runCatching { device.name }.getOrNull()
+            val name = if (pairedCandidate != null) pairedCandidate.name else device.pairedName()
             PodsRepository.selectTarget(address, name)
             PodsRepository.updateLinks {
                 it.copy(sessionId = SystemClock.elapsedRealtimeNanos(), caseDismissed = false, musicReleased = false)
@@ -477,42 +479,43 @@ class PodsService : Service() {
         fun trace(reason: String) = traceDelivery(session.generation, reason)
         val sample = scan.sampleMs ?: return trace("undated")
         if (!session.isCurrentSample(ticket, sample)) return trace("oldSession")
-        val now = SystemClock.elapsedRealtime()
-        val currentSample = scan.atDelivery(now) ?: return trace("expiredAtDelivery")
-        expireManualReconnect(now)
+        val received = SystemClock.elapsedRealtime()
+        val currentSample = scan.atDelivery(received) ?: return trace("expiredAtDelivery")
+        expireManualReconnect(received)
         val before = PodsRepository.state.value
         if (session.target != null && session.target != scan.address) return trace("otherDevice")
         val product = PodsRepository.timingModelFor(scan.address)
-        val status = currentSample.forProduct(product)
+        val incoming = currentSample.forProduct(product)
         // The deferred foreground check has received an actual scan. Normal read budgets now apply.
         foregroundScan.clear()
-        if (status.delayed && before.caseClosedFor(status.address)) {
-            return trace("afterClose")
+        if (incoming.delayed && before.caseClosedFor(incoming.address)) return trace("afterClose")
+        if (incoming.delayed && (!PodsPawApplication.hasVisibleActivity || before.aacpConnected)) {
+            return trace("ignoredLateHint")
         }
-        if (status.delayed && !session.acceptHint(
-                status.address, ticket, sample,
-                PodsPawApplication.hasVisibleActivity, PodsRepository.state.value.aacpConnected,
-            )
-        ) return trace("ignoredLateHint")
         val hasCase = product?.formFactor != AirPodsFormFactor.MAX
-        val position = before.links.position.takeIf { before.deviceAddress == status.address } ?: BudPosition.UNKNOWN
-        val closedInCase = hasCase && status.closedWithBudsInside(position)
+        val position = before.links.position.takeIf { before.deviceAddress == incoming.address } ?: BudPosition.UNKNOWN
         // Repeated closed-case frames need no Android device during idle. A manual
         // disconnect still needs the close edge before a later opening can re-arm it.
-        if (closedInCase && (session.target == null || session.suppressed)) {
-            PodsRepository.onIdleCaseClosed(status)
+        if ((session.target == null || session.suppressed) && hasCase && incoming.closedWithBudsInside(position)) {
+            PodsRepository.onIdleCaseClosed(incoming)
             if (!session.suppressed) return trace("idleClosed")
         }
-        if (session.suppressed && (!hasCase || !session.observeWhileSuppressed(status))) return trace("suppressed")
-        val device = resolveDevice(status.address) ?: return trace("unresolved")
-        if (session.suppressed) {
-            if (!session.observeLid(status.lidOpen)) return trace("suppressed")
-            session.invalidate()
-        }
-        if (!prepare(device)) return trace("notEligible")
+        if (session.suppressed && (!hasCase || !session.observeWhileSuppressed(incoming))) return trace("suppressed")
+        val device = resolveDevice(incoming.address) ?: return trace("unresolved")
+        if (!hasBluetoothPermissions(this) || !device.stillPaired()) return trace("notEligible")
+        val name = if (session.target == null || session.suppressed) device.pairedName() else null
+        val now = SystemClock.elapsedRealtime()
+        val status = session.afterPairingLookup(
+            incoming, ticket, now, PodsRepository.state.value, PodsPawApplication.hasVisibleActivity,
+        ) ?: return trace("expiredOrIneligibleAfterLookup")
+        if (session.target == null) {
+            val paired = BluetoothDeviceCandidate(status.address, name, null)
+            if (!prepare(device, pairedCandidate = paired)) return trace("notEligible")
+        } else if (!enabled()) return trace("notEligible")
+        val previous = PodsRepository.state.value
+        val closedInCase = hasCase && status.closedWithBudsInside(previous.links.position)
         val openEdge = hasCase && status.lidReliable && session.observeLid(status.lidOpen)
         val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading && !closedInCase
-        val previous = PodsRepository.state.value
         PodsRepository.onBleProximityUpdate(status, discover = openEdge || foregroundSample)
         val current = PodsRepository.state.value
         session.reads.selectTiming(PodsRepository.timingModelFor(status.address))
@@ -838,7 +841,7 @@ class PodsService : Service() {
             PodsRepository.timingModelFor(candidate.address) == null
         ) return
         if (!prepare(match.device, musicConfirmed = profile == BluetoothProfile.A2DP,
-                profileCandidate = candidate, current = current)
+                pairedCandidate = candidate, current = current)
         ) return
         // Reconcile the Android profile even when another data read would exceed the limit.
         val previous = PodsRepository.state.value.links
