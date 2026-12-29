@@ -1072,7 +1072,9 @@ object PodsRepository {
         val current = state.value
         if (current.previewDemoMode || current.deviceAddress != null && !scan.address.equals(current.deviceAddress, true)
         ) return
-        val status = scan.forProduct(current.timingModel)
+        val product = current.timingModel ?: advertisedModel(scan.modelName)
+        val headset = product?.formFactor == AirPodsFormFactor.MAX
+        val status = scan.forProduct(product)
         val links = current.links
         val now = elapsedMs()
         val known = status.lidReliable && !status.delayed && !current.isConfirmedMax
@@ -1089,7 +1091,7 @@ object PodsRepository {
         // Bridge that gap only for presentation, without changing service or audio intent.
         val discovered = !dismiss && (discover || links.discovered)
         openHintUntilMs = when {
-            !discovered || possibleWear || current.model.formFactor == AirPodsFormFactor.MAX -> null
+            !discovered || possibleWear || headset -> null
             known && status.lidOpen -> status.sampleMs?.plus(LID_CLOSE_TIMEOUT_MS)?.takeIf { it > now }
             known -> null
             else -> openHintUntilMs?.takeIf { it > now }
@@ -1120,7 +1122,7 @@ object PodsRepository {
         if (!status.delayed && current.modelEvidence == ModelEvidence.DISPLAY &&
             current.deviceAddress.equals(status.address, ignoreCase = true)
         ) {
-            advertisedModel(status.modelName)?.let { model ->
+            product?.let { model ->
                 _state.update {
                     it.copy(model = model, modelEvidence = ModelEvidence.ADVERTISEMENT).withCurrentListeningFeedback(it)
                 }
@@ -1139,7 +1141,13 @@ object PodsRepository {
             val state = if (charging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING
             batteries.record(BatteryReading(component, level, state), source, status.sampleMs ?: now)
         }
-        add(BatteryComponent.LEFT, status.leftBattery, status.leftCharging)
+        // Keep a matched headset reading labelled through reader teardown. The shared
+        // left slot is storage only and cannot authorize a Max route or crown command.
+        val identifiedHeadset = headset && (current.isConfirmedMax || state.value.let {
+            it.modelEvidence == ModelEvidence.ADVERTISEMENT && it.model.formFactor == AirPodsFormFactor.MAX
+        })
+        add(if (identifiedHeadset) BatteryComponent.HEADSET else BatteryComponent.LEFT,
+            status.leftBattery, status.leftCharging)
         add(BatteryComponent.RIGHT, status.rightBattery, status.rightCharging)
         if (!status.caseFromCache) add(BatteryComponent.CASE, status.caseBattery, status.caseCharging)
         if (status.caseFromCache && status.caseBattery != null && status.sampleMs != null) {

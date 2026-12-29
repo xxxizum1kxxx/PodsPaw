@@ -619,6 +619,20 @@ private fun DashboardHeadphonesDataPreview() {
     ), dark = false)
 }
 
+@Preview(name = "Nearby headset", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Nearby headset ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardHeadphonesNearbyPreview() {
+    PreviewShell(PodsUiState(
+        links = BluetoothLinks(discovered = true),
+        deviceName = "AirPods Max",
+        deviceAddress = "preview",
+        model = AirPodsModels.AirPodsMax,
+        modelEvidence = ModelEvidence.ADVERTISEMENT,
+        leftBattery = BatteryReading(BatteryComponent.HEADSET, 80, BatteryStatus.CHARGING, approximate = true),
+    ), dark = true)
+}
+
 @Preview(name = "Nearby battery", widthDp = 360, heightDp = 800, showBackground = true)
 @Preview(name = "Nearby battery ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable

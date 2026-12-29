@@ -4,6 +4,10 @@ import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.HardwareSettings
 import com.podspaw.data.PodsRepository
+import com.podspaw.feature.dashboard.toBatteryBentoSlice
+import com.podspaw.feature.widgets.WidgetSnapshot
+import com.podspaw.notification.liveStatus
+import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.AirPodsDeviceInfo
 import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.BleProximityStatus
@@ -53,6 +57,40 @@ class ModelEvidenceTest {
         repo.onBleProximityUpdate(family.copy(sampleMs = repo.elapsedMs()))
         assertEquals(AirPodsModels.AirPods5WCC, state.reportedModel)
         assertTrue(HardwareSettings.swipe.supportedBy(state))
+    }
+
+    @Test fun theFirstMatchedHeadsetScanHasOneBatteryButCannotAuthorizeAudioOrCrownWrites() {
+        for (name in listOf("AirPods Max", "AirPods Max (USB-C)", "AirPods Max 2")) {
+            repo.selectTarget(a, "Headphones")
+            val scan = advertisement(a).copy(modelName = name, leftBattery = null,
+                rightBattery = 79, rightCharging = true, caseBattery = null, exactPrecision = true)
+            repo.onBleProximityUpdate(scan, discover = true)
+            assertEquals(ModelEvidence.ADVERTISEMENT, state.modelEvidence)
+            assertFalse(state.isConfirmedMax || state.offerAudioButton || state.links.lidKnown || state.links.caseOpenHint)
+            assertNull(state.timingModel)
+            val widget = WidgetSnapshot.of(state, false).battery
+            assertEquals(BatteryComponent.HEADSET, widget.left.component)
+            assertTrue(widget.left.isCharging)
+            assertEquals("79%", state.formatBatterySummary("L", "R", "C"))
+            assertEquals(widget.left, state.toBatteryBentoSlice().leftBattery)
+            assertEquals(widget.left, state.liveStatus(null, false, null).leftBattery)
+            assertFalse(widget.right.isAvailable || widget.case.isAvailable)
+            repo.onConnected("Headphones", a, state.model, confirmedData = true)
+            repo.updateLinks { it.copy(music = true) }
+            assertFalse(state.isConnected || state.mediaAvailable || HardwareSettings.crown.supportedBy(state))
+            repo.finishReading(a, false)
+            assertEquals("79%", state.formatBatterySummary("L", "R", "C"))
+            repo.onDisconnected()
+        }
+    }
+
+    @Test fun aHeadphoneNicknameCannotSuppressTheFirstRealEarbudOpening() {
+        repo.selectTarget(a, "AirPods Max")
+        repo.onBleProximityUpdate(advertisement(a), discover = true)
+        assertTrue(state.links.caseOpenHint && state.links.lidKnown)
+        assertEquals(pro3, state.model)
+        assertEquals(BatteryComponent.LEFT, state.displayLeftBattery.component)
+        assertTrue(state.displayRightBattery.isAvailable && state.displayCaseBattery.isAvailable)
     }
 
     @Test fun aSingleHeadsetReadingCanOccupyAnyLiveBatteryFieldWithoutCreatingACase() {
