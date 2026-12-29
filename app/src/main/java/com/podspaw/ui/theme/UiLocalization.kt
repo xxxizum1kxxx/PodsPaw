@@ -19,7 +19,7 @@ import com.podspaw.protocol.RomCompatibilityReason
 @get:StringRes
 internal val PodsUiState.modeStatusLabel: Int?
     get() = when {
-        listeningSync.modeIssue != null -> R.string.listening_failed
+        listeningSync.modeFailed -> R.string.listening_failed
         visibleMode == null -> connectionLabel
         else -> null
     }

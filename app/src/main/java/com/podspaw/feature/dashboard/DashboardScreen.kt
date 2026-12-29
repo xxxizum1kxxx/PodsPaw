@@ -242,7 +242,7 @@ internal fun PodsUiState.toHeroStageSlice(): HeroStageSlice {
         listeningMode = mode ?: ListeningMode.OFF,
         restriction = if (isConnected) ancRestriction else null,
         hasMode = mode != null,
-        modeFailed = isConnected && listeningSync.modeIssue != null,
+        modeFailed = isConnected && listeningSync.modeFailed,
         model = model,
         allowOffListeningMode = isConnected && controls.allowOffListeningMode,
         deviceName = deviceName,

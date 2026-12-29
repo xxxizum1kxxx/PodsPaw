@@ -16,7 +16,10 @@ data class ListeningSync(
     val modeIssue: ListeningIssue? = null,
     val oneBudIssue: ListeningIssue? = null,
     val previousStereoMode: ListeningMode? = null,
-)
+) {
+    // An unanswered request leaves the last reported mode in place on every surface.
+    internal val modeFailed: Boolean get() = modeIssue == ListeningIssue.FAILED
+}
 
 enum class ListeningIssue { FAILED, UNCONFIRMED }
 

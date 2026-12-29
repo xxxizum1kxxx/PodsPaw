@@ -34,6 +34,7 @@ import com.podspaw.data.ConnectionState
 import com.podspaw.data.ControlsConfig
 import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsUiState
+import com.podspaw.data.ListeningIssue
 import com.podspaw.data.ListeningSync
 import com.podspaw.feature.controls.ControlsScreen
 import com.podspaw.protocol.AirPodsModels
@@ -773,6 +774,26 @@ private fun DashboardModeChangePreview() {
     PreviewShell(sampleConnectedState().copy(
         listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true, pendingMode = ListeningMode.TRANSPARENCY),
     ), dark = false)
+}
+
+@Preview(name = "No mode reply", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "No mode reply ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardSilentModePreview() {
+    PreviewShell(sampleConnectedState().copy(
+        listeningMode = ListeningMode.TRANSPARENCY,
+        listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true, modeIssue = ListeningIssue.UNCONFIRMED),
+    ), dark = false)
+}
+
+@Preview(name = "Mode rejected", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Mode rejected ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardRejectedModePreview() {
+    PreviewShell(sampleConnectedState().copy(
+        listeningMode = ListeningMode.TRANSPARENCY,
+        listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true, modeIssue = ListeningIssue.FAILED),
+    ), dark = true)
 }
 
 @Preview(name = "Both worn before reply", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)

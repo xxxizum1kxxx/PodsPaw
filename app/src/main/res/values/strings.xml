@@ -54,7 +54,7 @@
     <string name="anc_transparency_only">Transparency only</string>
     <string name="anc_switch_hint">Wear both AirPods or turn on ANC with one bud.</string>
     <string name="listening_failed">Not applied</string>
-    <string name="listening_failure_hint">Could not switch modes. Check the fit and try again.</string>
+    <string name="listening_failure_hint">Could not switch modes. Try again.</string>
     <string name="anc_setting_pending">Waiting for AirPods to confirm the change.</string>
     <string name="anc_setting_unconfirmed">The single-bud setting is unconfirmed. Wear both AirPods to use ANC.</string>
     <string name="anc_setting_failed">Could not change the setting. Please try again.</string>

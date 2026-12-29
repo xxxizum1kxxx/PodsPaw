@@ -3,6 +3,7 @@ package com.podspaw
 import com.podspaw.data.AncRestriction
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.ControlsConfig
+import com.podspaw.data.ListeningIssue
 import com.podspaw.data.ListeningSync
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
@@ -12,6 +13,9 @@ import com.podspaw.data.nextListeningMode
 import com.podspaw.data.visibleMode
 import com.podspaw.feature.dashboard.toHeroStageSlice
 import com.podspaw.feature.dashboard.toListeningModeSlice
+import com.podspaw.feature.widgets.WidgetSnapshot
+import com.podspaw.notification.liveStatus
+import com.podspaw.service.modeTile
 import com.podspaw.ui.theme.modeStatusLabel
 import com.podspaw.ui.components.nextSwipeMode
 import com.podspaw.protocol.AirPodsModels
@@ -114,6 +118,26 @@ class ListeningPolicyTest {
             assertTrue(locked.toHeroStageSlice().hasMode)
             assertNull(locked.modeStatusLabel)
         }
+    }
+
+    @Test fun noReplyKeepsTheLastRealModeAcrossTheDashboardTileNotificationAndWidget() {
+        val known = base.copy(
+            earDetection = both, listeningMode = ListeningMode.TRANSPARENCY,
+            listeningSync = base.listeningSync.copy(modeKnown = true),
+        )
+        val silent = known.copy(listeningSync = known.listeningSync.copy(modeIssue = ListeningIssue.UNCONFIRMED))
+        val rejected = known.copy(listeningSync = known.listeningSync.copy(modeIssue = ListeningIssue.FAILED))
+        assertEquals(known.toHeroStageSlice(), silent.toHeroStageSlice())
+        assertEquals(known.toListeningModeSlice(), silent.toListeningModeSlice())
+        assertNull(silent.modeStatusLabel)
+        assertEquals(known.modeTile(), silent.modeTile())
+        assertEquals(known.liveStatus(null, true, null), silent.liveStatus(null, true, null))
+        assertEquals(WidgetSnapshot.of(known, false), WidgetSnapshot.of(silent, false))
+        assertTrue(rejected.toHeroStageSlice().modeFailed)
+        assertEquals(R.string.listening_failed, rejected.modeTile().subtitle)
+        assertEquals(R.string.listening_failed, rejected.liveStatus(null, true, null).modeStatus)
+        assertEquals(R.string.listening_failed, WidgetSnapshot.of(rejected, false).noise.status)
+        assertEquals(ListeningMode.TRANSPARENCY, rejected.visibleMode)
     }
 
     @Test fun cyclingNeverFallsBackToAnUnavailableMode() {
