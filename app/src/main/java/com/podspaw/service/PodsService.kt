@@ -479,15 +479,17 @@ class PodsService : Service() {
                 PodsPawApplication.hasVisibleActivity, PodsRepository.state.value.aacpConnected,
             )
         ) return trace("ignoredLateHint")
-        val device = resolveDevice(status.address) ?: return trace("unresolved")
         val hasCase = product?.formFactor != AirPodsFormFactor.MAX
+        val position = before.links.position.takeIf { before.deviceAddress == status.address } ?: BudPosition.UNKNOWN
+        val closedInCase = hasCase && status.closedWithBudsInside(position)
+        // Repeated closed-case frames need no Android device during idle. A manual
+        // disconnect still needs the close edge before a later opening can re-arm it.
+        if (!session.suppressed && session.target == null && closedInCase) return trace("idleClosed")
+        val device = resolveDevice(status.address) ?: return trace("unresolved")
         if (session.suppressed) {
             if (!hasCase || !status.lidReliable || !session.observeLid(status.lidOpen)) return trace("suppressed")
             session.invalidate()
         }
-        val position = before.links.position.takeIf { before.deviceAddress == status.address } ?: BudPosition.UNKNOWN
-        val closedInCase = hasCase && status.closedWithBudsInside(position)
-        if (session.target == null && closedInCase) return trace("idleClosed")
         if (!prepare(device)) return trace("notEligible")
         val openEdge = hasCase && status.lidReliable && session.observeLid(status.lidOpen)
         val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading && !closedInCase
