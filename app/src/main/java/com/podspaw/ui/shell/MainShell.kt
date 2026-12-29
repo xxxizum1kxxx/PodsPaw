@@ -584,15 +584,13 @@ fun MainShell(
                                         }
                                     }
                                     .pointerInput(isTopLayer, isExitingLayer) {
-                                        val pass = if (isExitingLayer || !isTopLayer) {
-                                            PointerEventPass.Initial
-                                        } else {
-                                            PointerEventPass.Main
-                                        }
+                                        // Keep the full-page hit target. Consuming the top page's
+                                        // small movements cancels child drags before touch slop.
+                                        val block = isExitingLayer || !isTopLayer
                                         awaitPointerEventScope {
                                             while (true) {
-                                                val event = awaitPointerEvent(pass = pass)
-                                                event.changes.forEach { it.consume() }
+                                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                                if (block) event.changes.forEach { it.consume() }
                                             }
                                         }
                                     },
