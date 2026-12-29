@@ -44,6 +44,25 @@ class ModelEvidenceTest {
         false, false, true, true, sampleMs = repo.elapsedMs(),
     )
 
+    @Test fun publicationCanReuseTheSelectedNameWithoutOverridingANewerModelOrAnotherPair() {
+        repo.selectTarget(a, "Commute")
+        repo.onBleProximityUpdate(advertisement(a), discover = true)
+        val selected = state
+        val model = repo.resolveInitialModel(a, selected.deviceName)
+        assertEquals(pro3, model)
+        repo.onConnected(selected.deviceName, a, model, confirmedData = true)
+        assertEquals("Commute", state.deviceName)
+        assertNull(state.timingModel)
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(name = "Office", modelNumber = "A3065"))
+        assertEquals("Office", state.deviceName)
+        assertEquals(pro3, state.reportedModel)
+        repo.onDisconnected()
+        repo.selectTarget(b, "Travel")
+        repo.onConnected(selected.deviceName, a, model, confirmedData = true)
+        assertEquals("Travel", state.deviceName)
+        assertFalse(state.aacpConnected)
+    }
+
     @Test fun familyOnlyAirPodsFiveCannotGrantOrEraseTheWirelessCaseControls() {
         repo.selectTarget(a, "AirPods 5")
         repo.onConnected("AirPods 5", a, AirPodsModels.guessByName("AirPods 5"), confirmedData = true)

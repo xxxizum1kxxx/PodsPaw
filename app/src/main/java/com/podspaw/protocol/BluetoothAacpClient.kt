@@ -228,7 +228,6 @@ class BluetoothAacpClient(
         }
     }
 
-    @SuppressLint("MissingPermission")
     private fun publishIfReady() {
         if (sessionVisible) return
         val device = currentDevice ?: return
@@ -236,12 +235,15 @@ class BluetoothAacpClient(
         if (state.deviceAddress != device.address || state.previewDemoMode) return
         val visible = com.podspaw.PodsPawApplication.hasVisibleActivity
         if (!publication.publish(visible, PodsRepository.hasFreshOpen(device.address), state.links.caseDismissed)) return
-        val name = runCatching { device.name }.getOrNull()
+        // Selection already captured Android's name for this address. Do not block the
+        // reader or the main thread on Bluetooth IPC while holding the connection lock.
+        // A name in the accessory's own report still supersedes this initial label.
+        val name = state.deviceName
         val model = PodsRepository.resolveInitialModel(device.address, name)
         sessionVisible = true
         watchdog?.cancel()
         PodsRepository.onConnected(
-            name ?: model.shortName, device.address, model, confirmedData = true,
+            name.ifBlank { model.shortName }, device.address, model, confirmedData = true,
             initialReadings = stashedReadings.samples(), initialBatteryFrame = stashedReadings.latestFrame,
             initialEar = stashedEar?.first, initialEarAt = stashedEar?.second, generation = activeSessionToken,
         )
