@@ -338,6 +338,7 @@ object PodsRepository {
         settingRequest = request
         _state.update {
             it.copy(listeningSync = it.listeningSync.copy(pendingOneBud = enabled, oneBudIssue = null))
+                .withCurrentListeningFeedback(it)
         }
         cancelRestrictedMode()
         DiagnosticsLog.log("Listening", "Request single-bud setting=$enabled")
@@ -387,7 +388,7 @@ object PodsRepository {
                 listeningSync = it.listeningSync.copy(
                     oneBudKnown = enabled != null, pendingOneBud = null, oneBudIssue = issue,
                 ),
-            )
+            ).withCurrentListeningFeedback(it)
         }
         cancelRestrictedMode()
         notifyObserver()
@@ -806,7 +807,7 @@ object PodsRepository {
     fun updateLinks(transform: (BluetoothLinks) -> BluetoothLinks) {
         val before = state.value
         if (before.previewDemoMode) return
-        _state.update { old -> old.updateControlAccess(transform(old.links)) }
+        _state.update { old -> old.updateControlAccess(transform(old.links)).withCurrentListeningFeedback(old) }
         if (before != state.value) {
             revalidateCommands(before)
             syncMedia(before)
@@ -1021,7 +1022,7 @@ object PodsRepository {
                 rightSerialNumber = info.rightSerialNumber.ifBlank { it.rightSerialNumber },
             ).let { updated ->
                 if (updated.links.sessionId != 0L) updated.updateControlAccess(updated.links) else updated
-            }
+            }.withCurrentListeningFeedback(it)
         }
         revalidateCommands(before)
         cacheConfirmedModel(before.deviceAddress, info.modelNumber, evidence == ModelEvidence.CONFLICT)
@@ -1108,7 +1109,9 @@ object PodsRepository {
             current.deviceAddress.equals(status.address, ignoreCase = true)
         ) {
             advertisedModel(status.modelName)?.let { model ->
-                _state.update { it.copy(model = model, modelEvidence = ModelEvidence.ADVERTISEMENT) }
+                _state.update {
+                    it.copy(model = model, modelEvidence = ModelEvidence.ADVERTISEMENT).withCurrentListeningFeedback(it)
+                }
                 // A reader can publish before the first matched scan. Apply generic capability
                 // and EQ changes now, while keeping timing and exclusive commands unconfirmed.
                 if (current.model != model) {
@@ -1288,7 +1291,8 @@ object PodsRepository {
                 suggestStandby -> now + Pro3CaseStandby.STANDBY_MS
                 else -> old.caseStandbyUntil
             }
-            old.copy(earDetection = ear, caseStandbyUntil = until).updateControlAccess(old.links.copy(position = position))
+            old.copy(earDetection = ear, caseStandbyUntil = until)
+                .updateControlAccess(old.links.copy(position = position)).withCurrentListeningFeedback(old)
         }
         revalidateCommands(before)
         if (suggestStandby) {
@@ -1302,7 +1306,8 @@ object PodsRepository {
         }
         syncMedia(before)
         if (position != before.links.position || before.caseAtRest != state.value.caseAtRest ||
-            before.ancRestriction != state.value.ancRestriction || before.chargingDisplayChanged(state.value)
+            before.ancRestriction != state.value.ancRestriction || before.chargingDisplayChanged(state.value) ||
+            before.listeningSync.modeIssue != state.value.listeningSync.modeIssue
         ) notifyObserver()
     }
 

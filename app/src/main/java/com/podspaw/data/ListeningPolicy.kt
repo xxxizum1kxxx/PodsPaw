@@ -20,6 +20,17 @@ data class ListeningSync(
 
 enum class ListeningIssue { FAILED, UNCONFIRMED }
 
+/** Feedback belongs to one use of the controls. Keep the device's reported values
+ * and pending operations separate from the outcome of an earlier tap. */
+internal fun PodsUiState.withCurrentListeningFeedback(previous: PodsUiState): PodsUiState {
+    val sync = listeningSync
+    if (sync.modeIssue == null && sync.oneBudIssue == null) return this
+    val ended = !isConnected || previous.controlSession != controlSession || previous.model != model
+    val wearChanged = previous.earDetection != earDetection || previous.ancRestriction != ancRestriction
+    if (!ended && (!wearChanged || sync.modeIssue == null)) return this
+    return copy(listeningSync = sync.copy(modeIssue = null, oneBudIssue = sync.oneBudIssue.takeUnless { ended }))
+}
+
 enum class AncRestriction {
     WEAR_REQUIRED, CHECKING, ONE_BUD_DISABLED;
 

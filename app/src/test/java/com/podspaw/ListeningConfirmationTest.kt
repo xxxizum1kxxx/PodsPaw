@@ -409,6 +409,52 @@ class ListeningConfirmationTest {
         assertEquals(TRANSPARENCY, state.listeningMode)
     }
 
+    @Test fun settledModeErrorsBelongToTheWearStateThatRequestedTheChange() = trial {
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
+        repo.setListeningMode(ADAPTIVE)
+        report(TRANSPARENCY)
+        advanceTimeBy(2_001)
+        assertEquals(ListeningIssue.FAILED, sync.modeIssue)
+        repo.updateEarDetection(both)
+        repo.updateLinks { it.copy(routed = true) }
+        assertEquals(ListeningIssue.FAILED, sync.modeIssue)
+        repo.updateEarDetection(single)
+        assertNull(sync.modeIssue)
+        assertEquals(TRANSPARENCY, state.visibleMode)
+        repo.updateEarDetection(both)
+        assertNull(sync.modeIssue)
+        assertEquals(1, checks.size)
+    }
+
+    @Test fun settledErrorsDoNotSurviveReturnAudioLossOrAChangeOfProduct() = trial {
+        fun reject() {
+            repo.setListeningMode(ADAPTIVE)
+            repo.updateControls { it.copy(ancWithOneBud = true) }
+            runCurrent()
+            assertEquals(ListeningIssue.FAILED, sync.modeIssue)
+            assertEquals(ListeningIssue.FAILED, sync.oneBudIssue)
+        }
+        fun fresh() {
+            assertNull(sync.modeIssue)
+            assertNull(sync.oneBudIssue)
+            assertEquals(TRANSPARENCY, state.listeningMode)
+            assertTrue(sync.modeKnown)
+            assertFalse(sync.oneBudKnown || state.controls.ancWithOneBud)
+        }
+        repo.onSettingWrite = { _, _, _, _ -> false }
+        reject()
+        repo.updateEarDetection(EarDetectionState(leftInCase = true, rightInCase = true))
+        repo.updateEarDetection(both)
+        fresh()
+        reject()
+        repo.updateLinks { it.copy(music = false) }
+        repo.updateLinks { it.copy(music = true) }
+        fresh()
+        reject()
+        repo.onDeviceInfoReceived(AirPodsDeviceInfo(modelNumber = "A2084"))
+        fresh()
+    }
+
     @Test fun permissionLossDisablesAncImmediatelyEvenBeforeTheToggleEcho() = trial {
         repo.updateEarDetection(single)
         repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(1))
