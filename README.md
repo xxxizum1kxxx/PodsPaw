@@ -59,7 +59,8 @@ PodsPaw reimagines **LibrePods** from the ground up in Jetpack Compose (`minSdk 
    - Open the case with both buds inside to read available data. Android may connect audio first. PodsPaw waits for removal or reliable wear before requesting music automatically. When use is unclear, only a Connect button can request audio.
    - **Data connected** means recent readings or a direct reply are available. Android decides where music plays. A silent data read has a timeout and limited retries. See **Settings → Diagnostics** for the event history.
    - A faded case percentage is the last known value. It expires five minutes after the original sample. The ≈ symbol marks an estimate.
-   - With single-ear noise cancellation off, wearing one bud limits listening modes to Transparency. Put on the second bud or use the shortcut to the single-ear setting.
+   - With single-ear noise cancellation off, wearing one bud limits listening modes to Transparency. Put on the second bud or use the shortcut to the single-ear setting. When neither is worn, the previous mode is display-only.
+   - In **Playback & connection**, link your AirPods again after re-pairing if needed. Resume with one earbud and additional phone-volume reduction during conversations are opt-in.
    - **Classic BR/EDR L2CAP** (`ClassicL2capSocketFactory`, PSM `0x1001` AACP), streaming `AacpStreamFramer`, AES-128 **`BleProximityScanner` / `BluetoothCryptography`**, **`HeadGestureEngine`** (3D pitch/yaw/roll + nod/shake detection), **`EarDetectionMediaController`**, and **`RootlessCompatibility`**.
    - Zero Xposed / root dependencies — features that require Apple VendorID spoofing or system-app privileges (ATT Custom Transparency, Hearing Aid/Audiogram, ATT Loud Sound Reduction, TiPi multi-device switching, `BLUETOOTH_PRIVILEGED`) are intentionally excluded.
    - Native C++ `libbluetooth_socket.so` (`arm64-v8a` / `armeabi-v7a`, in-process hidden-API exemption only), Quick Settings ANC tile, Controls & Gestures (live head-orientation reticle, listening-cycle mask, press & hold, mic side, AirPods Pro 3 PPE toggle, rename), and Diagnostics/Share viewer.
@@ -113,7 +114,7 @@ Only `README.md` / `README.zh-CN.md` are bilingual; all other documentation unde
 
 | Check | Result |
 | --- | --- |
-| JVM unit & guardrail tests | **665 passed, 0 failed, 0 skipped** including [Pixel replays](app/src/test/java/com/podspaw/PixelReplayTest.kt), [case timing](app/src/test/java/com/podspaw/CaseLatencyTest.kt) and [design checks](app/src/test/java/com/podspaw/PawGuardrailTest.kt) |
+| JVM unit & guardrail tests | **687 passed, 0 failed, 0 skipped** including [Pixel replays](app/src/test/java/com/podspaw/PixelReplayTest.kt), [case timing](app/src/test/java/com/podspaw/CaseLatencyTest.kt) and [design checks](app/src/test/java/com/podspaw/PawGuardrailTest.kt) |
 | Android Lint (`minSdk = 31`) | **0 errors** (including `NewApi`), 83 warnings |
 | Debug / R8 release builds | Both passed with `arm64-v8a` and `armeabi-v7a` versions of `libbluetooth_socket.so`. Both variants use the local debug signing key. |
 | Visual UI inspection | Inspected the affected Compose preview images and selected emulator screens. |

@@ -59,7 +59,8 @@ PodsPaw 使用 Jetpack Compose（`minSdk = 31` / Android 12，`compileSdk / targ
    - 双耳留盒开盖时，应用先读数据。Android 可能先连音频。应用主动请求音频要等到有可靠的出盒或佩戴依据。位置不明确时，只有主动点击连接按钮才会请求音频。
    - **数据已连接**表示应用收到了最近的电量读数或耳机的直接回复。实际声音从哪里播放由 Android 决定。读取超时后，应用会限制重试次数。可在**设置 → 诊断**查看记录。
    - 充电盒电量变淡表示上一次读数，从采样起满 5 分钟显示短横线。带 ≈ 的电量是估算值。
-   - 关闭单耳降噪后，戴一只耳机时只能使用通透。戴上另一只耳机即可切换模式，也可以点提示里的「前往设置」定位到单耳降噪。
+   - 关闭单耳降噪后，戴一只耳机时只能使用通透。戴上另一只耳机即可切换模式，也可以点提示里的「前往设置」定位到单耳降噪。两只都没有佩戴时，首页仅保留模式显示。
+   - 重新配对后，如后台唤醒关联丢失，请在**播放与连接**中重新关联。单耳合盖续播和对话时额外降低手机音量均默认关闭。
    - **Classic BR/EDR L2CAP**（`ClassicL2capSocketFactory`，PSM `0x1001` AACP）、流式分帧 `AacpStreamFramer`、AES-128 **`BleProximityScanner` / `BluetoothCryptography`**、**`HeadGestureEngine`**（3D 俯仰/偏航/滚转 + 点头/摇头手势）、**`EarDetectionMediaController`** 与 **`RootlessCompatibility`**。
    - **零 Xposed / 零 Root 依赖**：主动剔除了依赖 Apple VendorID 伪装或系统应用特权的功能（ATT 自定义通透、助听器与听力图、ATT 高音量降低、TiPi 多设备无缝切换及 `BLUETOOTH_PRIVILEGED`）。
    - 原生 C++ `libbluetooth_socket.so`（`arm64-v8a` / `armeabi-v7a`，仅用于进程内隐藏 API 豁免）、快捷设置降噪磁贴、控制与手势（实时头部姿态准星、按压循环模式、麦克风、AirPods Pro 3 听力保护 PPE、重命名）及诊断日志分享页。
@@ -113,7 +114,7 @@ cd PodsPaw
 
 | 检查项 | 结果 |
 | --- | --- |
-| JVM 单元测试与设计检查 | **665 项通过，0 项失败，0 项跳过**，包括 [Pixel 日志回放](app/src/test/java/com/podspaw/PixelReplayTest.kt)、[充电盒时序](app/src/test/java/com/podspaw/CaseLatencyTest.kt)和[设计检查](app/src/test/java/com/podspaw/PawGuardrailTest.kt) |
+| JVM 单元测试与设计检查 | **687 项通过，0 项失败，0 项跳过**，包括 [Pixel 日志回放](app/src/test/java/com/podspaw/PixelReplayTest.kt)、[充电盒时序](app/src/test/java/com/podspaw/CaseLatencyTest.kt)和[设计检查](app/src/test/java/com/podspaw/PawGuardrailTest.kt) |
 | Android Lint（`minSdk = 31`） | **0 个错误**，其中 `NewApi` 错误为 0，另有 83 个警告 |
 | 调试版与 R8 压缩版构建 | 均构建成功，包含 `arm64-v8a` 和 `armeabi-v7a` 版本的 `libbluetooth_socket.so`。两种构建均使用本地调试签名。 |
 | 界面检查 | 已检查受影响的 Compose 预览图及部分模拟器界面。 |
