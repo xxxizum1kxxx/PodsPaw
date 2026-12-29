@@ -40,6 +40,8 @@
     <string name="action_open_bt_settings">Bluetooth settings</string>
     <string name="action_reconnect">Reconnect</string>
     <string name="reconnect_connect_bt_audio_toast">Connect AirPods audio in Bluetooth settings first.</string>
+    <string name="reconnect_link_airpods">In PodsPaw settings, open Playback and connection → Background wake-up and link your AirPods.</string>
+    <string name="settings_companion_needed">Link these AirPods to let PodsPaw connect audio and wake in the background.</string>
 
     <!-- Listening modes -->
     <string name="mode_off">Off</string>

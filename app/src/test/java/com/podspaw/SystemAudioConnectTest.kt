@@ -16,6 +16,14 @@ class SystemAudioConnectTest {
         legacy: () -> Boolean? = { throw AssertionError("unexpected legacy request") },
     ) = SystemAudioConnect.submit(sdk, pairedWithApp, check, modern, legacy)
 
+    @Test fun linkGuidanceStartsOnlyWhereAnUnlinkedDeviceCannotRequestAudio() {
+        for (sdk in listOf(31, 36, 37, 38)) {
+            val result = request(sdk, pairedWithApp = false, legacy = { true })
+            assertEquals(sdk >= 37, SystemAudioConnect.requiresAssociation(sdk))
+            assertEquals(result == Result.BLOCKED, SystemAudioConnect.requiresAssociation(sdk))
+        }
+    }
+
     @Test fun publicConnectNeedsAssociationAndReturnsOnlyAnAcknowledgement() {
         assertEquals(Result.REQUESTED, request(modern = { 0 }))
         assertEquals(Result.BLOCKED, request(pairedWithApp = false))

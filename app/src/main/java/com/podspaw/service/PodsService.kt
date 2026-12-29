@@ -723,6 +723,7 @@ class PodsService : Service() {
         val state: Int,
         val submission: SystemAudioConnect.Result? = null,
         val connected: ProfileDevice? = null,
+        val needsAssociation: Boolean = false,
     )
 
     @SuppressLint("MissingPermission")
@@ -748,9 +749,10 @@ class PodsService : Service() {
                 } else if (state != BluetoothProfile.STATE_DISCONNECTED) {
                     MusicCheck(state)
                 } else {
+                    val associated = CompanionDeviceBridge.isAssociated(applicationContext, address)
                     val result = SystemAudioConnect.submit(
                         sdk = Build.VERSION.SDK_INT,
-                        associated = CompanionDeviceBridge.isAssociated(applicationContext, address),
+                        associated = associated,
                         eligible = {
                             // A slow lookup must not outlive a return to the case or a newer system decision.
                             device.stillPaired() && withContext(Dispatchers.Main.immediate) {
@@ -766,8 +768,12 @@ class PodsService : Service() {
                             proxy.javaClass.getMethod("connect", BluetoothDevice::class.java).invoke(proxy, device) as? Boolean
                         },
                     )
-                    DiagnosticsLog.log("Service", "Music request=$result")
-                    MusicCheck(state, result)
+                    DiagnosticsLog.log("Service", "Music request=$result associated=$associated")
+                    MusicCheck(
+                        state, result,
+                        needsAssociation = !associated && SystemAudioConnect.requiresAssociation(Build.VERSION.SDK_INT) &&
+                            CompanionDeviceBridge.isSupported(applicationContext),
+                    )
                 }
             },
         ) { check ->
@@ -789,6 +795,10 @@ class PodsService : Service() {
             if (!current() || !mayRequestAudio() || PodsRepository.state.value.links.music) return@withProfile
             markMusicUnavailable()
             if (attempt.canSuggestSettings(session, SystemClock.elapsedRealtime(), PodsPawApplication.hasVisibleActivity)) {
+                if (check.needsAssociation) {
+                    Toast.makeText(applicationContext, R.string.reconnect_link_airpods, Toast.LENGTH_LONG).show()
+                    return@withProfile
+                }
                 Toast.makeText(applicationContext, R.string.reconnect_connect_bt_audio_toast, Toast.LENGTH_SHORT).show()
                 runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
@@ -1059,7 +1069,7 @@ class PodsService : Service() {
                 mediaController.reset()
             },
             onQueryActiveProfiles = {
-                DiagnosticsLog.log("Service", "Bluetooth adapter ON; querying active A2DP/Headset profiles")
+                DiagnosticsLog.log("Service", "Checking connected music and call profiles")
                 aacpClient.evaluateInitialConnectionState(session)
                 queryConnectedProfiles()
             },

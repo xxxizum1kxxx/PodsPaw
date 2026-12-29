@@ -40,6 +40,8 @@
     <string name="action_open_bt_settings">蓝牙设置</string>
     <string name="action_reconnect">重新连接</string>
     <string name="reconnect_connect_bt_audio_toast">请先在系统蓝牙中连接 AirPods 音频。</string>
+    <string name="reconnect_link_airpods">请在应用设置的「播放与连接 → 后台唤醒」中关联这副耳机</string>
+    <string name="settings_companion_needed">请关联这副耳机，允许 PodsPaw 主动连接音频和在后台唤醒</string>
 
     <!-- Listening modes -->
     <string name="mode_off">关闭</string>

@@ -31,6 +31,8 @@ internal class AudioAttempt(session: BluetoothSession, val address: String, priv
 internal object SystemAudioConnect {
     enum class Result { REQUESTED, BLOCKED, UNAVAILABLE, DECLINED, UNCERTAIN, CANCELED }
 
+    fun requiresAssociation(sdk: Int): Boolean = sdk >= 37
+
     inline fun submit(
         sdk: Int,
         associated: Boolean,
@@ -47,8 +49,8 @@ internal object SystemAudioConnect {
                     else -> Result.BLOCKED
                 }
             }
-            if (sdk >= 37 || result != Result.UNAVAILABLE) return result
-        } else if (sdk >= 37) {
+            if (requiresAssociation(sdk) || result != Result.UNAVAILABLE) return result
+        } else if (requiresAssociation(sdk)) {
             return Result.BLOCKED
         }
         if (!eligible()) return Result.CANCELED

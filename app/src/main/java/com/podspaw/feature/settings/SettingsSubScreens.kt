@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,12 +65,14 @@ import androidx.graphics.shapes.Morph
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.service.CompanionDeviceBridge
+import com.podspaw.service.SystemAudioConnect
 import com.podspaw.service.PodsService
 import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.CalmSubPageHeader
@@ -99,6 +102,8 @@ import com.podspaw.ui.theme.YoinMotion
 import com.podspaw.ui.theme.YoinMotionRole
 import com.podspaw.ui.theme.cardContainerColor
 import com.podspaw.ui.theme.podsIsDark
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
@@ -169,6 +174,27 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+internal fun needsAudioAssociation(): Boolean {
+    if (!SystemAudioConnect.requiresAssociation(Build.VERSION.SDK_INT) || LocalPreviewPodsState.current != null ||
+        rememberPodsSlice { it.previewDemoMode }
+    ) return false
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val last by AppSettings.lastDeviceAddress.state.collectAsState()
+    val address = rememberPodsSlice { it.deviceAddress }?.takeIf { it.isNotBlank() } ?: last
+    if (address.isBlank()) return false
+    var missing by remember(context, address) { mutableStateOf(false) }
+    LaunchedEffect(owner, context, address) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            missing = withContext(Dispatchers.IO) {
+                CompanionDeviceBridge.isSupported(context) && !CompanionDeviceBridge.isAssociated(context, address)
+            }
+        }
+    }
+    return missing
 }
 
 @Composable
@@ -252,6 +278,8 @@ private fun ConnectionAndWearGroup() {
                     title = stringResource(R.string.settings_companion_wakeup_title),
                     subtitle = stringResource(
                         if (cdmLinked) R.string.settings_companion_wakeup_sub_linked
+                        else if (targetAddress != null && SystemAudioConnect.requiresAssociation(Build.VERSION.SDK_INT))
+                            R.string.settings_companion_needed
                         else R.string.settings_companion_wakeup_sub_unlinked,
                     ),
                     value = if (cdmLinked) stringResource(R.string.settings_companion_linked) else null,

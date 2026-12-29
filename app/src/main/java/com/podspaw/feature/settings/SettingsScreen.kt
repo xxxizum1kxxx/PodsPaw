@@ -266,7 +266,9 @@ private fun PreferencesSection(
         Column(verticalArrangement = Arrangement.spacedBy(GroupedRowGap)) {
             GroupedActionRow(
                 title = stringResource(R.string.settings_playback_title),
-                subtitle = stringResource(R.string.settings_playback_sub),
+                subtitle = stringResource(
+                    if (needsAudioAssociation()) R.string.settings_companion_needed else R.string.settings_playback_sub,
+                ),
                 value = playbackValue,
                 onClick = onOpenPlayback,
                 shape = groupedRowShape(0, 3),
