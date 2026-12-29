@@ -489,9 +489,10 @@ class PodsService : Service() {
             PodsRepository.onIdleCaseClosed(status)
             if (!session.suppressed) return trace("idleClosed")
         }
+        if (session.suppressed && (!hasCase || !session.observeWhileSuppressed(status))) return trace("suppressed")
         val device = resolveDevice(status.address) ?: return trace("unresolved")
         if (session.suppressed) {
-            if (!hasCase || !status.lidReliable || !session.observeLid(status.lidOpen)) return trace("suppressed")
+            if (!session.observeLid(status.lidOpen)) return trace("suppressed")
             session.invalidate()
         }
         if (!prepare(device)) return trace("notEligible")

@@ -299,6 +299,37 @@ class CaseLatencyTest {
         assertTrue(ReconnectRequest(ReconnectTarget(data), now).current(session, data, now))
     }
 
+    @Test fun onlyARealReopeningNeedsDeviceResolutionDuringManualStop() {
+        val session = BluetoothSession().apply { begin(address) }
+        session.suppressAutomatic(now)
+        val stopped = session.generation
+        val beforeStop = report(false)
+        now++
+        assertFalse(session.observeWhileSuppressed(beforeStop))
+        assertFalse(session.observeWhileSuppressed(report(false).copy(address = "B")))
+        assertFalse(session.observeWhileSuppressed(report(false).copy(lidReliable = false)))
+        assertFalse(session.observeWhileSuppressed(report(false).copy(delayed = true)))
+        repeat(50) {
+            now++
+            assertFalse(session.observeWhileSuppressed(report(true)))
+        }
+        repeat(50) {
+            now++
+            assertFalse(session.observeWhileSuppressed(report(false)))
+        }
+        now++
+        assertFalse(session.observeWhileSuppressed(report(true).copy(address = "B")))
+        assertFalse(session.observeWhileSuppressed(report(true).copy(lidReliable = false)))
+        assertTrue(session.observeWhileSuppressed(report(true)))
+        // The first lookup failed. A later opening must still be eligible for resolution.
+        now++
+        assertTrue(session.observeWhileSuppressed(report(true)))
+        assertEquals(stopped, session.generation)
+        assertTrue(session.suppressed)
+        assertTrue(session.observeLid(true))
+        assertFalse(session.suppressed)
+    }
+
     @Test fun lateAndroidDisconnectKeepsTheClosureSeenAfterManualStopWithoutRestoringHistory() {
         val session = BluetoothSession().apply { begin(address) }
         receiveData()

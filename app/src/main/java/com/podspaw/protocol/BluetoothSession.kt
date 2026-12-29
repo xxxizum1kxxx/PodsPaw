@@ -83,6 +83,16 @@ internal class BluetoothSession {
     fun current(address: String, ticket: Long): Boolean =
         !suppressed && target == address && ticket == generation
 
+    /** Record the close without looking up a device for every scan. Leave the
+     * opening unconsumed until Android can resolve the selected pair. */
+    fun observeWhileSuppressed(status: BleProximityStatus): Boolean {
+        if (!suppressed || target != status.address || status.delayed || !status.lidReliable ||
+            (status.sampleMs ?: return false) <= disconnectedAt
+        ) return false
+        if (status.lidOpen) return sawClose
+        return observeLid(false)
+    }
+
     /** A timeout is not a close edge. Repeated advertisements never re-arm requests. */
     fun observeLid(isOpen: Boolean): Boolean {
         if (!isOpen) {
