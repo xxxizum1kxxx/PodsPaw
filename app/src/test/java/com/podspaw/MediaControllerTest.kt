@@ -7,6 +7,7 @@ import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
 import com.podspaw.data.ConnectionState
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.service.EarDetectionMediaController
 import com.podspaw.service.MediaPlayback
@@ -21,6 +22,7 @@ import org.junit.Test
 class MediaControllerTest {
     private val originalPause = AppSettings.caPauseMusic.value
     private val originalDuck = AppSettings.caDuckMusic.value
+    private val originalSingle = AppSettings.resumeSingleEar.value
     private val originalAuto = AppSettings.earDetectionAutoPlayPause.value
     private val originalPercent = AppSettings.caTargetVolumePercent.value
     private val originalRelative = AppSettings.caRelativeVolume.value
@@ -40,6 +42,7 @@ class MediaControllerTest {
     @Before fun start() {
         AppSettings.set(AppSettings.caPauseMusic, false)
         AppSettings.set(AppSettings.caDuckMusic, true)
+        AppSettings.set(AppSettings.resumeSingleEar, false)
         AppSettings.set(AppSettings.earDetectionAutoPlayPause, true)
         AppSettings.set(AppSettings.caTargetVolumePercent, 50)
         AppSettings.set(AppSettings.caRelativeVolume, true)
@@ -49,6 +52,7 @@ class MediaControllerTest {
     @After fun stop() {
         AppSettings.set(AppSettings.caPauseMusic, originalPause)
         AppSettings.set(AppSettings.caDuckMusic, originalDuck)
+        AppSettings.set(AppSettings.resumeSingleEar, originalSingle)
         AppSettings.set(AppSettings.earDetectionAutoPlayPause, originalAuto)
         AppSettings.set(AppSettings.caTargetVolumePercent, originalPercent)
         AppSettings.set(AppSettings.caRelativeVolume, originalRelative)
@@ -102,6 +106,125 @@ class MediaControllerTest {
 
     private fun speech(start: Boolean) {
         controller.onConversationAwarenessStatus(owner, if (start) 1 else 3)
+    }
+
+    private val docked = one.copy(rightInCase = true)
+
+    private fun closed() = BleProximityStatus(
+        address = owner.address, modelName = "AirPods", sampleMs = audio.time,
+        leftBattery = 87, rightBattery = 85, caseBattery = 60,
+        leftCharging = false, rightCharging = true, caseCharging = false,
+        leftInEar = true, rightInEar = false, lidOpen = false, exactPrecision = true,
+    )
+
+    private fun pauseAndDock() {
+        AppSettings.set(AppSettings.resumeSingleEar, true)
+        wear(one)
+        controller.onPlaybackChanged(false)
+        audio.time += 500
+        wear(docked)
+        audio.time += 500
+        controller.onCaseSample(closed())
+    }
+
+    @Test fun dockAndCloseCanResumeOnceAfterThreeSecondsWithTheSameListener() {
+        pauseAndDock()
+        assertEquals(2_500L, audio.queue.single().second)
+        controller.onCaseSample(closed())
+        wear(docked)
+        audio.drain()
+        controller.onCaseSample(closed())
+        wear(both)
+        audio.drain()
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+    }
+
+    @Test fun closureAfterStableDockingCanResumeRightEarOnceThePlayerStopped() {
+        AppSettings.set(AppSettings.resumeSingleEar, true)
+        wear(EarDetectionState(leftInCase = true, rightInEar = true))
+        controller.onPlaybackChanged(false)
+        audio.time += 4_237
+        controller.onCaseSample(closed().copy(
+            leftCharging = true, rightCharging = false, leftInEar = false, rightInEar = true,
+        ))
+        assertEquals(0L, audio.queue.single().second)
+        audio.drain()
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+    }
+
+    @Test fun closedCaseCannotResumeWithoutOptInOrAnObservedStop() {
+        wear(docked)
+        controller.onPlaybackChanged(false)
+        controller.onCaseSample(closed())
+        audio.drain()
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+        wear(both)
+        audio.keys.clear()
+        AppSettings.set(AppSettings.resumeSingleEar, true)
+        wear(docked)
+        controller.onCaseSample(closed())
+        audio.drain()
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+    }
+
+    @Test fun aCloseBeforeDockingOrFromAnUnreliableScanCannotStartPlayback() {
+        AppSettings.set(AppSettings.resumeSingleEar, true)
+        wear(one)
+        controller.onPlaybackChanged(false)
+        val early = closed()
+        controller.onCaseSample(early)
+        audio.time += 100
+        wear(docked)
+        controller.onCaseSample(early)
+        controller.onCaseSample(closed().copy(address = "B"))
+        controller.onCaseSample(closed().copy(delayed = true))
+        controller.onCaseSample(closed().copy(lidReliable = false))
+        audio.time += 4_000
+        controller.onCaseSample(closed().copy(sampleMs = audio.time - 3_501))
+        controller.onCaseSample(closed().copy(sampleMs = audio.time + 1))
+        assertTrue(audio.queue.isEmpty())
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+    }
+
+    @Test fun singleEarPlayRechecksOwnershipAndCancelsOnInterruptionEvenAfterDequeue() {
+        val original = state
+        for (change in listOf("removed", "swap", "unknown", "open", "player", "playing", "call", "speech",
+            "route", "session", "reader", "demo", "device", "sleep", "late", "disabled", "reset", "charging")
+        ) {
+            controller.reset()
+            state = original
+            allowed = true
+            selected = true
+            audio.active = true
+            audio.keys.clear()
+            audio.onPlayingQuery = {}
+            controller.establishBaseline(owner, both)
+            pauseAndDock()
+            val step = audio.queue.removeFirst()
+            audio.time += step.second
+            when (change) {
+                "removed" -> wear(EarDetectionState(rightInCase = true))
+                "swap" -> wear(EarDetectionState(leftInCase = true, rightInEar = true))
+                "unknown" -> state = state.copy(earDetection = docked.copy(rightKnown = false))
+                "open" -> controller.onCaseSample(closed().copy(lidOpen = true))
+                "player" -> { controller.onPlaybackChanged(true); controller.onPlaybackChanged(false) }
+                "playing" -> audio.active = true
+                "call" -> { call(true); call(false) }
+                "speech" -> { AppSettings.set(AppSettings.caDuckMusic, false); speech(true); speech(false) }
+                "route" -> selected = false
+                "session" -> state = state.copy(links = state.links.copy(controlId = 2))
+                "reader" -> state = state.copy(links = state.links.copy(sessionId = 2))
+                "demo" -> state = state.copy(previewDemoMode = true)
+                "device" -> audio.onPlayingQuery = { state = state.copy(deviceAddress = "B") }
+                "sleep" -> audio.time += 20_000
+                "late" -> audio.time += 1_001
+                "disabled" -> AppSettings.set(AppSettings.resumeSingleEar, false)
+                "reset" -> controller.resetEarDetection()
+                "charging" -> controller.onCaseSample(closed().copy(leftCharging = true))
+            }
+            step.first.run()
+            assertEquals(change, listOf(KEYCODE_MEDIA_PAUSE), audio.keys)
+        }
     }
 
     @Test fun onePauseAndResumePerWearOrConversationTransition() {

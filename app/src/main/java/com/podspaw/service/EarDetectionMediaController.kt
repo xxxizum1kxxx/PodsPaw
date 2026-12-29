@@ -8,6 +8,7 @@ import com.podspaw.data.BudPosition
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
+import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.EarDetectionState
 import kotlin.math.roundToInt
 
@@ -73,6 +74,12 @@ class EarDetectionTransitionEngine(
     }
 
     internal fun beginSpeech(playing: Boolean, nowMs: Long) = holdPause(true, playing, nowMs)
+
+    internal fun consumeSingleEarPause(): Boolean {
+        if (!pausedForRemoval || pausedForSpeech || !observedStop || prevInEarCount != 1) return false
+        clearPause()
+        return true
+    }
 
     internal fun endSpeech(playing: Boolean, latestWear: EarDetectionState?, nowMs: Long): EarMediaAction {
         if (!pausedForSpeech) return EarMediaAction.NONE
@@ -161,6 +168,7 @@ class EarDetectionMediaController internal constructor(
 
     private val transitionEngine = EarDetectionTransitionEngine()
     private var playbackOwner: MediaTarget? = null
+    private var singleEar: SingleEarResume? = null
 
     private var conversationTarget: MediaTarget? = null
     private var volumeRamp: ConversationVolumeRamp? = null
@@ -177,6 +185,7 @@ class EarDetectionMediaController internal constructor(
             rampVolume(am, ramp, restoring = true)
         }
         transitionEngine.onManualPlaybackChanged(playing, am.now())
+        if (playing) cancelSingleEarResume()
     }
 
     /** Discard all playback actions. Only our outstanding volume reduction can survive a call. */
@@ -191,6 +200,7 @@ class EarDetectionMediaController internal constructor(
 
     @Synchronized
     internal fun resetEarDetection() {
+        cancelSingleEarResume()
         transitionEngine.resetWear()
     }
 
@@ -202,13 +212,14 @@ class EarDetectionMediaController internal constructor(
     }
 
     private fun resetPlayback() {
+        cancelSingleEarResume()
         transitionEngine.reset()
         playbackOwner = null
     }
 
     private fun bindPlayback(owner: MediaTarget) {
         if (owner == playbackOwner) return
-        transitionEngine.reset()
+        resetPlayback()
         playbackOwner = owner
     }
 
@@ -221,9 +232,12 @@ class EarDetectionMediaController internal constructor(
 
     @Synchronized
     internal fun onEarStateChanged(owner: MediaTarget, state: EarDetectionState) {
-        val snapshot = currentState()
-        if (!owner.accepts(snapshot, state)) return
         val am = playback ?: return
+        val snapshot = currentState()
+        singleEar?.let {
+            if (it.owner == owner && !it.observeWear(state, am.now())) cancelSingleEarResume()
+        }
+        if (!owner.accepts(snapshot, state)) return
         if (owner == conversationTarget && state.wornCount() == 0) {
             // A fully ducked conversation has no runnable left to notice the last removal.
             volumeRamp?.takeIf { it.owner == owner }?.let {
@@ -251,10 +265,65 @@ class EarDetectionMediaController internal constructor(
         if (!owner.accepts(currentState(), state)) return resetPlayback()
         val key = if (pause) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY
         if (am.dispatch(key)) {
+            if (pause && AppSettings.resumeSingleEar.value && owner != conversationTarget &&
+                snapshot.earDetection == state && state.wornCount() == 1 && state.sidesAssigned
+            ) {
+                val now = am.now()
+                singleEar = SingleEarResume(owner, state.leftInEar, now).apply { observeWear(state, now) }
+                DiagnosticsLog.log("Media", "Single-ear pause awaiting dock and case close")
+            }
             DiagnosticsLog.log("Media", if (pause) "Paused playback (ear detection)" else "Resumed playback (ear detection)")
         } else {
             resetPlayback()
         }
+    }
+
+    @Synchronized
+    internal fun cancelSingleEarResume() {
+        val attempt = singleEar ?: return
+        singleEar = null
+        attempt.task?.let { playback?.cancel(it) }
+        DiagnosticsLog.log("Media", "Single-ear resume cancelled")
+    }
+
+    @Synchronized
+    internal fun onCaseSample(status: BleProximityStatus) {
+        val attempt = singleEar ?: return
+        val am = playback ?: return
+        val now = am.now()
+        val state = currentState()
+        if (!attempt.owner.accepts(state) || !attempt.observeWear(state.earDetection, now) ||
+            !attempt.observeLid(status, now)
+        ) return cancelSingleEarResume()
+        if (attempt.task != null) return
+        val delay = attempt.delayMs(now) ?: return
+        val task = Runnable { finishSingleEarResume(attempt) }
+        attempt.task = task
+        am.schedule(task, delay)
+        DiagnosticsLog.log("Media", "Single-ear close confirmed, waitingMs=$delay")
+    }
+
+    @Synchronized
+    private fun finishSingleEarResume(attempt: SingleEarResume) {
+        val am = playback ?: return
+        if (attempt !== singleEar) return
+        singleEar = null
+        val owner = attempt.owner
+        // Re-read the current listener and eligibility after Android's blocking route queries.
+        val paused = am.playing() == false && isTargetMediaOutput(owner.address) && allowsMedia()
+        val state = currentState()
+        val now = am.now()
+        if (!paused || owner != playbackOwner || conversationTarget != null ||
+            !AppSettings.resumeSingleEar.value || !AppSettings.earDetectionAutoPlayPause.value ||
+            !owner.accepts(state) || !attempt.observeWear(state.earDetection, now) ||
+            attempt.delayMs(now) != 0L || !transitionEngine.consumeSingleEarPause()
+        ) {
+            DiagnosticsLog.log("Media", "Single-ear resume skipped after recheck")
+            return
+        }
+        if (am.dispatch(KeyEvent.KEYCODE_MEDIA_PLAY)) {
+            DiagnosticsLog.log("Media", "Resumed playback (single-ear case close)")
+        } else resetPlayback()
     }
 
     /**
@@ -270,6 +339,7 @@ class EarDetectionMediaController internal constructor(
         if (!allowsMedia()) return interruptForCall()
         when (status.toInt() and 0xFF) {
             1, 2 -> {
+                cancelSingleEarResume()
                 // A second start report must not undo a manual volume change or restart a pause.
                 if (conversationTarget == owner || !isTargetMediaOutput(owner.address)) return
                 conversationTarget = owner
@@ -345,6 +415,7 @@ class EarDetectionMediaController internal constructor(
     @Synchronized
     fun dispatchStemMediaKey(keyCode: Int) {
         val am = playback ?: return
+        cancelSingleEarResume()
         val owner = MediaTarget.from(currentState()) ?: return
         if (isTargetMediaOutput(owner.address) && allowsMedia() && owner.accepts(currentState()) && am.dispatch(keyCode)) {
             DiagnosticsLog.log("Stem", "Dispatched media key $keyCode")

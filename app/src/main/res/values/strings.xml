@@ -313,6 +313,8 @@
     <string name="settings_logs_disabled_hint">Logging is off. Turn it on to capture runtime events.</string>
     <string name="settings_auto_connect">Auto-connect</string>
     <string name="settings_ear_play_pause">Ear detection playback</string>
+    <string name="settings_resume_single_ear">Resume with one earbud</string>
+    <string name="settings_resume_single_ear_sub">After an automatic pause, put one earbud away and close the case. Playback resumes if you keep the other earbud in.</string>
     <string name="settings_hardware_info">Hardware info</string>
     <string name="settings_hardware_info_sub">Model, firmware, serials, link status</string>
     <string name="settings_hardware_model">Model</string>

@@ -62,6 +62,7 @@ object AppSettings {
     val onboardingCompleted: Key<Boolean> = register("onboarding_completed", false)
     val autoConnectEnabled: Key<Boolean> = register("auto_connect_enabled", true)
     val earDetectionAutoPlayPause: Key<Boolean> = register("ear_detection_play_pause", true)
+    val resumeSingleEar: Key<Boolean> = register("resume_single_ear", false)
     val headGesturesEnabled: Key<Boolean> = register("head_gestures_enabled", true)
     val allowOffListeningMode: Key<Boolean> = register("allow_off_listening_mode", true)
     val allowOffByAddress: Key<String> = register("allow_off_by_address", "")

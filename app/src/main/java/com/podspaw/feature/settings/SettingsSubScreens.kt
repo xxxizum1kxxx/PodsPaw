@@ -179,6 +179,7 @@ private fun ConnectionAndWearGroup() {
     val toast = rememberToast()
     val autoConnect by AppSettings.autoConnectEnabled.state.collectAsState()
     val earPlayPause by AppSettings.earDetectionAutoPlayPause.state.collectAsState()
+    val singleEar by AppSettings.resumeSingleEar.state.collectAsState()
     val lastDeviceAddress by AppSettings.lastDeviceAddress.state.collectAsState()
     val activeAddress = rememberPodsSlice { it.deviceAddress }
     val demo = rememberPodsSlice { it.previewDemoMode }
@@ -228,7 +229,7 @@ private fun ConnectionAndWearGroup() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val rowCount = if (cdmSupported) 3 else 2
+    val rowCount = if (cdmSupported) 4 else 3
 
     Column {
         CalmSectionLabel(stringResource(R.string.settings_connection_wear))
@@ -301,6 +302,17 @@ private fun ConnectionAndWearGroup() {
                     AppSettings.set(AppSettings.earDetectionAutoPlayPause, enabled)
                     PodsRepository.updateControls { it.copy(earDetectionHardwareEnabled = enabled) }
                     DiagnosticsLog.log("Settings", "Ear detection auto play/pause → $enabled")
+                },
+                shape = groupedRowShape(rowCount - 2, rowCount),
+            )
+            GroupedSwitchRow(
+                title = stringResource(R.string.settings_resume_single_ear),
+                subtitle = stringResource(R.string.settings_resume_single_ear_sub),
+                checked = earPlayPause && singleEar,
+                enabled = !demo && earPlayPause,
+                onCheckedChange = { enabled ->
+                    AppSettings.set(AppSettings.resumeSingleEar, enabled)
+                    DiagnosticsLog.log("Settings", "Resume after single-ear dock=$enabled")
                 },
                 shape = groupedRowShape(rowCount - 1, rowCount),
             )

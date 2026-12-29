@@ -526,6 +526,7 @@ class PodsService : Service() {
         val openEdge = hasCase && status.lidReliable && session.observeLid(status.lidOpen)
         val foregroundSample = PodsPawApplication.hasVisibleActivity && status.hasLiveReading && !closedInCase
         PodsRepository.onBleProximityUpdate(status, discover = openEdge || foregroundSample)
+        if (hasCase && status.lidReliable && !status.delayed) mediaController.onCaseSample(status)
         val current = PodsRepository.state.value
         session.reads.selectTiming(PodsRepository.timingModelFor(status.address))
         if (closedInCase && session.manual) cancelManualReconnectTimeout()
@@ -1177,6 +1178,10 @@ class PodsService : Service() {
                 mediaController.resetEarDetection()
                 if (enabled) mediaOutput.invalidate()
             }
+        }
+
+        serviceScope.launch {
+            AppSettings.resumeSingleEar.state.drop(1).collect { mediaController.cancelSingleEarResume() }
         }
 
         serviceScope.launch {
