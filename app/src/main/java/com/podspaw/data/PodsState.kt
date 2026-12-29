@@ -126,6 +126,9 @@ data class PodsUiState(
     val previewDemoMode: Boolean = false,
     // A short, reversible visual hint. Only a fresh lid report may set links.caseDismissed.
     val caseStandbyUntil: Long? = null,
+    // An idle scanner can still see a closed case after Android releases its links.
+    // Keep this separate from a reader's persistent dismissal and from visual standby.
+    internal val idleCaseAddress: String? = null,
 ) {
     internal val timingModel: AirPodsModelSpec?
         get() = model.takeIf { !previewDemoMode && !deviceAddress.isNullOrBlank() && modelEvidence.allowsTiming }
@@ -151,7 +154,14 @@ data class PodsUiState(
         else -> this
     }
 
-    val caseAtRest: Boolean get() = !isConnected && !previewDemoMode && (links.caseDismissed || caseStandbyUntil != null)
+    internal val caseClosed: Boolean
+        get() = links.caseDismissed || idleCaseAddress != null && !isConfirmedMax &&
+            (deviceAddress == null || deviceAddress == idleCaseAddress) && links.position != BudPosition.OUTSIDE
+
+    internal fun caseClosedFor(address: String): Boolean =
+        caseClosed && address == (deviceAddress ?: idleCaseAddress)
+
+    val caseAtRest: Boolean get() = !isConnected && !previewDemoMode && (caseClosed || caseStandbyUntil != null)
 
     // The scanner uses the left slot for a single headset. Preserve the source in leftBattery.
     internal val primaryBattery: BatteryReading
@@ -221,6 +231,7 @@ data class PodsUiState(
         return copy(
             links = links, connectionState = connection,
             caseStandbyUntil = caseStandbyUntil.takeUnless { usable || next.sessionId != this.links.sessionId },
+            idleCaseAddress = idleCaseAddress.takeUnless { usable },
         )
     }
 

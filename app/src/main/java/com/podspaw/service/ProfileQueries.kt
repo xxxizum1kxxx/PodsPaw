@@ -42,7 +42,7 @@ internal class ProfileQueries {
     fun stillApproved(attempt: AudioAttempt, session: BluetoothSession, state: PodsUiState, now: Long): Boolean =
         attempt === musicCheck && attempt.fresh(session, now) && state.deviceAddress == attempt.address &&
             !state.previewDemoMode && state.links.requestingMusic && !state.links.music &&
-            !state.links.caseDismissed && state.links.position != BudPosition.INSIDE
+            !state.caseClosed && state.links.position != BudPosition.INSIDE
 
     fun start(profile: Int, session: BluetoothSession, now: Long, targetOnly: Boolean = false): Request? {
         if (session.suppressed || targetOnly && session.target == null) return null

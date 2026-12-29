@@ -79,7 +79,7 @@ internal fun BluetoothSession.takeReadyRead(
     busy: Boolean,
 ): ReadIntent? {
     if (!eligible || suppressed || busy || target != address || state.deviceAddress != address ||
-        state.previewDemoMode || state.links.caseDismissed || state.aacpConnected
+        state.previewDemoMode || state.caseClosed || state.aacpConnected
     ) return null
     if (!reads.consume(now)) return null
     return if (state.links.lidKnown && state.bleLidOpen) ReadIntent.OPEN else ReadIntent.SILENT

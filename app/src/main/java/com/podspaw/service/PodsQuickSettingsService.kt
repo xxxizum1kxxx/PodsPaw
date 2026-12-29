@@ -81,7 +81,7 @@ class PodsQuickSettingsService : TileService() {
             }
         } else {
             // Opening the sheet is a passive wake. Only its connection button may force audio.
-            if (!state.aacpConnected && !state.links.caseDismissed && !state.links.reading &&
+            if (!state.aacpConnected && !state.caseClosed && !state.links.reading &&
                 !state.links.requestingMusic && !state.links.discovered
             ) PodsService.startIfNeeded(this)
             launchQuickSettingsSheet()

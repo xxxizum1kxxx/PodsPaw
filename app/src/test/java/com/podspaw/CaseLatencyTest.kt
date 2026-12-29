@@ -2,6 +2,7 @@ package com.podspaw
 
 import com.podspaw.data.BluetoothLinks
 import com.podspaw.data.BudPosition
+import com.podspaw.data.DisconnectReason
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.closedWithBudsInside
 import com.podspaw.feature.dashboard.DashboardStatus
@@ -18,6 +19,12 @@ import com.podspaw.protocol.BleProximityStatus
 import com.podspaw.protocol.BluetoothSession
 import com.podspaw.protocol.EarDetectionState
 import com.podspaw.protocol.atDelivery
+import com.podspaw.service.ProfileQueries
+import com.podspaw.service.ReconnectRequest
+import com.podspaw.service.ReconnectTarget
+import com.podspaw.service.dropClassicLink
+import com.podspaw.service.mayProbeOnReturn
+import com.podspaw.service.mayRequestAudio
 import com.podspaw.ui.theme.audioControlHint
 import com.podspaw.ui.theme.connectionLabel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -158,6 +165,10 @@ class CaseLatencyTest {
         assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
         assertFalse(data.links.caseOpenHint)
         repo.onDisconnected(keepCaseHistory = true)
+        assertEquals(R.string.status_case_closed, data.connectionLabel)
+        assertFalse(data.toHeroStageSlice().reconnectEnabled)
+        now += 3_500
+        repo.refreshReadings()
         assertEquals(R.string.status_disconnected, data.connectionLabel)
         assertEquals(DashboardStatus.DISCONNECTED, data.toHeroStageSlice().status)
         assertTrue(data.displayCaseBattery.historical)
@@ -265,6 +276,152 @@ class CaseLatencyTest {
         assertFalse(data.leftBattery.isAvailable || data.rightBattery.isAvailable)
     }
 
+    @Test fun classicLossCannotTurnFreshClosureIntoAPermissionToReconnect() {
+        val session = BluetoothSession().apply { begin(address) }
+        receiveData()
+        repo.onBleProximityUpdate(report(false))
+        now += 2_000
+        session.dropClassicLink(address, now, automatic = true)
+        assertNull(session.target)
+        assertFalse(data.links.discovered || data.aacpConnected || data.leftBattery.isAvailable)
+        assertTrue(data.caseBattery.historical)
+        assertEquals(R.string.status_case_closed, data.connectionLabel)
+        assertFalse(data.toHeroStageSlice().reconnectEnabled)
+        assertFalse(ReconnectRequest(ReconnectTarget(data), now + 1).current(session, data, now + 2))
+        assertFalse(session.mayProbeOnReturn(address, data, null, false))
+        now += 1_499
+        repo.refreshReadings()
+        assertTrue(data.caseAtRest)
+        now++
+        repo.refreshReadings()
+        assertFalse(data.caseAtRest)
+        assertTrue(data.toHeroStageSlice().reconnectEnabled)
+        assertTrue(ReconnectRequest(ReconnectTarget(data), now).current(session, data, now))
+    }
+
+    @Test fun onlyAnotherQualifiedClosureCanMoveTheDisconnectDeadline() {
+        for (extra in listOf("lidless", "contradictory", "closed")) {
+            receiveData()
+            repo.onBleProximityUpdate(report(false))
+            now += 2_000
+            repo.onBleProximityUpdate(report(false).copy(
+                lidReliable = extra != "lidless", leftInEar = extra == "contradictory",
+            ))
+            repo.onDisconnected(keepCaseHistory = true)
+            assertTrue(data.caseAtRest)
+            now += 1_500
+            repo.refreshReadings()
+            assertEquals(extra, extra == "closed", data.caseAtRest)
+            now += 2_000
+            repo.refreshReadings()
+            assertFalse(data.caseAtRest)
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun idleClosuresExpireFromCaptureAndNeverRefreshHistoryOrPublishBuds() = runTest {
+        val previousScope = repo.expiryScope
+        try {
+            repo.expiryScope = this
+            repo.elapsedMs = { 10_000L + testScheduler.currentTime }
+            receiveData()
+            repo.onDisconnected(keepCaseHistory = true)
+            repo.onIdleCaseClosed(report(false).copy(sampleMs = 9_500L))
+            val first = data
+            assertFalse(first.toHeroStageSlice().reconnectEnabled)
+            assertTrue(first.caseBattery.historical)
+            advanceTimeBy(2_999)
+            repo.onIdleCaseClosed(report(false).copy(sampleMs = 12_999L, caseBattery = 43))
+            repo.onIdleCaseClosed(report(false).copy(sampleMs = 12_500L))
+            advanceTimeBy(1)
+            runCurrent()
+            assertSame(first, data)
+            assertTrue(data.caseAtRest)
+            advanceTimeBy(3_498)
+            runCurrent()
+            assertTrue(data.caseAtRest)
+            advanceTimeBy(1)
+            runCurrent()
+            assertFalse(data.caseAtRest)
+            assertTrue(data.toHeroStageSlice().reconnectEnabled)
+            advanceTimeBy(293_500)
+            repo.onIdleCaseClosed(report(false).copy(sampleMs = 309_999L))
+            assertTrue(data.caseBattery.historical)
+            assertEquals("82%", data.caseBattery.percentage)
+            advanceTimeBy(1)
+            runCurrent()
+            assertTrue(data.caseAtRest)
+            assertFalse(data.leftBattery.isAvailable || data.rightBattery.isAvailable || data.caseBattery.isAvailable)
+        } finally {
+            repo.onDisconnected()
+            repo.expiryScope = previousScope
+            repo.elapsedMs = originalClock
+        }
+    }
+
+    @Test fun idleClosureNeedsTwoChargingBudsAndARecentMatchedReliableLid() {
+        val valid = report(false)
+        val original = data
+        for (invalid in listOf(
+            valid.copy(address = "B"), valid.copy(address = ""), valid.copy(lidOpen = true),
+            valid.copy(delayed = true), valid.copy(lidReliable = false), valid.copy(sampleMs = null),
+            valid.copy(sampleMs = now + 1), valid.copy(sampleMs = now - 3_500), valid.copy(leftInEar = true),
+            valid.copy(rightInEar = true), valid.copy(leftCharging = false), valid.copy(rightCharging = false),
+        )) {
+            repo.onIdleCaseClosed(invalid)
+            assertSame(original, data)
+        }
+        receiveData()
+        repo.onIdleCaseClosed(valid)
+        assertFalse(data.caseAtRest)
+    }
+
+    @Test fun closedCaseDoesNotChooseAPairOrBlockOtherDevicesAndIsForgottenOnUnpair() {
+        repo.onDisconnected(DisconnectReason.NO_PAIRED_DEVICE)
+        repo.onPairedDeviceAvailable()
+        repo.onIdleCaseClosed(report(false))
+        assertNull(data.deviceAddress)
+        assertFalse(data.aacpConnected || data.links.discovered || data.links.caseDismissed)
+        assertFalse(data.caseBattery.isAvailable || data.leftBattery.isAvailable || data.rightBattery.isAvailable)
+        val session = BluetoothSession()
+        assertFalse(session.mayProbeOnReturn(address, data, null, false))
+        assertTrue(session.mayProbeOnReturn("B", data, null, false))
+        repo.selectTarget(address, "AirPods Pro 3")
+        assertTrue(data.caseAtRest)
+        repo.selectTarget("B", "AirPods Pro 2")
+        assertFalse(data.caseAtRest)
+        repo.selectTarget(address, "AirPods Pro 3")
+        assertFalse(data.caseAtRest)
+        repo.onIdleCaseClosed(report(false))
+        repo.forgetDevice(address)
+        assertFalse(data.caseAtRest)
+        assertNull(data.deviceAddress)
+    }
+
+    @Test fun closureVetoesAnAlreadyQueuedRequestButOpeningOrRemovalImmediatelyWins() {
+        val session = BluetoothSession().apply { begin(address, now) }
+        val queries = ProfileQueries()
+        val pending = queries.checkMusic(session, address, now)
+        repo.updateLinks { it.copy(requestingMusic = true) }
+        assertTrue(queries.stillApproved(pending, session, data, now))
+        assertTrue(session.mayRequestAudio(data, now))
+        repo.onIdleCaseClosed(report(false))
+        assertFalse(queries.stillApproved(pending, session, data, now))
+        assertFalse(session.mayRequestAudio(data, now))
+        now++
+        repo.onBleProximityUpdate(report(true), discover = true)
+        assertFalse(data.caseClosed)
+        assertTrue(repo.hasFreshOpen(address))
+        repo.onDisconnected()
+        repo.onIdleCaseClosed(report(false))
+        receiveData()
+        assertTrue(data.caseAtRest)
+        repo.updateEarDetection(inside.copy(rightInCase = false))
+        assertFalse(data.caseAtRest)
+        repo.onDisconnected(keepCaseHistory = true)
+        assertFalse(data.caseAtRest)
+    }
+
     @Test fun verifiedCloseCollapsesCaseBeforeAndroidReleasesAudioAndSurvivesLateReplies() {
         receiveData()
         repo.updateLinks { it.copy(music = true, routed = true, discovered = true) }
@@ -285,6 +442,7 @@ class CaseLatencyTest {
         assertFalse(data.mediaAvailable || data.acceptsControl(data.links.sessionId))
         // Neither an in-case refresh nor the end of the lid freshness window reopens the card.
         repo.updateEarDetection(inside)
+        now += 3_500
         repo.onLidUnknown(address)
         repo.finishReading(address, failed = false)
         repo.markReading(address)

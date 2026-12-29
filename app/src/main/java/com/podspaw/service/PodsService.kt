@@ -73,7 +73,8 @@ internal fun BluetoothSession.mayProbeOnReturn(
     canRecognize: Boolean,
 ): Boolean {
     if (suppressed || manual || state.previewDemoMode || target != null && target != address) return false
-    if (state.deviceAddress == address && (state.links.caseDismissed || state.links.requestingMusic)) return false
+    if (state.caseClosedFor(address)) return false
+    if (state.deviceAddress == address && state.links.requestingMusic) return false
     // An existing audio connection is queried separately, even when we wait for a scan.
     // Keep the startup fallback for first use and scanners without an identity.
     return !AirPodsPro3Quirks.preferScan(timingModelId, canRecognize)
@@ -82,7 +83,7 @@ internal fun BluetoothSession.mayProbeOnReturn(
 /** A proximity report only bridges the gap until a direct position is available. */
 internal fun BluetoothSession.mayRequestAudio(state: PodsUiState, now: Long, readerInside: Boolean = false): Boolean {
     if (readerInside || suppressed || target == null || target != state.deviceAddress ||
-        state.previewDemoMode || state.links.caseDismissed
+        state.previewDemoMode || state.caseClosed
     ) return false
     val wear = !state.isConfirmedMax && hasRecentWear(now)
     return when (state.links.position) {
@@ -370,7 +371,7 @@ class PodsService : Service() {
         // Final profile callbacks can arrive after the case closed but before
         // Android delivers the disconnect. Do not reopen a socket in that gap.
         val state = PodsRepository.state.value
-        if (silent && !session.manual && state.deviceAddress == device.address && state.links.caseDismissed) return
+        if (silent && !session.manual && state.caseClosedFor(device.address)) return
         if (!prepare(device)) return
         // A selected device actually appeared. Give foreground feedback even if its first
         // direct reply is still in flight. Startup probes and background wakes stay silent.
@@ -471,7 +472,7 @@ class PodsService : Service() {
         val status = currentSample.forProduct(product)
         // The deferred foreground check has received an actual scan. Normal read budgets now apply.
         foregroundScan.clear()
-        if (status.delayed && before.deviceAddress == status.address && before.links.caseDismissed) {
+        if (status.delayed && before.caseClosedFor(status.address)) {
             return trace("afterClose")
         }
         if (status.delayed && !session.acceptHint(
@@ -484,7 +485,10 @@ class PodsService : Service() {
         val closedInCase = hasCase && status.closedWithBudsInside(position)
         // Repeated closed-case frames need no Android device during idle. A manual
         // disconnect still needs the close edge before a later opening can re-arm it.
-        if (!session.suppressed && session.target == null && closedInCase) return trace("idleClosed")
+        if (closedInCase && (session.target == null || session.suppressed)) {
+            PodsRepository.onIdleCaseClosed(status)
+            if (!session.suppressed) return trace("idleClosed")
+        }
         val device = resolveDevice(status.address) ?: return trace("unresolved")
         if (session.suppressed) {
             if (!hasCase || !status.lidReliable || !session.observeLid(status.lidOpen)) return trace("suppressed")

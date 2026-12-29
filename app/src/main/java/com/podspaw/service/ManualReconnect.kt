@@ -12,7 +12,7 @@ internal data class ReconnectTarget(val address: String?, val sessionId: Long) {
         address == state.deviceAddress && sessionId == state.controlSession &&
             (if (address == null) sessionId == 0L else address.isNotBlank()) &&
             (selected == null || selected == address) && !state.previewDemoMode && !state.isConnected &&
-            !state.links.requestingMusic && !state.links.caseDismissed && state.links.position != BudPosition.INSIDE
+            !state.links.requestingMusic && !state.caseClosed && state.links.position != BudPosition.INSIDE
 
     /** No fallback to a different preferred device when the displayed pair is no longer available. */
     fun <T> resolve(byAddress: (String) -> T?, unbound: () -> T?): T? =

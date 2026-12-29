@@ -86,6 +86,9 @@ object PodsRepository {
     private var nextExpiry: Long? = null
     private var openHintUntilMs: Long? = null
     private var observedLidAt: Long? = null
+    // Only a qualifying closure can renew this deadline. Lidless reports can
+    // invalidate observedLidAt without erasing an earlier closure before link loss.
+    private var closedSampleUntilMs: Long? = null
     private var batteries = BatteryReadingMerger()
     private val standbyEvidence = Pro3CaseStandby()
     // Access under the repository lock, for the lifetime of continuous bond monitoring only.
@@ -103,6 +106,7 @@ object PodsRepository {
         nextExpiry = null
         openHintUntilMs = null
         observedLidAt = null
+        closedSampleUntilMs = null
         batteries = BatteryReadingMerger()
         standbyEvidence.reset()
     }
@@ -121,11 +125,15 @@ object PodsRepository {
         val case = batteries.reading(BatteryComponent.CASE, now)
         val standbyUntil = _state.value.caseStandbyUntil?.takeIf { it > now }
         openHintUntilMs = openHintUntilMs?.takeIf { it > now }
+        closedSampleUntilMs = closedSampleUntilMs?.takeIf { it > now }
+        val idleCloseUntil = closedSampleUntilMs?.takeIf { _state.value.idleCaseAddress != null }
         // The scanner's handler can wake later than the UI after deep sleep. Expiring lid
         // evidence must neither manufacture a closure nor undo a previously confirmed one.
         val expiredLid = observedLidAt?.let { now - it !in 0 until LID_CLOSE_TIMEOUT_MS } == true
         if (expiredLid) observedLidAt = null
-        val deadline = listOfNotNull(batteries.nextChange(now), standbyUntil, openHintUntilMs, scanExpiry).minOrNull()
+        val deadline = listOfNotNull(
+            batteries.nextChange(now), standbyUntil, openHintUntilMs, scanExpiry, idleCloseUntil,
+        ).minOrNull()
         // Keep an earlier alarm when repeated samples only move expiry later. It will recheck
         // the latest observations once. A newly earlier boundary must still preempt this alarm.
         val armed = nextExpiry
@@ -160,6 +168,7 @@ object PodsRepository {
             } else lid
             it.copy(
                 links = links, bleLidOpen = !expiredLid && it.bleLidOpen, caseStandbyUntil = standbyUntil,
+                idleCaseAddress = it.idleCaseAddress.takeIf { idleCloseUntil != null },
                 leftBattery = left, rightBattery = right, caseBattery = case,
             )
         }
@@ -724,6 +733,10 @@ object PodsRepository {
     @Synchronized
     internal fun forgetDevice(address: String) {
         if (address.isBlank()) return
+        if (state.value.idleCaseAddress.equals(address, ignoreCase = true)) {
+            closedSampleUntilMs = null
+            refreshReadings()
+        }
         pairingModels.record(address, null)
         for (key in listOf(AppSettings.deviceModelsByAddress, AppSettings.stereoModesByAddress, AppSettings.allowOffByAddress)) {
             AppSettings.set(key, DeviceValueCache.remove(key.value, address))
@@ -757,15 +770,19 @@ object PodsRepository {
     fun selectTarget(address: String, name: String?) {
         val previous = state.value
         if (previous.previewDemoMode || previous.deviceAddress == address) return
+        val until = closedSampleUntilMs?.takeIf { previous.idleCaseAddress == address && it > elapsedMs() }
         resetCommands()
         clearReadings()
+        closedSampleUntilMs = until
         val model = resolveInitialModel(address, name)
         _state.update {
             it.withoutDevice(address).copy(
                 deviceAddress = address, deviceName = name ?: model.shortName, model = model,
+                idleCaseAddress = address.takeIf { until != null },
                 modelEvidence = if (pairingModels.lookup(address) != null) ModelEvidence.PAIRING else ModelEvidence.DISPLAY,
             )
         }
+        if (until != null) refreshReadings()
         autoEq.onAirPodsConnectionChanged(false, null)
     }
 
@@ -915,6 +932,7 @@ object PodsRepository {
                 controls = it.controls.withoutTracking().copy(ancWithOneBud = false),
                 earDetection = initialEar ?: EarDetectionState(leftKnown = false, rightKnown = false),
                 caseStandbyUntil = null,
+                idleCaseAddress = it.idleCaseAddress.takeIf { confirmedData && closedSampleUntilMs != null },
                 leftBattery = left,
                 rightBattery = right,
                 caseBattery = box,
@@ -1007,6 +1025,30 @@ object PodsRepository {
         notifyObserver()
     }
 
+    /** A closed idle case can veto a tap. It cannot select a device, refresh battery
+     * history, imply a data connection or consume the next opening. */
+    @Synchronized
+    internal fun onIdleCaseClosed(scan: BleProximityStatus) {
+        val current = state.value
+        val sample = scan.sampleMs ?: return
+        val now = elapsedMs()
+        if (current.previewDemoMode || current.aacpConnected || current.isConfirmedMax ||
+            current.deviceAddress != null && current.deviceAddress != scan.address ||
+            scan.address.isBlank() || sample <= 0L || now - sample !in 0 until LID_CLOSE_TIMEOUT_MS ||
+            !scan.closedWithBudsInside(BudPosition.UNKNOWN)
+        ) return
+        val until = sample + LID_CLOSE_TIMEOUT_MS
+        val same = current.idleCaseAddress == scan.address
+        if (same && until <= (closedSampleUntilMs ?: 0L)) return
+        closedSampleUntilMs = until
+        // The earlier alarm will recheck the latest deadline. Repeated closed frames
+        // need no new timer, state emission or Android surface update.
+        if (same && nextExpiry?.let { it > now && it <= until } == true && batteryExpiry?.isActive == true) return
+        _state.update { it.copy(idleCaseAddress = scan.address) }
+        refreshReadings(rebase = false)
+        if (!same) notifyObserver()
+    }
+
     @Synchronized
     fun onBleProximityUpdate(scan: BleProximityStatus, discover: Boolean = false) {
         val current = state.value
@@ -1022,11 +1064,9 @@ object PodsRepository {
         // a case by itself. A reliable open and a direct removal still take precedence.
         val possibleWear = !status.delayed && (status.leftInEar || status.rightInEar) &&
             !(status.leftCharging && status.rightCharging)
-        val dismiss = when {
-            (known && status.lidOpen) || possibleWear || links.position == BudPosition.OUTSIDE -> false
-            !current.isConfirmedMax && status.closedWithBudsInside(links.position) -> true
-            else -> links.caseDismissed
-        }
+        val reopened = (known && status.lidOpen) || possibleWear || links.position == BudPosition.OUTSIDE
+        val closed = !current.isConfirmedMax && status.closedWithBudsInside(links.position)
+        val dismiss = !reopened && (closed || links.caseDismissed)
         // The two earbuds can alternate reliable lid reports with battery-only reports.
         // Bridge that gap only for presentation, without changing service or audio intent.
         val discovered = !dismiss && (discover || links.discovered)
@@ -1037,7 +1077,13 @@ object PodsRepository {
             else -> openHintUntilMs?.takeIf { it > now }
         }
         if (possibleWear || dismiss) standbyEvidence.reset() else if (known) standbyEvidence.cancelPair()
+        closedSampleUntilMs = when {
+            reopened -> null
+            closed -> status.sampleMs?.plus(LID_CLOSE_TIMEOUT_MS)
+            else -> closedSampleUntilMs
+        }
         _state.update { it.copy(
+            idleCaseAddress = it.idleCaseAddress.takeUnless { reopened || dismiss },
             caseStandbyUntil = if (known || possibleWear) null else it.caseStandbyUntil,
             bleLidOpen = known && status.lidOpen,
             bleExactPrecision = status.exactPrecision,
@@ -1135,6 +1181,14 @@ object PodsRepository {
     @Synchronized
     fun onDisconnected(reason: DisconnectReason = DisconnectReason.NONE, keepCaseHistory: Boolean = false) {
         if (state.value.previewDemoMode) return
+        val previous = state.value
+        val now = elapsedMs()
+        // A link loss can occur between the closed advertisement and the next tap.
+        // Only the remaining lifetime of that exact sample can cross the disconnect.
+        val owner = if (previous.links.caseDismissed) previous.deviceAddress else previous.idleCaseAddress
+        closedSampleUntilMs = closedSampleUntilMs?.takeIf {
+            keepCaseHistory && reason == DisconnectReason.NONE && owner != null && it > now
+        }
         standbyEvidence.reset()
         openHintUntilMs = null
         observedLidAt = null
@@ -1157,6 +1211,7 @@ object PodsRepository {
                 links = BluetoothLinks(),
                 listeningSync = ListeningSync(),
                 caseStandbyUntil = null,
+                idleCaseAddress = owner.takeIf { closedSampleUntilMs != null },
                 bleLidOpen = false,
                 bleExactPrecision = false,
                 aacpConnected = false,
@@ -1168,7 +1223,7 @@ object PodsRepository {
             )
         }
         autoEq.onAirPodsConnectionChanged(connected = false, eqModelKey = null)
-        if (caseHistory.isAvailable) refreshReadings()
+        if (caseHistory.isAvailable || closedSampleUntilMs != null) refreshReadings()
         DiagnosticsLog.log("Pods", "Disconnected ($reason)")
         notifyObserver()
     }

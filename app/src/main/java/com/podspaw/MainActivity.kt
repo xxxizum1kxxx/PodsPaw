@@ -695,6 +695,21 @@ private fun DashboardClosedCasePreview() {
     )
 }
 
+@Preview(name = "Closed after disconnect", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Closed after disconnect ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardIdleCasePreview() {
+    PreviewShell(
+        sampleConnectingState().copy(
+            connectionState = ConnectionState.DISCONNECTED,
+            deviceAddress = "preview",
+            idleCaseAddress = "preview",
+            caseBattery = BatteryReading(BatteryComponent.CASE, 82, BatteryStatus.NOT_CHARGING, historical = true),
+        ),
+        dark = false,
+    )
+}
+
 @Preview(name = "Stale case", widthDp = 360, heightDp = 800, showBackground = true)
 @Composable
 private fun DashboardStaleCasePreview() {
