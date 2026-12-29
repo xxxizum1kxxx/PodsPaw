@@ -27,7 +27,8 @@ class EarDetectionTransitionEngine(
 ) {
     private var prevInEarCount: Int = 0
     private var initialized: Boolean = false
-    private var pausedForRemoval = false
+    internal var pausedForRemoval = false
+        private set
     internal var pausedForSpeech = false
         private set
     private val ownsPause get() = pausedForRemoval || pausedForSpeech
@@ -185,7 +186,7 @@ class EarDetectionMediaController internal constructor(
             rampVolume(am, ramp, restoring = true)
         }
         transitionEngine.onManualPlaybackChanged(playing, am.now())
-        if (playing) cancelSingleEarResume()
+        if (!transitionEngine.pausedForRemoval) cancelSingleEarResume()
     }
 
     /** Discard all playback actions. Only our outstanding volume reduction can survive a call. */
@@ -265,12 +266,17 @@ class EarDetectionMediaController internal constructor(
         if (!owner.accepts(currentState(), state)) return resetPlayback()
         val key = if (pause) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY
         if (am.dispatch(key)) {
-            if (pause && AppSettings.resumeSingleEar.value && owner != conversationTarget &&
-                snapshot.earDetection == state && state.wornCount() == 1 && state.sidesAssigned
+            if (pause && AppSettings.resumeSingleEar.value && AppSettings.autoConnectEnabled.value &&
+                owner != conversationTarget && state.wornCount() == 1 && state.sidesAssigned
             ) {
+                // A direct docking report can already have overtaken the removal callback.
+                val latest = currentState()
                 val now = am.now()
-                singleEar = SingleEarResume(owner, state.leftInEar, now).apply { observeWear(state, now) }
-                DiagnosticsLog.log("Media", "Single-ear pause awaiting dock and case close")
+                val candidate = SingleEarResume(owner, state.leftInEar, now)
+                if (owner.accepts(latest) && candidate.observeWear(latest.earDetection, now)) {
+                    singleEar = candidate
+                    DiagnosticsLog.log("Media", "Single-ear pause awaiting dock and case close")
+                }
             }
             DiagnosticsLog.log("Media", if (pause) "Paused playback (ear detection)" else "Resumed playback (ear detection)")
         } else {
@@ -310,11 +316,12 @@ class EarDetectionMediaController internal constructor(
         singleEar = null
         val owner = attempt.owner
         // Re-read the current listener and eligibility after Android's blocking route queries.
-        val paused = am.playing() == false && isTargetMediaOutput(owner.address) && allowsMedia()
+        val paused = isTargetMediaOutput(owner.address) && allowsMedia() && am.playing() == false
         val state = currentState()
         val now = am.now()
         if (!paused || owner != playbackOwner || conversationTarget != null ||
             !AppSettings.resumeSingleEar.value || !AppSettings.earDetectionAutoPlayPause.value ||
+            !AppSettings.autoConnectEnabled.value ||
             !owner.accepts(state) || !attempt.observeWear(state.earDetection, now) ||
             attempt.delayMs(now) != 0L || !transitionEngine.consumeSingleEarPause()
         ) {

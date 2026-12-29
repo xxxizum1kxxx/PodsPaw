@@ -1161,6 +1161,7 @@ class PodsService : Service() {
             AppSettings.autoConnectEnabled.state.drop(1).collect { auto ->
                 if (!auto) {
                     // A live or manual reader may remain. Its existence does not authorize scanning.
+                    mediaController.cancelSingleEarResume()
                     foregroundScan.clear()
                     aacpClient.stopObservation()
                     session.target?.let(PodsRepository::onLidUnknown)

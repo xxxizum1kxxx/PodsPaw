@@ -316,6 +316,7 @@
     <string name="settings_auto_connect">自动连接</string>
     <string name="settings_ear_play_pause">入耳检测播放</string>
     <string name="settings_resume_single_ear">单耳合盖续播</string>
+    <string name="settings_resume_single_ear_requires">需开启自动连接和入耳检测播放，才能在合盖后续播</string>
     <string name="settings_resume_single_ear_sub">摘下一只自动暂停后，将它放回盒中并合盖。另一只仍在佩戴时继续播放。</string>
     <string name="settings_hardware_info">硬件信息</string>
     <string name="settings_hardware_info_sub">型号、固件、序列号与连接状态</string>

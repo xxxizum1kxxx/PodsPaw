@@ -335,9 +335,12 @@ private fun ConnectionAndWearGroup() {
             )
             GroupedSwitchRow(
                 title = stringResource(R.string.settings_resume_single_ear),
-                subtitle = stringResource(R.string.settings_resume_single_ear_sub),
-                checked = earPlayPause && singleEar,
-                enabled = !demo && earPlayPause,
+                subtitle = stringResource(
+                    if (autoConnect && earPlayPause) R.string.settings_resume_single_ear_sub
+                    else R.string.settings_resume_single_ear_requires,
+                ),
+                checked = autoConnect && earPlayPause && singleEar,
+                enabled = !demo && autoConnect && earPlayPause,
                 onCheckedChange = { enabled ->
                     AppSettings.set(AppSettings.resumeSingleEar, enabled)
                     DiagnosticsLog.log("Settings", "Resume after single-ear dock=$enabled")

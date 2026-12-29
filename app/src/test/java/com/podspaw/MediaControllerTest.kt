@@ -23,6 +23,7 @@ class MediaControllerTest {
     private val originalPause = AppSettings.caPauseMusic.value
     private val originalDuck = AppSettings.caDuckMusic.value
     private val originalSingle = AppSettings.resumeSingleEar.value
+    private val originalConnect = AppSettings.autoConnectEnabled.value
     private val originalAuto = AppSettings.earDetectionAutoPlayPause.value
     private val originalPercent = AppSettings.caTargetVolumePercent.value
     private val originalRelative = AppSettings.caRelativeVolume.value
@@ -43,6 +44,7 @@ class MediaControllerTest {
         AppSettings.set(AppSettings.caPauseMusic, false)
         AppSettings.set(AppSettings.caDuckMusic, true)
         AppSettings.set(AppSettings.resumeSingleEar, false)
+        AppSettings.set(AppSettings.autoConnectEnabled, true)
         AppSettings.set(AppSettings.earDetectionAutoPlayPause, true)
         AppSettings.set(AppSettings.caTargetVolumePercent, 50)
         AppSettings.set(AppSettings.caRelativeVolume, true)
@@ -53,6 +55,7 @@ class MediaControllerTest {
         AppSettings.set(AppSettings.caPauseMusic, originalPause)
         AppSettings.set(AppSettings.caDuckMusic, originalDuck)
         AppSettings.set(AppSettings.resumeSingleEar, originalSingle)
+        AppSettings.set(AppSettings.autoConnectEnabled, originalConnect)
         AppSettings.set(AppSettings.earDetectionAutoPlayPause, originalAuto)
         AppSettings.set(AppSettings.caTargetVolumePercent, originalPercent)
         AppSettings.set(AppSettings.caRelativeVolume, originalRelative)
@@ -152,6 +155,18 @@ class MediaControllerTest {
         assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
     }
 
+    @Test fun directDockingCanOvertakeTheRemovalCallbackForTheSameListener() {
+        AppSettings.set(AppSettings.resumeSingleEar, true)
+        state = state.copy(earDetection = docked)
+        controller.onEarStateChanged(owner, one)
+        controller.onPlaybackChanged(true) // Old player state before the pause acknowledgment.
+        controller.onPlaybackChanged(false)
+        wear(docked)
+        controller.onCaseSample(closed())
+        audio.drain()
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+    }
+
     @Test fun closedCaseCannotResumeWithoutOptInOrAnObservedStop() {
         wear(docked)
         controller.onPlaybackChanged(false)
@@ -189,7 +204,7 @@ class MediaControllerTest {
     @Test fun singleEarPlayRechecksOwnershipAndCancelsOnInterruptionEvenAfterDequeue() {
         val original = state
         for (change in listOf("removed", "swap", "unknown", "open", "player", "playing", "call", "speech",
-            "route", "session", "reader", "demo", "device", "sleep", "late", "disabled", "reset", "charging")
+            "route", "session", "reader", "demo", "device", "sleep", "late", "disabled", "reset", "charging", "noScan")
         ) {
             controller.reset()
             state = original
@@ -219,6 +234,7 @@ class MediaControllerTest {
                 "sleep" -> audio.time += 20_000
                 "late" -> audio.time += 1_001
                 "disabled" -> AppSettings.set(AppSettings.resumeSingleEar, false)
+                "noScan" -> AppSettings.set(AppSettings.autoConnectEnabled, false)
                 "reset" -> controller.resetEarDetection()
                 "charging" -> controller.onCaseSample(closed().copy(leftCharging = true))
             }
