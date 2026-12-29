@@ -128,10 +128,10 @@ object PodsRepository {
     }
 
     @Synchronized
-    private fun refreshReadings(rebase: Boolean, endingReader: Boolean = false) {
+    private fun refreshReadings(rebase: Boolean, endingReader: ((PodsUiState) -> PodsUiState)? = null) {
         if (_state.value.previewDemoMode) return
         val now = elapsedMs()
-        val unconfirmed = endingReader || !_state.value.aacpConnected
+        val unconfirmed = endingReader != null || !_state.value.aacpConnected
         val scanExpiry = if (unconfirmed) batteries.expireUnconfirmedScans(now) else null
         val left = batteries.reading(BatteryComponent.LEFT, now)
         val right = batteries.reading(BatteryComponent.RIGHT, now)
@@ -178,16 +178,18 @@ object PodsRepository {
             val links = if (unconfirmed && scanExpiry == null && !lid.caseOpenHint && lid.discovered) {
                 lid.copy(discovered = false)
             } else lid
-            it.copy(
+            val refreshed = it.copy(
                 links = links, bleLidOpen = !expiredLid && it.bleLidOpen, caseStandbyUntil = standbyUntil,
                 idleCaseAddress = it.idleCaseAddress.takeIf { idleCloseUntil != null },
                 leftBattery = left, rightBattery = right, caseBattery = case,
             )
+            // A fallback scan must never appear on a reader that has already ended.
+            endingReader?.invoke(refreshed) ?: refreshed
         }
         if (before.caseBattery != case && DiagnosticsLog.isEnabled) {
             DiagnosticsLog.log("Battery", "case=${case.percentage} history=${case.historical} nextMs=${deadline?.minus(now)}")
         }
-        if (before != _state.value) notifyObserver()
+        if (endingReader == null && before != _state.value) notifyObserver()
     }
     private fun resetCommands() {
         hardwareWrites.retire().forEach { finishSetting(it, retiring = true) }
@@ -856,8 +858,7 @@ object PodsRepository {
         val before = state.value
         resetCommands()
         batteries.endDirect()
-        refreshReadings(rebase = true, endingReader = true)
-        _state.update { old ->
+        refreshReadings(rebase = true) { old ->
             old.copy(
                 aacpConnected = false,
                 modelEvidence = old.afterReadEvidence(),

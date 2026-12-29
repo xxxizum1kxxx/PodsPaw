@@ -260,6 +260,28 @@ class CaseLatencyTest {
         assertFalse(data.aacpConnected || data.links.requestingMusic)
     }
 
+    @Test fun endingAReaderPublishesTheFallbackAndDisconnectTogether() {
+        repo.onBleProximityUpdate(report(true).copy(leftBattery = 10, leftCharging = false), discover = true)
+        now += 1_000
+        val direct = BatteryReading(BatteryComponent.LEFT, 17, BatteryStatus.NOT_CHARGING)
+        repo.onConnected("Pods", address, AirPodsModels.AirPodsPro3, confirmedData = true,
+            initialReadings = listOf(direct to now), initialEar = EarDetectionState(leftInEar = true))
+        repo.updateLinks { it.copy(music = true) }
+        assertTrue(data.isConnected)
+        assertEquals(17, data.leftBattery.level)
+        val saved = repo.onStateUpdatedForNotification
+        val updates = mutableListOf<Pair<Boolean, Int>>()
+        try {
+            repo.onStateUpdatedForNotification = { updates.add(it.isConnected to it.leftBattery.level) }
+            repo.finishReading(address, failed = true)
+            assertEquals(listOf(false to 10), updates)
+            assertFalse(data.aacpConnected)
+            assertTrue(data.links.music)
+        } finally {
+            repo.onStateUpdatedForNotification = saved
+        }
+    }
+
     @Test fun directLevelsSurviveScanExpiryButReaderLossCannotReviveAnOldScan() {
         repo.onBleProximityUpdate(report(true), discover = true)
         receiveData()
