@@ -5,6 +5,7 @@ import android.app.Application
 import android.os.Bundle
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.core.settings.AppSettings
+import com.podspaw.data.BluetoothJournal
 import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.protocol.RootlessCompatibility
@@ -13,6 +14,11 @@ class PodsPawApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AppSettings.init(this)
+        if (BuildConfig.DEBUG) {
+            DiagnosticsLog.attachDebugJournal(BluetoothJournal(
+                directory = { noBackupFilesDir.resolve("podspaw-bluetooth") },
+            ))
+        }
         DiagnosticsLog.setEnabled(AppSettings.diagnosticsLoggingEnabled.value)
 
         registerActivityLifecycleCallbacks(

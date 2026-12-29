@@ -20,6 +20,8 @@ object DiagnosticsLog {
     private val devices = mutableMapOf<String, Int>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val entries = ArrayDeque<String>(MAX_ENTRIES)
+    private var journal: BluetoothJournal? = null
+    private var bootTimeMs: () -> Long = { android.os.SystemClock.elapsedRealtime() }
     private val _lines = MutableStateFlow<List<String>>(emptyList())
     val lines: StateFlow<List<String>> = _lines.asStateFlow()
 
@@ -29,11 +31,21 @@ object DiagnosticsLog {
     val isEnabled: Boolean get() = enabled
 
     @Synchronized
+    internal fun attachDebugJournal(
+        target: BluetoothJournal?,
+        elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    ) {
+        if (!BuildConfig.DEBUG) return
+        journal = target
+        bootTimeMs = elapsed
+    }
+
+    @Synchronized
     fun setEnabled(value: Boolean) {
         enabled = value
     }
 
-    /** Verbose protocol metadata for adb. Keep packet traces out of the small in-app ring buffer. */
+    /** Verbose protocol metadata for adb. Keep packet traces out of both local logs. */
     internal inline fun traceAacp(message: () -> String) {
         if (!isEnabled) return
         runCatching { Log.d("PodsPawAACP", message()) }
@@ -48,13 +60,23 @@ object DiagnosticsLog {
     @Synchronized
     fun log(tag: String, message: String) {
         if (!enabled) return
-        val stamp = timeFormat.format(Date())
+        val now = Date()
+        val stamp = timeFormat.format(now)
         val safe = sanitize(message)
         val elapsed = (System.nanoTime() - startNs) / 1_000_000
         val line = "[$stamp +${elapsed}ms] ${sanitize(tag)}: $safe"
         if (entries.size >= MAX_ENTRIES) entries.removeFirst()
         entries.addLast(line)
         _lines.value = entries.toList()
+        // Only audited events with pseudonymous addresses. Exclude crash messages, EQ
+        // profile names, raw protocol traces and third-party exception descriptions.
+        if (BuildConfig.DEBUG && journal != null) {
+            when (tag) {
+                "App", "Diagnostics", "BLE", "AACP", "L2CAP", "Service", "Companion", "Pods",
+                "Dashboard", "Battery", "Listening", "Media", "Stem", "CA" ->
+                    journal?.append("wallMs=${now.time} bootMs=${bootTimeMs()} $line")
+            }
+        }
         runCatching { Log.d("PodsPawDiag", line) }
     }
 
@@ -71,6 +93,7 @@ object DiagnosticsLog {
     fun clear() {
         entries.clear()
         devices.clear()
+        journal?.clear()
         _lines.value = emptyList()
     }
 }
