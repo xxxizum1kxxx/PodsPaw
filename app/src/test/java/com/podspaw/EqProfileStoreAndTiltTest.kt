@@ -106,7 +106,7 @@ class EqProfileStoreAndTiltTest {
     }
 
     @Test
-    fun allFiveModelsExposeFourCanonicalBuiltInCurvesWith64PointFrData() {
+    fun allSixModelsExposeFourCanonicalBuiltInCurvesWith64PointFrData() {
         val expectedOrder = listOf(
             TargetCurve.JM1_TILT,
             TargetCurve.JM1_NEUTRAL,
@@ -118,8 +118,10 @@ class EqProfileStoreAndTiltTest {
             "airpods_pro_2",
             "airpods_pro_1",
             "airpods_4_anc",
+            "airpods_open",
             "airpods_max",
         )
+        assertEquals(24, BuiltInEqCatalog.all.size)
         for (modelKey in modelKeys) {
             val profiles = BuiltInEqCatalog.forModel(modelKey)
             assertEquals("Expected 4 curves for $modelKey", 4, profiles.size)

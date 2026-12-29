@@ -79,9 +79,9 @@ class BiquadAndAutoEqTest {
         val profiles = BuiltInEqCatalog.all
         assertTrue(profiles.isNotEmpty())
         assertEquals("Profile IDs must be unique", profiles.size, profiles.map { it.id }.toSet().size)
-        for (model in listOf("airpods_pro_1", "airpods_pro_2", "airpods_pro_3", "airpods_4_anc", "airpods_max")) {
+        for (model in listOf("airpods_pro_1", "airpods_pro_2", "airpods_pro_3", "airpods_4_anc", "airpods_open", "airpods_max")) {
             val forModel = BuiltInEqCatalog.forModel(model)
-            assertTrue("Missing presets for $model", forModel.isNotEmpty())
+            assertEquals("Expected 4 presets for $model", 4, forModel.size)
         }
         for (profile in profiles) {
             assertTrue("${profile.id}: must have bands", profile.bands.isNotEmpty())
@@ -141,12 +141,14 @@ class BiquadAndAutoEqTest {
     }
 
     @Test
-    fun pro3Jm1Tames8kHzPeakAndBassBloom() {
+    fun pro3Jm1Tames8kHzPeakAndKeepsBassTrimGentle() {
         val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
         val at8k = BiquadFilter.compositeMagnitudeDb(pro3.bands, 8000.0)
         val at60 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 60.0)
-        assertTrue("Expected Pro 3 8 kHz cut, got $at8k", at8k < -2.0)
-        assertTrue("Expected Pro 3 sub-bass trim, got $at60", at60 < -1.0)
+        val at520 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 520.0)
+        assertTrue("Expected Pro 3 8 kHz cut < -2.0 dB, got $at8k", at8k < -2.0)
+        assertTrue("Expected Pro 3 gentle bass tidy in [-1.2, -0.2] dB, got $at60", at60 in -1.2..-0.2)
+        assertTrue("Expected Pro 3 lower-mid body fill > +1.0 dB, got $at520", at520 > 1.0)
     }
 
     @Test
