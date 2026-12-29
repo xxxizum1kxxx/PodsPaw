@@ -511,6 +511,25 @@ class AutoEqController(
     }
 
     fun updateActiveProfileBands(
+        bands: List<PeqBand>,
+        persistNow: Boolean = true,
+        recordUndo: Boolean = true,
+        action: EqUndoAction = EqUndoAction.BAND_EDITED,
+    ) {
+        synchronized(lock) {
+            if (recordUndo) {
+                pushUndoLocked(captureSnapshotLocked(action))
+            }
+            _state.update { current ->
+                val updatedProfile = withUpdatedBands(current.activeProfile, bands)
+                applyUpdatedProfile(current, updatedProfile)
+            }
+        }
+        scheduleReconcile(immediateDisable = false)
+        if (persistNow && recordUndo) persist()
+    }
+
+    fun updateActiveProfileBands(
         profile: AutoEqProfile,
         persistNow: Boolean = true,
         recordUndo: Boolean = true,
@@ -521,38 +540,7 @@ class AutoEqController(
                 pushUndoLocked(captureSnapshotLocked(action))
             }
             _state.update { current ->
-                val updatedCustom: List<AutoEqProfile>
-                val updatedOverrides: Map<String, BuiltInProfileOverride>
-                if (profile.isBuiltIn) {
-                    updatedCustom = current.customProfiles
-                    val factory = BuiltInEqCatalog.byId(profile.id)
-                    updatedOverrides = if (factory != null && profile.bands == factory.bands) {
-                        current.builtInOverrides - profile.id
-                    } else {
-                        current.builtInOverrides + (
-                            profile.id to BuiltInProfileOverride(
-                                bands = profile.bands,
-                                preampDb = profile.preampDb,
-                            )
-                            )
-                    }
-                } else {
-                    updatedOverrides = current.builtInOverrides
-                    updatedCustom = if (current.customProfiles.any { it.id == profile.id }) {
-                        current.customProfiles.map { if (it.id == profile.id) profile else it }
-                    } else {
-                        current.customProfiles + profile
-                    }
-                }
-                val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
-                current.copy(
-                    activeProfile = profile,
-                    customProfiles = updatedCustom,
-                    builtInOverrides = updatedOverrides,
-                    modelProfileSelection = updatedMap,
-                    canUndo = undoStack.isNotEmpty(),
-                    lastUndoAction = undoStack.lastOrNull()?.action,
-                )
+                applyUpdatedProfile(current, profile)
             }
         }
         scheduleReconcile(immediateDisable = false)
@@ -645,6 +633,41 @@ class AutoEqController(
             scheduleReconcile(immediateDisable = false)
             persist()
         }
+    }
+
+    private fun applyUpdatedProfile(current: AutoEqUiState, profile: AutoEqProfile): AutoEqUiState {
+        val updatedCustom: List<AutoEqProfile>
+        val updatedOverrides: Map<String, BuiltInProfileOverride>
+        if (profile.isBuiltIn) {
+            updatedCustom = current.customProfiles
+            val factory = BuiltInEqCatalog.byId(profile.id)
+            updatedOverrides = if (factory != null && profile.bands == factory.bands) {
+                current.builtInOverrides - profile.id
+            } else {
+                current.builtInOverrides + (
+                    profile.id to BuiltInProfileOverride(
+                        bands = profile.bands,
+                        preampDb = profile.preampDb,
+                    )
+                    )
+            }
+        } else {
+            updatedOverrides = current.builtInOverrides
+            updatedCustom = if (current.customProfiles.any { it.id == profile.id }) {
+                current.customProfiles.map { if (it.id == profile.id) profile else it }
+            } else {
+                current.customProfiles + profile
+            }
+        }
+        val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
+        return current.copy(
+            activeProfile = profile,
+            customProfiles = updatedCustom,
+            builtInOverrides = updatedOverrides,
+            modelProfileSelection = updatedMap,
+            canUndo = undoStack.isNotEmpty(),
+            lastUndoAction = undoStack.lastOrNull()?.action,
+        )
     }
 
     fun addCustomProfile(profile: AutoEqProfile) {

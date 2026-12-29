@@ -694,6 +694,87 @@ class AutoEqControllerTest {
     }
 
     @Test
+    fun updateActiveProfileBandsOverridesBuiltInProfileInPlaceAndPersists() {
+        var persistCount = 0
+        var lastPersistedJson: String? = null
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = {
+                persistCount++
+                lastPersistedJson = it
+            },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_pro_2")
+        val original = controller.state.value.activeProfile
+        assertTrue(original.isBuiltIn)
+
+        val editedBands = original.bands + PeqBand(FilterType.PEAKING, 1000.0, 2.5, 1.4)
+        controller.updateActiveProfileBands(editedBands)
+
+        val state = controller.state.value
+        val updated = state.activeProfile
+        assertEquals(original.id, updated.id)
+        assertTrue(updated.isBuiltIn)
+        assertEquals(editedBands, updated.bands)
+        assertEquals(original.name, updated.name)
+        assertEquals(original.targetCurve, updated.targetCurve)
+        assertEquals(GraphicEqProjector.computeSafePreamp(editedBands), updated.preampDb, 1e-6)
+        assertEquals(original.modelKey, updated.modelKey)
+        assertEquals(original.modelDisplayName, updated.modelDisplayName)
+        assertEquals(original.sourceNote, updated.sourceNote)
+        assertEquals(original.rawResponsePointsDb, updated.rawResponsePointsDb)
+        assertEquals(original.targetResponsePointsDb, updated.targetResponsePointsDb)
+
+        assertTrue(state.customProfiles.isEmpty())
+        assertTrue(state.isActiveBuiltInModified)
+        assertEquals(editedBands, state.builtInOverrides[original.id]?.bands)
+        assertEquals(original.id, state.modelProfileSelection[original.modelKey])
+        assertEquals(1, persistCount)
+        assertTrue(lastPersistedJson?.contains(original.id) == true)
+    }
+
+    @Test
+    fun updateActiveProfileBandsOnCustomProfilePreservesIdAndHandlesEmptyBands() {
+        var persistCount = 0
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it) },
+            onPersist = { persistCount++ },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        val custom = BuiltInEqCatalog.defaultForModel("airpods_pro_2").copy(
+            id = "custom_imported_pro2",
+            name = "Imported Pro 2",
+            isBuiltIn = false,
+        )
+        controller.addCustomProfile(custom)
+        assertEquals(1, persistCount)
+
+        val updatedBands = listOf(PeqBand(FilterType.LOW_SHELF, 80.0, 3.0, 0.7))
+        controller.updateActiveProfileBands(updatedBands, persistNow = false)
+
+        val afterFirstEdit = controller.state.value
+        assertEquals("custom_imported_pro2", afterFirstEdit.activeProfile.id)
+        assertEquals("Imported Pro 2", afterFirstEdit.activeProfile.name)
+        assertFalse(afterFirstEdit.activeProfile.isBuiltIn)
+        assertEquals(updatedBands, afterFirstEdit.activeProfile.bands)
+        assertEquals(1, afterFirstEdit.customProfiles.size)
+        assertEquals(updatedBands, afterFirstEdit.customProfiles.single().bands)
+        assertEquals("custom_imported_pro2", afterFirstEdit.modelProfileSelection["airpods_pro_2"])
+        assertEquals(1, persistCount)
+
+        // Deleting the last band passes an empty list cleanly without crashing projection or persistence
+        controller.updateActiveProfileBands(emptyList())
+        val afterClear = controller.state.value
+        assertEquals("custom_imported_pro2", afterClear.activeProfile.id)
+        assertTrue(afterClear.activeProfile.bands.isEmpty())
+        assertEquals(1, afterClear.customProfiles.size)
+        assertTrue(afterClear.customProfiles.single().bands.isEmpty())
+        assertEquals(0.0, afterClear.projectedPreampDb, 0.0)
+        assertEquals(2, persistCount)
+    }
+
+    @Test
     fun undoRestoresDeletedBandAndPreservesUnrelatedTilt() {
         val controller = AutoEqController(
             backendFactory = { FakeBackend(it) },

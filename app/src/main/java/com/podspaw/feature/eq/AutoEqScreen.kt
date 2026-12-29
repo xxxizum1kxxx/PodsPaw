@@ -356,9 +356,8 @@ fun AutoEqScreen() {
             val updated = liveActive.bands.mapIndexed { i, b ->
                 if (i == idx) b.copy(freqHz = newFreq, gainDb = newGain) else b
             }
-            val editable = PodsRepository.autoEq.withUpdatedBands(liveActive, updated)
             PodsRepository.autoEq.updateActiveProfileBands(
-                profile = editable,
+                bands = updated,
                 persistNow = false,
                 recordUndo = false,
                 action = EqUndoAction.BAND_DRAGGED,
@@ -850,10 +849,9 @@ private fun BandEditorSheetHost(
             val liveProfile = PodsRepository.autoEq.state.value.activeProfile
             if (editIdx in liveProfile.bands.indices) {
                 val updated = liveProfile.bands.mapIndexed { i, b -> if (i == editIdx) newBand else b }
-                val edited = PodsRepository.autoEq.withUpdatedBands(liveProfile, updated)
                 onBandEdited()
                 PodsRepository.autoEq.updateActiveProfileBands(
-                    profile = edited,
+                    bands = updated,
                     recordUndo = true,
                     action = EqUndoAction.BAND_EDITED,
                 )
@@ -1894,9 +1892,8 @@ private fun ParametricBandsSection(
                                 val updated = profile.bands.mapIndexed { i, b ->
                                     if (i == idx) b.copy(enabled = !b.enabled) else b
                                 }
-                                val edited = PodsRepository.autoEq.withUpdatedBands(profile, updated)
                                 PodsRepository.autoEq.updateActiveProfileBands(
-                                    profile = edited,
+                                    bands = updated,
                                     recordUndo = true,
                                     action = EqUndoAction.BAND_TOGGLED,
                                 )
@@ -1906,9 +1903,8 @@ private fun ParametricBandsSection(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                 val updated = profile.bands.filterIndexed { i, _ -> i != idx }
-                                val edited = PodsRepository.autoEq.withUpdatedBands(profile, updated)
                                 PodsRepository.autoEq.updateActiveProfileBands(
-                                    profile = edited,
+                                    bands = updated,
                                     recordUndo = true,
                                     action = EqUndoAction.BAND_DELETED,
                                 )
@@ -1934,9 +1930,8 @@ private fun ParametricBandsSection(
                 haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 onClearUndoBanner()
                 val newBands = profile.bands + PeqBand(FilterType.PEAKING, 1000.0, 0.0, 1.4)
-                val edited = PodsRepository.autoEq.withUpdatedBands(profile, newBands)
                 PodsRepository.autoEq.updateActiveProfileBands(
-                    profile = edited,
+                    bands = newBands,
                     recordUndo = true,
                     action = EqUndoAction.BAND_ADDED,
                 )
