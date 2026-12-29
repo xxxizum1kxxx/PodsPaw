@@ -347,7 +347,7 @@ class ConnectionLifecycleTest {
         assertTrue(ap1State.rightBattery.isAvailable)
         assertTrue(ap1State.caseBattery.isAvailable)
         assertEquals(ListeningMode.OFF, ap1State.listeningMode)
-        assertEquals("airpods_4_anc", PodsRepository.autoEq.state.value.activeProfile.modelKey)
+        assertEquals("airpods_open", PodsRepository.autoEq.state.value.activeProfile.modelKey)
 
         PodsRepository.toggleDemoPreview()
         assertFalse(PodsRepository.state.value.previewDemoMode)

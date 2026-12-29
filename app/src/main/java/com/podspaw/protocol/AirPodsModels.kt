@@ -37,7 +37,7 @@ object AirPodsModels {
         name = "AirPods 1",
         shortName = "AirPods 1",
         formFactor = AirPodsFormFactor.STANDARD,
-        eqModelKey = "airpods_4_anc",
+        eqModelKey = "airpods_open",
         capabilities = emptySet(),
     )
 
@@ -47,7 +47,7 @@ object AirPodsModels {
         name = "AirPods 2",
         shortName = "AirPods 2",
         formFactor = AirPodsFormFactor.STANDARD,
-        eqModelKey = "airpods_4_anc",
+        eqModelKey = "airpods_open",
         capabilities = emptySet(),
     )
 
@@ -57,7 +57,7 @@ object AirPodsModels {
         name = "AirPods 3",
         shortName = "AirPods 3",
         formFactor = AirPodsFormFactor.STANDARD,
-        eqModelKey = "airpods_4_anc",
+        eqModelKey = "airpods_open",
         capabilities = setOf(Capability.HEAD_GESTURES),
     )
 
@@ -67,7 +67,7 @@ object AirPodsModels {
         name = "AirPods 4",
         shortName = "AirPods 4",
         formFactor = AirPodsFormFactor.STANDARD,
-        eqModelKey = "airpods_4_anc",
+        eqModelKey = "airpods_open",
         capabilities = setOf(
             Capability.HEAD_GESTURES,
             Capability.SLEEP_DETECTION,
