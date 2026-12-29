@@ -27,7 +27,10 @@ internal fun BluetoothSession.dropClassicLink(address: String, now: Long, automa
             )
         }
     } else {
-        PodsRepository.onDisconnected(keepCaseHistory = !suppressed)
+        // Manual stop already cleared the readings. The scanner may have confirmed
+        // a new closure while Android was still releasing this same device.
+        val closedAfterStop = automatic && target == address && state.idleCaseAddress == address
+        PodsRepository.onDisconnected(keepCaseHistory = !suppressed || closedAfterStop)
         if (sameBurst) PodsRepository.updateLinks { it.copy(sessionId = System.nanoTime()) }
     }
 }

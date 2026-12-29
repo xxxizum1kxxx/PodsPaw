@@ -299,6 +299,31 @@ class CaseLatencyTest {
         assertTrue(ReconnectRequest(ReconnectTarget(data), now).current(session, data, now))
     }
 
+    @Test fun lateAndroidDisconnectKeepsTheClosureSeenAfterManualStopWithoutRestoringHistory() {
+        val session = BluetoothSession().apply { begin(address) }
+        receiveData()
+        session.suppressAutomatic(now)
+        repo.onDisconnected()
+        now++
+        assertFalse(session.observeLid(false))
+        repo.onIdleCaseClosed(report(false))
+        val button = ReconnectTarget(data)
+        now += 2_000
+        session.dropClassicLink(address, now, automatic = true)
+        assertFalse(ReconnectRequest(button, now + 1).current(session, data, now + 1))
+        assertFalse(data.toHeroStageSlice().reconnectEnabled)
+        assertTrue(session.suppressed)
+        assertFalse(data.caseBattery.isAvailable || data.aacpConnected)
+        now += 1_500
+        repo.refreshReadings()
+        assertTrue(data.toHeroStageSlice().reconnectEnabled)
+        assertTrue(ReconnectRequest(button, now).current(session, data, now))
+        assertFalse(data.caseBattery.isAvailable || data.aacpConnected)
+        assertTrue(session.suppressed)
+        assertTrue(session.observeLid(true))
+        assertFalse(session.suppressed)
+    }
+
     @Test fun onlyAnotherQualifiedClosureCanMoveTheDisconnectDeadline() {
         for (extra in listOf("lidless", "contradictory", "closed")) {
             receiveData()
