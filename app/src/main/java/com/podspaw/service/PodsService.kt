@@ -62,6 +62,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1176,6 +1177,11 @@ class PodsService : Service() {
                 mediaController.resetEarDetection()
                 if (enabled) mediaOutput.invalidate()
             }
+        }
+
+        serviceScope.launch {
+            combine(AppSettings.caDuckMusic.state, AppSettings.caPauseMusic.state) { duck, pause -> duck && !pause }
+                .distinctUntilChanged().collect { if (!it) mediaController.stopConversationDuck() }
         }
 
         // Never enter the client's connection lock synchronously from a repository update.

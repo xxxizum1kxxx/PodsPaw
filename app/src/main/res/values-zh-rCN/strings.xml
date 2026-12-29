@@ -401,6 +401,8 @@
     <string name="eq_hardware_stack_warning">AirPods 硬件 3 段均衡已开启，可能与 Auto-EQ 叠加。</string>
     <string name="eq_hardware_flatten">拉平</string>
     <string name="settings_ca_pause_music">说话时暂停媒体</string>
+    <string name="settings_ca_duck">同时降低手机媒体音量</string>
+    <string name="settings_ca_duck_sub">对话感知已在耳机端降低音量，开启后手机会额外调低音量。</string>
     <string name="settings_ca_relative_volume">按当前音量比例压低</string>
     <string name="settings_ca_target_volume">对话压低目标音量</string>
     <string name="settings_qs_click">快捷磁贴点击行为</string>

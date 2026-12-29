@@ -20,6 +20,7 @@ import org.junit.Test
 /** Drive the actual controller with a virtual main queue and no Android playback or volume changes. */
 class MediaControllerTest {
     private val originalPause = AppSettings.caPauseMusic.value
+    private val originalDuck = AppSettings.caDuckMusic.value
     private val originalAuto = AppSettings.earDetectionAutoPlayPause.value
     private val originalPercent = AppSettings.caTargetVolumePercent.value
     private val originalRelative = AppSettings.caRelativeVolume.value
@@ -38,6 +39,7 @@ class MediaControllerTest {
 
     @Before fun start() {
         AppSettings.set(AppSettings.caPauseMusic, false)
+        AppSettings.set(AppSettings.caDuckMusic, true)
         AppSettings.set(AppSettings.earDetectionAutoPlayPause, true)
         AppSettings.set(AppSettings.caTargetVolumePercent, 50)
         AppSettings.set(AppSettings.caRelativeVolume, true)
@@ -46,6 +48,7 @@ class MediaControllerTest {
 
     @After fun stop() {
         AppSettings.set(AppSettings.caPauseMusic, originalPause)
+        AppSettings.set(AppSettings.caDuckMusic, originalDuck)
         AppSettings.set(AppSettings.earDetectionAutoPlayPause, originalAuto)
         AppSettings.set(AppSettings.caTargetVolumePercent, originalPercent)
         AppSettings.set(AppSettings.caRelativeVolume, originalRelative)
@@ -111,6 +114,41 @@ class MediaControllerTest {
         speech(false)
         speech(false)
         assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY, KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+    }
+
+    @Test fun earbudsOnlyConversationLeavesAndroidVolumeAloneAndHonorsExplicitPause() {
+        AppSettings.set(AppSettings.caDuckMusic, false)
+        repeat(23) {
+            speech(true)
+            speech(false)
+        }
+        audio.drain()
+        assertTrue(audio.keys.isEmpty())
+        assertTrue(audio.steps.isEmpty())
+        AppSettings.set(AppSettings.caPauseMusic, true)
+        speech(true)
+        speech(false)
+        assertEquals(listOf(KEYCODE_MEDIA_PAUSE, KEYCODE_MEDIA_PLAY), audio.keys)
+        assertTrue(audio.steps.isEmpty())
+    }
+
+    @Test fun leavingSystemDuckingRestoresOnlyOurOwnLevelWithoutWaitingForSpeechEnd() {
+        speech(true)
+        audio.drain()
+        assertEquals(5, audio.level)
+        AppSettings.set(AppSettings.caDuckMusic, false)
+        controller.stopConversationDuck()
+        audio.drain()
+        assertEquals(10, audio.level)
+        speech(false)
+        AppSettings.set(AppSettings.caDuckMusic, true)
+        speech(true)
+        audio.drain()
+        audio.level = 7
+        AppSettings.set(AppSettings.caDuckMusic, false)
+        controller.stopConversationDuck()
+        audio.drain()
+        assertEquals(7, audio.level)
     }
 
     @Test fun volumeStepsAreReversibleAndHonorAUserAdjustmentOrRouteChange() {

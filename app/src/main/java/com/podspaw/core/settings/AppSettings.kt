@@ -52,6 +52,7 @@ object AppSettings {
 
     // Conversational Awareness & automation
     val caPauseMusic: Key<Boolean> = register("ca_pause_music", false)
+    val caDuckMusic: Key<Boolean> = register("ca_duck_music", false)
     val caRelativeVolume: Key<Boolean> = register("ca_relative_volume", true)
     val caTargetVolumePercent: Key<Int> = register("ca_target_volume_percent", 43)
     val qsClickBehavior: Key<String> = register("qs_click_behavior", "cycle") // cycle | sheet

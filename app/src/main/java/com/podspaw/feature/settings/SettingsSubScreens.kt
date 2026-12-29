@@ -311,6 +311,8 @@ private fun ConnectionAndWearGroup() {
 @Composable
 private fun ConversationAwarenessGroup() {
     val caPauseMusic by AppSettings.caPauseMusic.state.collectAsState()
+    val caDuckMusic by AppSettings.caDuckMusic.state.collectAsState()
+    val rows = if (caPauseMusic) 1 else if (caDuckMusic) 4 else 2
     val caRelativeVolume by AppSettings.caRelativeVolume.state.collectAsState()
     val caTargetVolume by AppSettings.caTargetVolumePercent.state.collectAsState()
 
@@ -323,10 +325,27 @@ private fun ConversationAwarenessGroup() {
                 AppSettings.set(AppSettings.caPauseMusic, enabled)
                 DiagnosticsLog.log("Settings", "CA pause music → $enabled")
             },
-            shape = groupedRowShape(0, if (caPauseMusic) 1 else 3),
+            shape = groupedRowShape(0, rows),
         )
         AnimatedVisibility(
             visible = !caPauseMusic,
+            enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
+            exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
+        ) {
+            GroupedSwitchRow(
+                modifier = Modifier.padding(top = GroupedRowGap),
+                title = stringResource(R.string.settings_ca_duck),
+                subtitle = stringResource(R.string.settings_ca_duck_sub),
+                checked = caDuckMusic,
+                onCheckedChange = { enabled ->
+                    AppSettings.set(AppSettings.caDuckMusic, enabled)
+                    DiagnosticsLog.log("Settings", "CA system volume=$enabled")
+                },
+                shape = groupedRowShape(1, rows),
+            )
+        }
+        AnimatedVisibility(
+            visible = !caPauseMusic && caDuckMusic,
             enter = expandVertically(YoinMotion.defaultSpatialSpec()) + fadeIn(YoinMotion.fastEffectsSpec()),
             exit = shrinkVertically(YoinMotion.defaultSpatialSpec()) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
@@ -340,7 +359,7 @@ private fun ConversationAwarenessGroup() {
                     onCheckedChange = { enabled ->
                         AppSettings.set(AppSettings.caRelativeVolume, enabled)
                     },
-                    shape = groupedRowShape(1, 3),
+                    shape = groupedRowShape(2, 4),
                 )
                 GroupedSliderRow(
                     title = stringResource(R.string.settings_ca_target_volume),
@@ -350,7 +369,7 @@ private fun ConversationAwarenessGroup() {
                     onValueChange = { v ->
                         AppSettings.set(AppSettings.caTargetVolumePercent, v.roundToInt())
                     },
-                    shape = groupedRowShape(2, 3),
+                    shape = groupedRowShape(3, 4),
                 )
             }
         }

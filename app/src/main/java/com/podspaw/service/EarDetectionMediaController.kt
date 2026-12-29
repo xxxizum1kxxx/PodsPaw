@@ -194,6 +194,13 @@ class EarDetectionMediaController internal constructor(
         transitionEngine.resetWear()
     }
 
+    /** A completed reduction has no pending volume step to observe preference changes. */
+    @Synchronized
+    internal fun stopConversationDuck() {
+        val am = playback ?: return
+        volumeRamp?.let { rampVolume(am, it, restoring = true) }
+    }
+
     private fun resetPlayback() {
         transitionEngine.reset()
         playbackOwner = null
@@ -276,6 +283,9 @@ class EarDetectionMediaController internal constructor(
                     ) resetPlayback()
                     return
                 }
+                // The earbuds already alter their own sound. Only opt-in sessions may
+                // change Android's shared music stream in addition to that processing.
+                if (!AppSettings.caDuckMusic.value) return
                 if (!currentState().earDetection.hasWornBud()) {
                     conversationTarget = null
                     return
@@ -396,7 +406,9 @@ class EarDetectionMediaController internal constructor(
                     return@synchronized
                 }
                 if (!ramp.matches(owner, current)) return@synchronized cancelRamp()
-                if (!recovering && !state.earDetection.hasWornBud()) {
+                if (!recovering && (!AppSettings.caDuckMusic.value || AppSettings.caPauseMusic.value ||
+                        !state.earDetection.hasWornBud())
+                ) {
                     // A delayed speech end is not required to undo a partial reduction.
                     recovering = true
                     if (conversationTarget == owner) conversationTarget = null

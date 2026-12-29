@@ -401,6 +401,8 @@
     <string name="eq_hardware_stack_warning">AirPods 3-band hardware EQ is active and stacking with Auto-EQ.</string>
     <string name="eq_hardware_flatten">Flatten</string>
     <string name="settings_ca_pause_music">Pause media while speaking</string>
+    <string name="settings_ca_duck">Also lower phone media volume</string>
+    <string name="settings_ca_duck_sub">AirPods already lower audio during conversations. Turn this on for an extra reduction.</string>
     <string name="settings_ca_relative_volume">Relative volume ducking</string>
     <string name="settings_ca_target_volume">Duck target volume</string>
     <string name="settings_qs_click">Quick Settings tile tap</string>
