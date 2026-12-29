@@ -1102,13 +1102,18 @@ class PodsService : Service() {
             for (request in surfaceRequests) syncSurface()
         }
 
+        // A configuration change can stop and restart the activity in one main-loop turn.
+        // Conflate only the scanner's view of that turn. Publication and audio checks still
+        // see the actual visibility immediately, even between the two callbacks.
+        serviceScope.launch(Dispatchers.Main) {
+            PodsPawApplication.activityVisibility.collect { aacpClient.onScanVisibilityChanged(it) }
+        }
         serviceScope.launch {
             PodsPawApplication.activityVisibility.collect { visible ->
                 if (visible) {
                     headGestureCallController.start()
                     sessionTracker.refresh()
                 } else foregroundScan.clear()
-                aacpClient.onScanVisibilityChanged(visible)
                 val address = session.target ?: return@collect
                 if (visible && !session.suppressed && hasBluetoothPermissions(this@PodsService)) {
                     PodsRepository.refreshReadings()
