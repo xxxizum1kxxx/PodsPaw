@@ -405,7 +405,13 @@ object PodsRepository {
 
     @Synchronized
     private fun failOneBud(request: ListeningRequest<Boolean>) {
-        if (settingRequest === request) publishOneBud(request.lastReport, ListeningIssue.FAILED)
+        if (settingRequest !== request) return
+        // Only a definite no-send reaches here. Keep prior evidence unless a newer reply won.
+        val current = state.value
+        val prior = current.controls.ancWithOneBud
+        val known = request.lastReport ?: prior.takeIf { current.listeningSync.oneBudKnown }
+        val written = prior.takeIf { known == null && current.listeningSync.oneBudWritten }
+        publishOneBud(known, ListeningIssue.FAILED, written)
     }
 
     private fun publishOneBud(enabled: Boolean?, issue: ListeningIssue?, written: Boolean? = null) {

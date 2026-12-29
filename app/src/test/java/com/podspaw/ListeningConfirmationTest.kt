@@ -472,6 +472,34 @@ class ListeningConfirmationTest {
         assertNull(sync.pendingOneBud)
     }
 
+    @Test fun rejectedOneBudChangePreservesConfirmedPermissionButNotANewerContradiction() = trial {
+        repo.updateEarDetection(single)
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(1))
+        repo.updateControls { it.copy(ancWithOneBud = false) }
+        failures.single()()
+        runCurrent()
+        assertEquals(ListeningIssue.FAILED, sync.oneBudIssue)
+        assertTrue(sync.oneBudKnown && state.canRequestMode(ANC))
+        repo.updateControls { it.copy(ancWithOneBud = false) }
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
+        failures.last()()
+        runCurrent()
+        assertTrue(sync.oneBudKnown)
+        assertFalse(state.controls.ancWithOneBud || state.canRequestMode(ANC))
+    }
+
+    @Test fun anUnsentFollowUpCannotPromoteAPreviousSilentWrite() = trial {
+        repo.updateEarDetection(single)
+        repo.updateControls { it.copy(ancWithOneBud = true) }
+        completions.single()(PacketWriteOutcome.WRITTEN)
+        runCurrent()
+        repo.onSettingWrite = { _, _, _, _ -> false }
+        repo.updateControls { it.copy(ancWithOneBud = false) }
+        assertEquals(ListeningIssue.FAILED, sync.oneBudIssue)
+        assertTrue(sync.oneBudWritten && state.controls.ancWithOneBud)
+        assertFalse(sync.oneBudKnown || state.canRequestMode(ANC))
+    }
+
     @Test fun completedOneBudWritesKeepTheSelectionButNeverGrantUnreportedAccess() = trial {
         repo.updateEarDetection(single)
         repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
