@@ -204,8 +204,13 @@ object PodsRepository {
         // The worker checks eligibility after earlier packets have finished. Never block the
         // sender waiting for a repository callback that could still be on the dispatcher.
         val accepted = write(packet, readGeneration, { outcome ->
-            if (outcome == PacketWriteOutcome.WRITTEN) flushed?.invoke()
-            else listeningScope.launch { failed() }
+            when (outcome) {
+                PacketWriteOutcome.WRITTEN -> flushed?.invoke()
+                PacketWriteOutcome.NOT_SENT -> listeningScope.launch { failed() }
+                // An uncertain final packet can still receive a device reply. Keep its
+                // original deadline. A prerequisite must complete or Off cannot be sent.
+                PacketWriteOutcome.UNCERTAIN -> if (flushed != null) listeningScope.launch { failed() }
+            }
         }, valid)
         if (!accepted) failed()
     }

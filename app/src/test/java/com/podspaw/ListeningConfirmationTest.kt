@@ -116,6 +116,41 @@ class ListeningConfirmationTest {
         }
     }
 
+    @Test fun uncertainFinalWriteStillAcceptsAReplyWithinTheOriginalWindow() = trial {
+        repo.setListeningMode(ADAPTIVE)
+        completions.single()(PacketWriteOutcome.UNCERTAIN)
+        runCurrent()
+        assertEquals(ADAPTIVE, sync.pendingMode)
+        assertNull(sync.modeIssue)
+        assertEquals(TRANSPARENCY, state.visibleMode)
+        advanceTimeBy(1_000)
+        report(ADAPTIVE)
+        advanceTimeBy(151)
+        assertEquals(ADAPTIVE, state.visibleMode)
+        assertNull(sync.modeIssue)
+        assertNull(sync.pendingMode)
+        assertEquals(1, checks.size)
+    }
+
+    @Test fun uncertainWritesGrantNoPermissionAndDoNotRestartTheReplyDeadline() = trial {
+        repo.updateControls { it.copy(ancWithOneBud = true) }
+        repo.setListeningMode(ANC)
+        advanceTimeBy(1_750)
+        completions.forEach { it(PacketWriteOutcome.UNCERTAIN) }
+        runCurrent()
+        assertEquals(true, sync.pendingOneBud)
+        assertEquals(ANC, sync.pendingMode)
+        advanceTimeBy(250)
+        runCurrent()
+        assertEquals(ListeningIssue.UNCONFIRMED, sync.oneBudIssue)
+        assertEquals(ListeningIssue.UNCONFIRMED, sync.modeIssue)
+        assertFalse(sync.oneBudKnown || state.controls.ancWithOneBud)
+        assertEquals(TRANSPARENCY, state.visibleMode)
+        assertEquals(2, checks.size)
+        repo.updateEarDetection(single)
+        assertFalse(state.canRequestMode(ANC))
+    }
+
     @Test fun anUncertainPermissionWriteNeverReleasesTheQueuedOffCommand() = trial {
         repo.hydrateLocalControls(headGestures = true, allowOffListeningMode = true)
         repo.setListeningMode(OFF)
