@@ -469,6 +469,7 @@ class PodsService : Service() {
 
     private val deliveryCounts = linkedMapOf<String, Int>()
     private var deliveryRound = -1L
+    private var loggedWear: Pair<Long, Int>? = null
 
     private fun traceDelivery(ticket: Long, reason: String) {
         if (!DiagnosticsLog.isEnabled) return
@@ -521,6 +522,17 @@ class PodsService : Service() {
             val paired = BluetoothDeviceCandidate(status.address, name, null)
             if (!prepare(device, pairedCandidate = paired)) return trace("notEligible")
         } else if (!enabled()) return trace("notEligible")
+        // ADV is decoded before the paired model can correct its side mapping.
+        if (BuildConfig.DEBUG && DiagnosticsLog.isEnabled && !status.delayed && hasCase) {
+            val wear = (if (status.leftInEar) 1 else 0) + (if (status.rightInEar) 2 else 0)
+            if (loggedWear?.first != session.generation || loggedWear?.second != wear) {
+                loggedWear = session.generation to wear
+                DiagnosticsLog.log(
+                    "BLE", "Effective wear L=${status.leftInEar} R=${status.rightInEar} " +
+                        "adjusted=${status.leftInEar != currentSample.leftInEar} ageMs=${now - sample}",
+                )
+            }
+        }
         val previous = PodsRepository.state.value
         val closedInCase = hasCase && status.closedWithBudsInside(previous.links.position)
         val openEdge = hasCase && status.lidReliable && session.observeLid(status.lidOpen)
