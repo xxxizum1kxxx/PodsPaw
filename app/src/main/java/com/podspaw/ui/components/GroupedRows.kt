@@ -416,6 +416,7 @@ fun GroupedSliderRow(
     subtitle: String? = null,
     onValueChangeFinished: (() -> Unit)? = null,
     enabled: Boolean = true,
+    sliderModifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
@@ -459,6 +460,7 @@ fun GroupedSliderRow(
                 )
             }
             Slider(
+                modifier = sliderModifier,
                 value = value.coerceIn(valueRange.start, valueRange.endInclusive),
                 onValueChange = onValueChange,
                 onValueChangeFinished = onValueChangeFinished,

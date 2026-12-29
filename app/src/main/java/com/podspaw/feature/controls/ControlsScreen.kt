@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.podspaw.R
@@ -504,8 +506,9 @@ private fun CallsAndTonesGroup(
     val stems = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
     // Keep sub-percent movement and ignore incoming values for the life of this gesture.
     // HardwareSliderScope discards the draft if the reader or target changes.
-    var draft by remember { mutableStateOf<Float?>(null) }
+    var draft by remember(stems.chimeMinimum) { mutableStateOf<Float?>(null) }
     val localChime = draft ?: stems.chimeVolume.toFloat()
+    val label = "${localChime.roundToInt()}%"
     val micLabel = when (stems.micMode.coerceIn(0, 2)) {
         1 -> stringResource(R.string.mic_right)
         2 -> stringResource(R.string.mic_left)
@@ -524,9 +527,12 @@ private fun CallsAndTonesGroup(
             )
             GroupedSliderRow(
                 title = stringResource(R.string.controls_tone_volume),
-                valueLabel = "${localChime.roundToInt()}%",
+                valueLabel = label,
                 value = localChime,
                 valueRange = stems.chimeMinimum.toFloat()..100f,
+                sliderModifier = Modifier
+                    .toneVolumeTrack(stems.chimeMinimum, localChime)
+                    .semantics { stateDescription = label },
                 onValueChange = { v ->
                     if (BuildConfig.DEBUG && draft == null) DiagnosticsLog.log("Settings", "Tone start=${stems.chimeVolume}")
                     draft = v

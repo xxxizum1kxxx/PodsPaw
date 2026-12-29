@@ -389,6 +389,35 @@ private fun ControlsPhoneDarkZhPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
 }
 
+@Preview(name = "Pro 3 tone midpoint", widthDp = 412, heightDp = 1240, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun ControlsToneMidpointPreview() {
+    ControlsTonePreviewContent(volume = 50, dark = false)
+}
+
+@Preview(name = "Pro 3 tone minimum", widthDp = 360, heightDp = 1240, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun ControlsToneMinimumPreview() {
+    ControlsTonePreviewContent(volume = 15, dark = true)
+}
+
+@Composable
+private fun ControlsTonePreviewContent(volume: Int, dark: Boolean) {
+    val sample = sampleConnectedState()
+    PreviewShell(
+        sample.copy(
+            deviceName = "AirPods Pro 3",
+            deviceAddress = "preview",
+            model = AirPodsModels.AirPodsPro3,
+            modelEvidence = ModelEvidence.DIRECT,
+            modelNumber = "A3063",
+            controls = sample.controls.copy(chimeVolume = volume),
+        ),
+        dark = dark,
+        sub = SubDestination.CONTROLS,
+    )
+}
+
 @Preview(name = "Pro 1 cycle without Off", widthDp = 360, heightDp = 800, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun ControlsTwoModesPreview() {
