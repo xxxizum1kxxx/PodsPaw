@@ -1,5 +1,6 @@
 package com.podspaw.feature.controls
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -30,7 +31,9 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +52,29 @@ private val HeldBarHeight = 44.dp
 internal fun toneTrackInset(widthPx: Int, minimum: Int): Int =
     (widthPx * (minimum / 100f)).roundToInt()
 
+/** Only slider input can reach the stop. Reports and animation frames never enter this path. */
+internal class ToneFloorFeedback(private val minimum: Int) {
+    private var hasInput = false
+    private var latched = false
+
+    fun input(value: Float): Boolean {
+        hasInput = true
+        // Require a full percentage point of travel before a return can tick again.
+        if (value >= minimum + 1f) latched = false
+        if (minimum <= 0 || latched || value.roundToInt() != minimum) return false
+        latched = true
+        return true
+    }
+
+    fun finish(value: Float): Boolean {
+        // Material can finish a tap on the current value without dispatching a change.
+        val tappedStop = !hasInput && minimum > 0 && value.roundToInt() == minimum
+        hasInput = false
+        latched = false
+        return tappedStop
+    }
+}
+
 /** The fill is visual only. Touch, keyboard and accessibility use a single native slider. */
 @Composable
 internal fun ToneVolumeSlider(
@@ -65,6 +91,13 @@ internal fun ToneVolumeSlider(
     val interactions = remember(minimum) { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val dragged by interactions.collectIsDraggedAsState()
+    val feedback = remember(minimum) { ToneFloorFeedback(minimum) }
+    val haptics = LocalHapticFeedback.current
+    val threshold = if (Build.VERSION.SDK_INT >= 34) {
+        HapticFeedbackType.GestureThresholdActivate
+    } else {
+        HapticFeedbackType.TextHandleMove
+    }
     val spring = YoinMotion.fastSpatialSpec<Float>()
     LaunchedEffect(target, editing, spring) {
         if (editing) fill.snapTo(target) else fill.animateTo(target, spring)
@@ -77,8 +110,14 @@ internal fun ToneVolumeSlider(
             value = target,
             valueRange = minimum.toFloat()..100f,
             interactionSource = interactions,
-            onValueChange = onValueChange,
-            onValueChangeFinished = onValueChangeFinished,
+            onValueChange = { value ->
+                if (feedback.input(value)) haptics.performHapticFeedback(threshold)
+                onValueChange(value)
+            },
+            onValueChangeFinished = {
+                if (feedback.finish(target)) haptics.performHapticFeedback(threshold)
+                onValueChangeFinished()
+            },
             modifier = Modifier.reserveToneMinimum(minimum).semantics {
                 contentDescription = title
                 stateDescription = label
