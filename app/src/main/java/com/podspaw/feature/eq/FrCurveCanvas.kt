@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import com.podspaw.audio.eq.AcousticCouplingClass
 import com.podspaw.audio.eq.BiquadFilter
 import com.podspaw.audio.eq.GraphicEqProjector
 import com.podspaw.audio.eq.PeqBand
@@ -117,6 +118,7 @@ fun FrCurveCanvas(
     preampDb: Double,
     modifier: Modifier = Modifier,
     tilt: PersonalTiltConfig = PersonalTiltConfig(),
+    couplingClass: AcousticCouplingClass = AcousticCouplingClass.IN_EAR_OCCLUDED,
     rawResponsePointsDb: List<Float> = emptyList(),
     targetResponsePointsDb: List<Float> = emptyList(),
     showRaw: Boolean = false,
@@ -174,20 +176,24 @@ fun FrCurveCanvas(
         label = "fr_nodes_alpha",
     )
 
-    val curvePoints = remember(bands, intensityPercent, tilt, compact) {
+    val curvePoints = remember(bands, intensityPercent, tilt, compact, couplingClass) {
         GraphicEqProjector.sampleCurve(
             bands = bands,
             intensityPercent = intensityPercent,
             tilt = tilt,
             pointCount = if (compact) 64 else 128,
+            couplingClass = couplingClass,
         )
     }
 
     val safeTilt = remember(tilt) { tilt.sanitized() }
-    val activeCoeffs = remember(bands, intensityPercent, safeTilt) {
+    val activeCoeffs = remember(bands, intensityPercent, safeTilt, couplingClass) {
         val scale = intensityPercent.coerceIn(0, 150) / 100.0
         val targetCoeffs = BiquadFilter.precomputeCoefficients(bands, gainScale = scale)
-        val tiltCoeffs = BiquadFilter.precomputeCoefficients(safeTilt.toExtraBands(), gainScale = 1.0)
+        val tiltCoeffs = BiquadFilter.precomputeCoefficients(
+            safeTilt.toExtraBands(couplingClass),
+            gainScale = 1.0,
+        )
         when {
             targetCoeffs.isEmpty() -> tiltCoeffs
             tiltCoeffs.isEmpty() -> targetCoeffs
@@ -297,6 +303,7 @@ fun FrCurveCanvas(
     val currentBands by rememberUpdatedState(bands)
     val currentIntensityPercent by rememberUpdatedState(intensityPercent)
     val currentTilt by rememberUpdatedState(tilt)
+    val currentCouplingClass by rememberUpdatedState(couplingClass)
     val currentOnSelectBand by rememberUpdatedState(onSelectBand)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
@@ -371,7 +378,10 @@ fun FrCurveCanvas(
                         val safeTiltVal = currentTilt.sanitized()
                         val otherBands = activeBands.filterIndexed { i, _ -> i != draggedIdx }
                         val otherCoeffs = BiquadFilter.precomputeCoefficients(otherBands, gainScale = scale)
-                        val tiltCoeffs = BiquadFilter.precomputeCoefficients(safeTiltVal.toExtraBands(), gainScale = 1.0)
+                        val tiltCoeffs = BiquadFilter.precomputeCoefficients(
+                            safeTiltVal.toExtraBands(currentCouplingClass),
+                            gainScale = 1.0,
+                        )
                         val combinedOther = when {
                             otherCoeffs.isEmpty() -> tiltCoeffs
                             tiltCoeffs.isEmpty() -> otherCoeffs

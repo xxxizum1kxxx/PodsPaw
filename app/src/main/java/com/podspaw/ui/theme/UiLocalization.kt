@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.podspaw.R
+import com.podspaw.audio.eq.AcousticCouplingClass
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.FilterType
 import com.podspaw.audio.eq.TargetCurve
@@ -143,8 +144,47 @@ fun TargetCurve.simpleNameRes(): Int = when (this) {
     TargetCurve.CUSTOM -> R.string.eq_preset_custom
 }
 
+@StringRes
+fun TargetCurve.displayNameRes(couplingClass: AcousticCouplingClass): Int = when (couplingClass) {
+    AcousticCouplingClass.IN_EAR_OCCLUDED -> when (this) {
+        TargetCurve.JM1_TILT -> R.string.eq_curve_ie_jm1_tilt
+        TargetCurve.JM1_NEUTRAL -> R.string.eq_curve_ie_jm1_neutral
+        TargetCurve.HARMAN_2019 -> R.string.eq_curve_ie_olive_5128
+        TargetCurve.SMOOTH_TREBLE -> R.string.eq_curve_ie_smooth
+        else -> displayNameRes()
+    }
+    AcousticCouplingClass.SEMI_OPEN_CONCHA -> when (this) {
+        TargetCurve.JM1_TILT -> R.string.eq_curve_open_balanced
+        TargetCurve.JM1_NEUTRAL -> R.string.eq_curve_open_unmasked
+        TargetCurve.HARMAN_2019 -> R.string.eq_curve_open_punch
+        TargetCurve.SMOOTH_TREBLE -> R.string.eq_curve_open_smooth
+        else -> displayNameRes()
+    }
+    AcousticCouplingClass.OVER_EAR_CIRCUMAURAL -> when (this) {
+        TargetCurve.JM1_TILT -> R.string.eq_curve_oe_jm1
+        TargetCurve.JM1_NEUTRAL -> R.string.eq_curve_oe_df
+        TargetCurve.HARMAN_2019 -> R.string.eq_curve_oe_olive_clark
+        TargetCurve.SMOOTH_TREBLE -> R.string.eq_curve_oe_smooth
+        else -> displayNameRes()
+    }
+}
+
+@StringRes
+fun AcousticCouplingClass.modelLabelRes(): Int = when (this) {
+    AcousticCouplingClass.IN_EAR_OCCLUDED -> R.string.eq_coupling_in_ear
+    AcousticCouplingClass.SEMI_OPEN_CONCHA -> R.string.eq_coupling_semi_open
+    AcousticCouplingClass.OVER_EAR_CIRCUMAURAL -> R.string.eq_coupling_over_ear
+}
+
+@Composable
+fun AcousticCouplingClass.localizedModelLabel(): String = stringResource(modelLabelRes())
+
 @Composable
 fun TargetCurve.localizedDisplayName(): String = stringResource(displayNameRes())
+
+@Composable
+fun TargetCurve.localizedDisplayName(couplingClass: AcousticCouplingClass): String =
+    stringResource(displayNameRes(couplingClass))
 
 @Composable
 fun TargetCurve.localizedSimpleName(): String = stringResource(simpleNameRes())

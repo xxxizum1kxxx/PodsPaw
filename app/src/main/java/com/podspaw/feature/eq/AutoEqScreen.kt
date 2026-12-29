@@ -127,6 +127,7 @@ import com.podspaw.ui.theme.cardContainerColor
 import com.podspaw.ui.theme.localizedDisplayName
 import com.podspaw.ui.theme.localizedFriendlyName
 import com.podspaw.ui.theme.localizedLabel
+import com.podspaw.ui.theme.localizedModelLabel
 import com.podspaw.ui.theme.localizedSimpleName
 import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.podsIsDark
@@ -160,6 +161,7 @@ internal data class EqHeroSlice(
     val activeProfile: AutoEqProfile,
     val intensityPercent: Int,
     val projectedPreampDb: Double,
+    val projectedLoudnessDeltaDb: Double,
     val tilt: PersonalTiltConfig,
 )
 
@@ -172,12 +174,17 @@ internal data class TargetCurveSlice(
 
 @Immutable
 internal data class PersonalTiltSlice(
-    val tilt: PersonalTiltConfig,
+    val bassShelfDb: Float,
+    val presenceGainDb: Float,
+    val spectralTiltDbPerOct: Float,
+    val trebleSmoothAbove8kHz: Boolean,
 )
 
 @Immutable
 internal data class IntensityAndEngineSlice(
     val intensityPercent: Int,
+    val smartHeadroom: Boolean,
+    val loudnessMatchedBypass: Boolean,
     val engineMode: EqEngineMode,
 )
 
@@ -205,6 +212,7 @@ internal fun AutoEqUiState.toEqHeroSlice(): EqHeroSlice = EqHeroSlice(
     activeProfile = activeProfile,
     intensityPercent = intensityPercent,
     projectedPreampDb = projectedPreampDb,
+    projectedLoudnessDeltaDb = projectedLoudnessDeltaDb,
     tilt = tilt,
 )
 
@@ -215,11 +223,16 @@ internal fun AutoEqUiState.toTargetCurveSlice(): TargetCurveSlice = TargetCurveS
 )
 
 internal fun AutoEqUiState.toPersonalTiltSlice(): PersonalTiltSlice = PersonalTiltSlice(
-    tilt = tilt,
+    bassShelfDb = tilt.bassShelfDb,
+    presenceGainDb = tilt.presenceGainDb,
+    spectralTiltDbPerOct = tilt.spectralTiltDbPerOct,
+    trebleSmoothAbove8kHz = tilt.trebleSmoothAbove8kHz,
 )
 
 internal fun AutoEqUiState.toIntensityAndEngineSlice(): IntensityAndEngineSlice = IntensityAndEngineSlice(
     intensityPercent = intensityPercent,
+    smartHeadroom = tilt.smartHeadroom,
+    loudnessMatchedBypass = tilt.loudnessMatchedBypass,
     engineMode = engineMode,
 )
 
@@ -968,7 +981,7 @@ private fun EqHeroCard(
     }
 
     val statusLabel = when (status) {
-        is AutoEqEngineStatus.Active -> stringResource(R.string.eq_status_active_127)
+        is AutoEqEngineStatus.Active -> eqSlice.activeProfile.couplingClass.localizedModelLabel()
         AutoEqEngineStatus.DegradedLegacyFallback -> stringResource(R.string.eq_status_degraded_legacy)
         is AutoEqEngineStatus.Standby -> if (status.otherOutput) {
             stringResource(R.string.eq_status_standby_other_output)
@@ -1039,7 +1052,10 @@ private fun EqHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f).seamText()) {
+                Column(
+                    modifier = Modifier.weight(1f).seamText(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         text = headerTitle,
                         style = MaterialTheme.typography.titleMedium,
@@ -1048,32 +1064,57 @@ private fun EqHeroCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Row(
-                        modifier = Modifier.heightIn(min = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = statusColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    AnimatedVisibility(
+                        visible = isProMode,
+                        enter = expandVertically(
+                            animationSpec = YoinMotion.fastEffectsSpec(),
+                            expandFrom = Alignment.Top,
+                        ) + fadeIn(YoinMotion.fastEffectsSpec()),
+                        exit = shrinkVertically(
+                            animationSpec = YoinMotion.fastEffectsSpec(),
+                            shrinkTowards = Alignment.Top,
+                        ) + fadeOut(YoinMotion.fastEffectsSpec()),
                     ) {
-                        AnimatedVisibility(
-                            visible = isProMode,
-                            enter = fadeIn(YoinMotion.fastEffectsSpec()) + expandHorizontally(YoinMotion.fastEffectsSpec()),
-                            exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastEffectsSpec()),
+                        val displayPreamp = if (kotlin.math.abs(eqSlice.projectedPreampDb) < 0.05) {
+                            0.0
+                        } else {
+                            eqSlice.projectedPreampDb
+                        }
+                        val displayLoudness = if (kotlin.math.abs(eqSlice.projectedLoudnessDeltaDb) < 0.05) {
+                            0.0
+                        } else {
+                            eqSlice.projectedLoudnessDeltaDb
+                        }
+                        Row(
+                            modifier = Modifier.heightIn(min = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${stringResource(R.string.eq_preamp)} ${String.format(Locale.US, "%.1f", eqSlice.projectedPreampDb)} dB",
+                                text = "${stringResource(R.string.eq_preamp)} ${String.format(Locale.US, "%.1f dB", displayPreamp)}",
                                 style = MaterialTheme.typography.bodySmall.withTabularFigures(),
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(end = 10.dp),
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${stringResource(R.string.eq_loudness)} ${String.format(Locale.US, "%+.1f LU", displayLoudness)}",
+                                style = MaterialTheme.typography.bodySmall.withTabularFigures(),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = statusColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
                 }
                 Surface(
@@ -1114,6 +1155,7 @@ private fun EqHeroCard(
                     intensityPercent = eqSlice.intensityPercent,
                     preampDb = eqSlice.projectedPreampDb,
                     tilt = eqSlice.tilt,
+                    couplingClass = eqSlice.activeProfile.couplingClass,
                     rawResponsePointsDb = eqSlice.activeProfile.rawResponsePointsDb,
                     targetResponsePointsDb = eqSlice.activeProfile.targetResponsePointsDb,
                     showRaw = effectiveShowRaw,
@@ -1423,14 +1465,14 @@ private fun TargetCurveCarousel(
                 ) {
                     val fadeSpec = YoinMotion.fastEffectsSpec<Float>()
                     AnimatedContent(
-                        targetState = curveSlice.activeProfile.targetCurve,
+                        targetState = curveSlice.activeProfile.targetCurve to curveSlice.activeProfile.couplingClass,
                         transitionSpec = {
                             fadeIn(fadeSpec) togetherWith fadeOut(fadeSpec)
                         },
                         label = "eq_target_tech_label",
-                    ) { curve ->
+                    ) { (curve, couplingClass) ->
                         Text(
-                            text = curve.localizedDisplayName(),
+                            text = curve.localizedDisplayName(couplingClass),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
                             color = scheme.onPrimaryContainer,
@@ -1546,8 +1588,7 @@ private fun PersonalTiltCard(
     onTiltGestureFinished: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tiltSlice = rememberAutoEqSlice(AutoEqUiState::toPersonalTiltSlice)
-    val tilt = tiltSlice.tilt
+    val tilt = rememberAutoEqSlice(AutoEqUiState::toPersonalTiltSlice)
     val warmth = if (kotlin.math.abs(tilt.spectralTiltDbPerOct) < 0.005f) 0f else -tilt.spectralTiltDbPerOct
     Column(modifier = modifier) {
         CalmSectionLabel(stringResource(R.string.eq_tilt_section))
@@ -1563,7 +1604,23 @@ private fun PersonalTiltCard(
                     onCoalescedTiltChange()
                 },
                 onValueChangeFinished = onTiltGestureFinished,
-                shape = groupedRowShape(0, 3),
+                shape = groupedRowShape(0, 4),
+            )
+            GroupedSliderRow(
+                title = stringResource(if (isProMode) R.string.eq_ear_gain_presence else R.string.eq_tone_presence),
+                subtitle = stringResource(
+                    if (isProMode) R.string.eq_ear_gain_presence_sub else R.string.eq_tone_presence_sub,
+                ),
+                valueLabel = String.format(Locale.US, "%+.1f dB", tilt.presenceGainDb),
+                value = tilt.presenceGainDb,
+                valueRange = -3f..3f,
+                onValueChange = { v ->
+                    val snapped = if (kotlin.math.abs(v) < 0.15f) 0f else v
+                    PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(presenceGainDb = snapped) }
+                    onCoalescedTiltChange()
+                },
+                onValueChangeFinished = onTiltGestureFinished,
+                shape = groupedRowShape(1, 4),
             )
             GroupedSliderRow(
                 title = stringResource(if (isProMode) R.string.eq_spectral_tilt else R.string.eq_tone_warmth),
@@ -1583,14 +1640,14 @@ private fun PersonalTiltCard(
                     onCoalescedTiltChange()
                 },
                 onValueChangeFinished = onTiltGestureFinished,
-                shape = groupedRowShape(1, 3),
+                shape = groupedRowShape(2, 4),
             )
             GroupedSwitchRow(
-                title = stringResource(R.string.eq_treble_guard),
+                title = stringResource(if (isProMode) R.string.eq_treble_guard_pro else R.string.eq_treble_guard),
                 subtitle = stringResource(R.string.eq_treble_guard_sub),
                 checked = tilt.trebleSmoothAbove8kHz,
                 onCheckedChange = { v -> PodsRepository.autoEq.updateTilt { it.copy(trebleSmoothAbove8kHz = v) } },
-                shape = groupedRowShape(2, 3),
+                shape = groupedRowShape(3, 4),
             )
         }
     }
@@ -1610,7 +1667,7 @@ private fun IntensityAndEngineCard(
             )
         }
     }
-    val totalRows = if (isProMode) 2 else 1
+    val totalRows = if (isProMode) 4 else 1
     Column(modifier = modifier) {
         val labelFadeSpec = YoinMotion.fastEffectsSpec<Float>()
         AnimatedContent(
@@ -1655,22 +1712,44 @@ private fun IntensityAndEngineCard(
                 shrinkTowards = Alignment.Top,
             ) + fadeOut(YoinMotion.fastEffectsSpec()),
         ) {
-            GroupedSegmentedRow(
-                title = stringResource(R.string.eq_engine_mode),
-                subtitle = stringResource(R.string.eq_engine_mode_sub),
-                options = listOf(
-                    stringResource(R.string.eq_engine_global),
-                    stringResource(R.string.eq_engine_session),
-                ),
-                selectedIndex = EqEngineMode.entries.indexOf(slice.engineMode).coerceAtLeast(0),
-                onSelect = { idx ->
-                    val mode = EqEngineMode.entries[idx]
-                    PodsRepository.autoEq.setEngineMode(mode)
-                    AppSettings.set(AppSettings.autoEqEngineMode, mode.key)
-                },
-                shape = groupedRowShape(1, 2),
+            Column(
                 modifier = Modifier.padding(top = GroupedRowGap),
-            )
+                verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
+            ) {
+                GroupedSwitchRow(
+                    title = stringResource(R.string.eq_smart_headroom),
+                    subtitle = stringResource(R.string.eq_smart_headroom_sub),
+                    checked = slice.smartHeadroom,
+                    onCheckedChange = { v ->
+                        PodsRepository.autoEq.updateTilt { it.copy(smartHeadroom = v) }
+                    },
+                    shape = groupedRowShape(1, 4),
+                )
+                GroupedSwitchRow(
+                    title = stringResource(R.string.eq_loudness_matched_bypass),
+                    subtitle = stringResource(R.string.eq_loudness_matched_bypass_sub),
+                    checked = slice.loudnessMatchedBypass,
+                    onCheckedChange = { v ->
+                        PodsRepository.autoEq.updateTilt { it.copy(loudnessMatchedBypass = v) }
+                    },
+                    shape = groupedRowShape(2, 4),
+                )
+                GroupedSegmentedRow(
+                    title = stringResource(R.string.eq_engine_mode),
+                    subtitle = stringResource(R.string.eq_engine_mode_sub),
+                    options = listOf(
+                        stringResource(R.string.eq_engine_global),
+                        stringResource(R.string.eq_engine_session),
+                    ),
+                    selectedIndex = EqEngineMode.entries.indexOf(slice.engineMode).coerceAtLeast(0),
+                    onSelect = { idx ->
+                        val mode = EqEngineMode.entries[idx]
+                        PodsRepository.autoEq.setEngineMode(mode)
+                        AppSettings.set(AppSettings.autoEqEngineMode, mode.key)
+                    },
+                    shape = groupedRowShape(3, 4),
+                )
+            }
         }
     }
 }
