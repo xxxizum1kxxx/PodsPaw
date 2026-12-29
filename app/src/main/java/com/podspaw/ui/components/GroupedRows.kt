@@ -418,6 +418,30 @@ fun GroupedSliderRow(
     enabled: Boolean = true,
     sliderModifier: Modifier = Modifier,
 ) {
+    GroupedSliderRow(title, shape, modifier, subtitle, enabled, valueLabel) {
+        Slider(
+            modifier = sliderModifier,
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = valueRange,
+            enabled = enabled,
+            colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+        )
+    }
+}
+
+/** A slider with its own inline readout can omit the trailing header label. */
+@Composable
+internal fun GroupedSliderRow(
+    title: String,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    valueLabel: String? = null,
+    slider: @Composable () -> Unit,
+) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     Surface(
@@ -452,22 +476,16 @@ fun GroupedSliderRow(
                         )
                     }
                 }
-                Text(
-                    text = valueLabel,
-                    style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.primary,
-                )
+                if (valueLabel != null) {
+                    Text(
+                        text = valueLabel,
+                        style = MaterialTheme.typography.labelLarge.withTabularFigures(),
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.primary,
+                    )
+                }
             }
-            Slider(
-                modifier = sliderModifier,
-                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-                onValueChange = onValueChange,
-                onValueChangeFinished = onValueChangeFinished,
-                valueRange = valueRange,
-                enabled = enabled,
-                colors = SliderDefaults.colors(inactiveTrackColor = scheme.surfaceContainerHighest),
-            )
+            slider()
         }
     }
 }
