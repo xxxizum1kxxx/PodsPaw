@@ -20,6 +20,8 @@ Upstream References & Derived Components
 2. Yoin (https://github.com/p2o51/Yoin)
    Author: p2o51
    Used as: Design language inspiration and motion/color/typography philosophy.
+   The tone volume slider draws on the visual design of Yoin's horizontal
+   rating, vocal level and screen corner controls (Android, f55edb7).
 
 3. PiliPaw (https://github.com/p2o51/PiliPaw)
    Author: p2o51

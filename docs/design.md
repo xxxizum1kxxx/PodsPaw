@@ -45,7 +45,8 @@ Organized as a calm 4-group hub with dedicated Level-2 sub-pages (pushed via the
   - Model-gated `Reverse Digital Crown` switch (AirPods Max).
 - **Calls & audio**:
   - **Calls & microphone** (Level-2 `CallsAndMicScreen`): call actions (answer/mute/end) and microphone side (`Automatic` / `Right` / `Left`).
-  - Coalesced `Tone volume` slider, `One-bud ANC`, `Allow Off mode`, and AirPods Pro 3 `Hearing Protection (PPE)` switches.
+  - The `Tone volume` row uses one continuous 40 dp capsule with a 48 dp touch target. The fill follows a drag directly. Taps and reported changes settle with a Yoin spring. The percentage stays at the trailing end and changes ink color where the fill crosses it. The [Pro 3 floor](bluetooth.md) appears inside the fill.
+  - `One-bud ANC`, `Allow Off mode`, and AirPods Pro 3 `Hearing Protection (PPE)` switches.
 - **Device & battery**: `Pause on sleep`, `Optimized battery charging`, `Device name` (opens `ModalBottomSheet` rename editor), and `Disconnect AirPods` (shows a toast directing users to Bluetooth settings to disconnect audio).
 
 ### Tab 2: Auto-EQ (`feature/eq`)
