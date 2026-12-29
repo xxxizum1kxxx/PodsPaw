@@ -4,8 +4,8 @@
 
 > [!IMPORTANT]
 > **AI 生成内容说明。** 本仓库绝大部分代码、DSP 数学实现、图标矢量路径、测试与文档由 AI 编码代理在仓库所有者指导下完成。
-> - 核心逻辑、127 段 RBJ 双二阶滤波投影、AACP/BLE 编解码、头部手势引擎、通知状态机、配置持久化及 Yoin 设计守卫已通过 **173/173 JVM 单元测试**、**Android Lint（`minSdk = 31`，0 个 `NewApi` 错误）**，以及完整的 **Debug 与 R8 Release APK 构建**（仅含原生 `arm64-v8a` / `armeabi-v7a` `libbluetooth_socket.so`）。
-> - **尚未在真机或 AirPods 硬件上实测。** 蓝牙 L2CAP/AACP 实机握手、`DynamicsProcessing` 音频路由及 OEM HAL 兼容性与运行时权限需在有 ADB 调试机后进一步验证。
+> - [验证结果](#验证状态)涵盖单元测试、Android 静态检查、界面预览以及两种安装包构建。
+> - [蓝牙审查报告](docs/bluetooth.md)区分了早期 Pixel 10 Pro 与 AirPods Pro 3 的实测记录，以及新版应用与虚拟耳机的测试。新版仍需连接真实 AirPods 复测。
 
 > [!NOTE]
 > **许可证与致谢。** PodsPaw 基于 **GPL-3.0**（[LICENSE](LICENSE)）开源，与上游协议参考项目 [LibrePods](https://github.com/librepods-org/librepods) 保持一致。设计语言与 UI 组件适配自 [Yoin](https://github.com/p2o51/Yoin)、[PiliPaw](https://github.com/p2o51/PiliPaw) 及 [yoin-symbols](https://github.com/p2o51/yoin-symbols)（MIT），完整声明见 [NOTICE](NOTICE)。
@@ -54,9 +54,12 @@ PodsPaw 使用 Jetpack Compose（`minSdk = 31` / Android 12，`compileSdk / targ
 3. **极简双通道通知（`notification/`）**
    - `podspaw_live_status`（`IMPORTANCE_LOW`，静默、无角标）：**仅在连接时显示**（或用户主动开启静默待机），展示设备名、聆听模式、`L / R / Case` 电量汇总、当前 Auto-EQ 标签与最多 2 个快捷按钮（`模式`、`EQ`）。
    - `podspaw_battery_alert`（`IMPORTANCE_DEFAULT`，可开关）：单次放电周期内低电量**最多提醒一次**（带回差重置）。
-   - 零 socket 失败弹窗轰炸：连接失败采用静默指数退避重试，并写入 **设置 → 诊断**（支持一键复制）。
 
-4. **无 Root 版 LibrePods 功能对齐（`protocol/`、`service/`、`feature/`）**
+4. **免 Root 蓝牙连接与控制（`protocol/`、`service/`、`feature/`）**
+   - 双耳留盒开盖时，应用先读数据。Android 可能先连音频。应用主动请求音频要等到有可靠的出盒或佩戴依据。位置不明确时，只有主动点击连接按钮才会请求音频。
+   - **数据已连接**表示应用收到了最近的电量读数或耳机的直接回复。实际声音从哪里播放由 Android 决定。读取超时后，应用会限制重试次数。可在**设置 → 诊断**查看记录。
+   - 充电盒电量变淡表示上一次读数，从采样起满 5 分钟显示短横线。带 ≈ 的电量是估算值。
+   - 关闭单耳降噪后，戴一只耳机时只能使用通透。戴上另一只耳机即可切换模式，也可以点提示里的「前往设置」定位到单耳降噪。
    - **Classic BR/EDR L2CAP**（`ClassicL2capSocketFactory`，PSM `0x1001` AACP）、流式分帧 `AacpStreamFramer`、AES-128 **`BleProximityScanner` / `BluetoothCryptography`**、**`HeadGestureEngine`**（3D 俯仰/偏航/滚转 + 点头/摇头手势）、**`EarDetectionMediaController`** 与 **`RootlessCompatibility`**。
    - **零 Xposed / 零 Root 依赖**：主动剔除了依赖 Apple VendorID 伪装或系统应用特权的功能（ATT 自定义通透、助听器与听力图、ATT 高音量降低、TiPi 多设备无缝切换及 `BLUETOOTH_PRIVILEGED`）。
    - 原生 C++ `libbluetooth_socket.so`（`arm64-v8a` / `armeabi-v7a`，仅用于进程内隐藏 API 豁免）、快捷设置降噪磁贴、控制与手势（实时头部姿态准星、按压循环模式、麦克风、AirPods Pro 3 听力保护 PPE、重命名）及诊断日志分享页。
@@ -98,7 +101,7 @@ cd PodsPaw
 | [`app/src/main/java/com/podspaw/protocol/`](app/src/main/java/com/podspaw/protocol/) | 协议层 | `AirPodsModels`、`Packets`、`AacpStreamFramer`、`BleProximityScanner`、`HeadGestureEngine`、`BluetoothAacpClient` |
 | [`app/src/main/java/com/podspaw/service/`](app/src/main/java/com/podspaw/service/) | 系统服务 | `PodsService`、`PodsQuickSettingsService`、`BootReceiver` |
 | [`app/src/main/cpp/`](app/src/main/cpp/) | 原生 JNI | `bluetooth_socket.cpp`（进程内隐藏 API 豁免） |
-| [`app/src/test/java/com/podspaw/`](app/src/test/java/com/podspaw/) | 测试 | 173 项单元测试与设计/零 Xposed 守卫 |
+| [`app/src/test/java/com/podspaw/`](app/src/test/java/com/podspaw/) | 测试 | 单元测试、蓝牙日志回放、设计与依赖检查 |
 | [`third_party/yoin-symbols/`](third_party/yoin-symbols/) | 图标 | Yoin Symbols 源码构建引入（MIT） |
 | [`docs/`](docs/design.md) | 文档 | 仅英文设计文档（`design.md`）、`AGENT_BRIEF.md` 与预览图（`docs/media/`） |
 
@@ -110,15 +113,17 @@ cd PodsPaw
 
 | 检查项 | 结果 |
 | --- | --- |
-| JVM 单元测试与设计守卫 | **173 通过，0 失败**（含 `PawGuardrailTest` 零 Xposed 守卫、`AacpFramerAndPacketsTest`、`AirPodsProtocolTest`、`AutoEqControllerTest`、`BiquadAndAutoEqTest`、`BleProximityAndHeadTest`、`CapabilityGatingTest`、`ConnectionLifecycleTest`、`EqProfileStoreAndTiltTest`、`NotificationStateMachineTest`、`PodsRepositoryWiringTest`、`StateSliceSelectorsTest`） |
-| Android Lint（`minSdk = 31`） | **0 错误**（无 `NewApi` 错误） |
-| Debug / Release 构建 | 均成功生成，仅含原生 `arm64-v8a` / `armeabi-v7a` `libbluetooth_socket.so`（无 Xposed 元数据或 hook 库） |
-| 视觉界面检查 | 自适应图标预览表 + Compose Preview 渲染图已人工复核 |
+| JVM 单元测试与设计检查 | **658 项通过，0 项失败，0 项跳过**，包括 [Pixel 日志回放](app/src/test/java/com/podspaw/PixelReplayTest.kt)、[充电盒时序](app/src/test/java/com/podspaw/CaseLatencyTest.kt)和[设计检查](app/src/test/java/com/podspaw/PawGuardrailTest.kt) |
+| Android Lint（`minSdk = 31`） | **0 个错误**，其中 `NewApi` 错误为 0，另有 83 个警告 |
+| 调试版与 R8 压缩版构建 | 均构建成功，包含 `arm64-v8a` 和 `armeabi-v7a` 版本的 `libbluetooth_socket.so`。两种构建均使用本地调试签名。 |
+| 界面检查 | 已检查受影响的 Compose 预览图及部分模拟器界面。 |
+| Android 12、16、17 模拟器 | [虚拟耳机蓝牙场景及测试结果](docs/bluetooth.md#virtual-bluetooth-checks) |
 
-### 待真机 ADB 验证项
-- 在支持的无 Root ROM（Android 17+ / Pixel 16 QPR3 / ColorOS 16+）与真实 AirPods Pro 2 / Pro 3 上的蓝牙 L2CAP/AACP 握手、电量/入耳检测上报与降噪切换。
+### 待真机验证项
+
+- 按[真机复测清单](docs/bluetooth.md#next-device-run)优先验证 Pixel 10 Pro 与 AirPods Pro 3，逐项核实数据连接、电量精度、佩戴状态、音频输出与实际听感。
 - `DynamicsProcessing` 实际音频路由与 OEM HAL 兼容性（全局 / 按会话模式、扬声器自动旁通）。
-- 通知栏渲染与快捷按钮（`模式` / `EQ`）、快捷设置磁贴及 Android 12–16 运行时权限。
+- 真机上的通知栏显示与快捷按钮（`模式` / `EQ`）、快捷设置磁贴及权限变化。
 
 ## 相关项目与致谢
 
