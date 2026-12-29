@@ -456,6 +456,46 @@ class ListeningConfirmationTest {
         fresh()
     }
 
+    @Test fun aFreshSingleEarOffReportReflectsTheStemWithoutUnlockingCommands() = trial {
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
+        repo.updateEarDetection(single.copy(leftInCase = false))
+        report(OFF)
+        advanceTimeBy(151)
+        assertEquals(OFF, state.dashboardMode)
+        assertEquals(OFF, state.visibleMode)
+        repo.updateEarDetection(single)
+        assertEquals(OFF, state.visibleMode)
+        for (mode in listOf(OFF, ANC, ADAPTIVE)) repo.setListeningMode(mode)
+        repo.cycleListeningMode()
+        assertTrue(checks.isEmpty())
+        report(TRANSPARENCY)
+        advanceTimeBy(151)
+        assertEquals(TRANSPARENCY, state.visibleMode)
+        assertFalse(sync.singleEarOffReported)
+    }
+
+    @Test fun offMustBeReportedAfterRemovalAndCannotFollowTheOtherListener() = trial {
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
+        report(OFF)
+        repo.updateEarDetection(single)
+        advanceTimeBy(151)
+        assertEquals(TRANSPARENCY, state.visibleMode)
+        report(OFF)
+        advanceTimeBy(151)
+        assertEquals(OFF, state.visibleMode)
+        repo.updateEarDetection(EarDetectionState(leftInEar = true, rightInCase = true))
+        assertEquals(TRANSPARENCY, state.visibleMode)
+        report(OFF)
+        repo.updateEarDetection(both)
+        repo.updateEarDetection(single)
+        advanceTimeBy(151)
+        assertEquals(TRANSPARENCY, state.visibleMode)
+        report(OFF)
+        advanceTimeBy(151)
+        repo.finishReading("A", false)
+        assertFalse(sync.singleEarOffReported)
+    }
+
     @Test fun permissionLossDisablesAncImmediatelyEvenBeforeTheToggleEcho() = trial {
         repo.updateEarDetection(single)
         repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(1))

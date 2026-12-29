@@ -50,10 +50,10 @@
     <string name="mode_adaptive">Adaptive</string>
     <string name="mode_anc">Noise Cancellation</string>
     <string name="anc_wear_required">Put in your AirPods to change listening modes.</string>
-    <string name="anc_one_bud_disabled">Only Transparency is available with one AirPod. Wear both AirPods or turn on ANC with one bud to switch modes.</string>
+    <string name="anc_one_bud_disabled">Wear both AirPods or turn on ANC with one bud to use Noise Cancellation or Adaptive Audio.</string>
     <string name="anc_checking">Wear both AirPods or check the single-bud setting in Device controls.</string>
     <string name="anc_open_controls">Settings</string>
-    <string name="anc_transparency_only">Transparency only</string>
+    <string name="anc_single_restricted">Limited modes with one AirPod</string>
     <string name="anc_switch_hint">Wear both AirPods or turn on ANC with one bud.</string>
     <string name="listening_failed">Not applied</string>
     <string name="listening_failure_hint">Could not switch modes. Try again.</string>

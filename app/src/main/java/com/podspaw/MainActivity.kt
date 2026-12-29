@@ -795,6 +795,18 @@ private fun DashboardUnwornPreview() {
     )
 }
 
+@Preview(name = "Single ear Off report", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun DashboardSingleOffPreview() {
+    PreviewShell(
+        singleBudSample().copy(
+            listeningMode = ListeningMode.OFF,
+            listeningSync = ListeningSync(oneBudKnown = true, modeKnown = true, singleEarOffReported = true),
+        ),
+        dark = false,
+    )
+}
+
 @Preview(name = "Single ear", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun DashboardSingleEarPreview() {

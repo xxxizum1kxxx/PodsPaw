@@ -50,10 +50,10 @@
     <string name="mode_adaptive">自适应</string>
     <string name="mode_anc">降噪</string>
     <string name="anc_wear_required">请戴上耳机后再切换聆听模式。</string>
-    <string name="anc_one_bud_disabled">单耳降噪已关闭，戴一只耳机时只能使用通透。戴上另一只耳机或开启单耳降噪即可切换。</string>
+    <string name="anc_one_bud_disabled">戴上另一只耳机或开启单耳降噪后，即可使用降噪和自适应。</string>
     <string name="anc_checking">请佩戴双耳，或前往设备控制确认单耳降噪设置。</string>
     <string name="anc_open_controls">前往设置</string>
-    <string name="anc_transparency_only">单耳仅支持通透</string>
+    <string name="anc_single_restricted">单耳佩戴时，部分模式受限</string>
     <string name="anc_switch_hint">戴上另一只耳机，或开启单耳降噪。</string>
     <string name="listening_failed">未切换</string>
     <string name="listening_failure_hint">未切换到所选模式，请重试。</string>

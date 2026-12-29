@@ -121,7 +121,7 @@ internal fun ModeHintBanner(visible: Boolean, reason: AncRestriction, onOpenCont
             ) {
                 if (reason != AncRestriction.WEAR_REQUIRED) {
                     Text(
-                        stringResource(R.string.anc_transparency_only),
+                        stringResource(R.string.anc_single_restricted),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,

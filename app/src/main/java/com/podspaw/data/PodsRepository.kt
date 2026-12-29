@@ -79,6 +79,7 @@ object PodsRepository {
     private var readGeneration = 0L
     @Volatile private var modeRequest: ListeningRequest<ListeningMode>? = null
     private var stereoReport = false
+    private var singleOffReport = false
     @Volatile private var settingRequest: ListeningRequest<Boolean>? = null
 
     internal var expiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -197,6 +198,7 @@ object PodsRepository {
         readerModels = ReaderModels()
         readGeneration = 0L
         stereoReport = false
+        singleOffReport = false
         modeRequest?.cancel()
         settingRequest?.cancel()
         modeRequest = null
@@ -242,12 +244,16 @@ object PodsRepository {
             if (!current.aacpConnected || current.previewDemoMode) return
             DiagnosticsLog.log("Listening", "Reported $mode pending=${current.listeningSync.pendingMode}")
             stereoReport = current.wearingBoth || current.isConfirmedMax
+            // Check wear at receipt. A stereo reply can settle after the listener removes a bud.
+            singleOffReport = mode == ListeningMode.OFF && current.singleListener
             val request = modeRequest
             if (request != null) {
                 request.report(mode)
             } else if (!current.listeningSync.modeKnown || current.previewDemoMode) {
                 publishMode(mode, null)
-            } else if (mode != current.listeningMode || current.listeningSync.modeIssue != null) {
+            } else if (mode != current.listeningMode || current.listeningSync.modeIssue != null ||
+                singleOffReport && !current.listeningSync.singleEarOffReported
+            ) {
                 modeRequest = ListeningRequest<ListeningMode>(null, listeningScope, ::settleMode).also { it.report(mode) }
             } else {
                 rememberStereoMode(current, mode)
@@ -307,6 +313,8 @@ object PodsRepository {
                 listeningMode = report ?: it.listeningMode,
                 listeningSync = sync.copy(
                     pendingMode = null, modeKnown = report != null || sync.modeKnown, modeIssue = issue,
+                    singleEarOffReported = if (report == null) sync.singleEarOffReported
+                        else report == ListeningMode.OFF && singleOffReport && it.singleListener,
                 ),
             )
         }
@@ -330,6 +338,7 @@ object PodsRepository {
     /** Invalidate the request object itself so a later recovery cannot revive a queued write. */
     private fun revalidateCommands(before: PodsUiState) {
         val current = state.value
+        if (!current.sameSingleListener(before)) singleOffReport = false
         val sessionChanged = before.links.sessionId != current.links.sessionId
         if (sessionChanged || before.isConnected && !current.isConnected) {
             // The same reader can keep receiving data. Retire only work that hasn't reached the
@@ -1383,7 +1392,7 @@ object PodsRepository {
         syncMedia(before)
         if (position != before.links.position || before.caseAtRest != state.value.caseAtRest ||
             before.ancRestriction != state.value.ancRestriction || before.chargingDisplayChanged(state.value) ||
-            before.listeningSync.modeIssue != state.value.listeningSync.modeIssue
+            before.listeningSync.modeIssue != state.value.listeningSync.modeIssue || before.visibleMode != state.value.visibleMode
         ) notifyObserver()
     }
 

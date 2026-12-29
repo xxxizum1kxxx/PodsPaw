@@ -18,6 +18,8 @@ data class ListeningSync(
     val modeIssue: ListeningIssue? = null,
     val oneBudIssue: ListeningIssue? = null,
     val previousStereoMode: ListeningMode? = null,
+    // A single-ear accessory reply can change the display without granting new controls.
+    val singleEarOffReported: Boolean = false,
 ) {
     // An unanswered request leaves the last reported mode in place on every surface.
     internal val modeFailed: Boolean get() = modeIssue == ListeningIssue.FAILED
@@ -29,11 +31,16 @@ enum class ListeningIssue { FAILED, UNCONFIRMED }
  * and pending operations separate from the outcome of an earlier tap. */
 internal fun PodsUiState.withCurrentListeningFeedback(previous: PodsUiState): PodsUiState {
     val sync = listeningSync
-    if (sync.modeIssue == null && sync.oneBudIssue == null) return this
+    if (sync.modeIssue == null && sync.oneBudIssue == null && !sync.singleEarOffReported) return this
     val ended = !isConnected || previous.controlSession != controlSession || previous.model != model
     val wearChanged = previous.earDetection != earDetection || previous.ancRestriction != ancRestriction
-    if (!ended && (!wearChanged || sync.modeIssue == null)) return this
-    return copy(listeningSync = sync.copy(modeIssue = null, oneBudIssue = sync.oneBudIssue.takeUnless { ended }))
+    val keepOff = sync.singleEarOffReported && !ended && sameSingleListener(previous)
+    if (!ended && (!wearChanged || sync.modeIssue == null) && keepOff == sync.singleEarOffReported) return this
+    return copy(listeningSync = sync.copy(
+        modeIssue = sync.modeIssue.takeUnless { ended || wearChanged },
+        oneBudIssue = sync.oneBudIssue.takeUnless { ended },
+        singleEarOffReported = keepOff,
+    ))
 }
 
 enum class AncRestriction {
@@ -49,6 +56,12 @@ enum class AncRestriction {
 private val EarDetectionState.wearingLeft get() = leftKnown && leftInEar && !leftInCase
 private val EarDetectionState.wearingRight get() = rightKnown && rightInEar && !rightInCase
 internal val PodsUiState.wearingBoth get() = earDetection.wearingLeft && earDetection.wearingRight
+internal val PodsUiState.singleListener: Boolean
+    get() = isConnected && earDetection.sidesAssigned && (earDetection.wearingLeft xor earDetection.wearingRight)
+
+internal fun PodsUiState.sameSingleListener(previous: PodsUiState): Boolean =
+    singleListener && previous.singleListener && earDetection.wearingLeft == previous.earDetection.wearingLeft &&
+        deviceAddress == previous.deviceAddress && controlSession == previous.controlSession && model == previous.model
 internal val PodsUiState.supportsOneBudSetting: Boolean
     get() = Capability.LISTENING_MODE in model.capabilities && model.formFactor != AirPodsFormFactor.MAX
 
@@ -111,7 +124,11 @@ internal val PodsUiState.visibleMode: ListeningMode?
     get() {
         if (!listeningSync.modeKnown || Capability.LISTENING_MODE !in model.capabilities) return null
         val restriction = ancRestriction
-        if (restriction == AncRestriction.ONE_BUD_DISABLED) return ListeningMode.TRANSPARENCY
+        if (restriction == AncRestriction.ONE_BUD_DISABLED) {
+            return if (listeningMode == ListeningMode.OFF && singleListener && listeningSync.singleEarOffReported) {
+                ListeningMode.OFF
+            } else ListeningMode.TRANSPARENCY
+        }
         // A real Off report remains displayable even when new Off requests are disabled.
         return listeningMode.takeIf { modelSupportsMode(it) && restriction?.blocks(it) != true }
     }
