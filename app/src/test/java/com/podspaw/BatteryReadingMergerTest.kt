@@ -12,6 +12,50 @@ class BatteryReadingMergerTest {
     private val merger = BatteryReadingMerger()
     private val box = BatteryReading(CASE, 72, CHARGING)
 
+    @Test fun relayCannotOverrideADockedReadingInEitherDirectionOrRefreshItsHistory() {
+        for ((level, relayed) in listOf(61 to 60, 50 to 51)) {
+            val history = BatteryReadingMerger()
+            val docked = box.copy(level = level)
+            history.record(docked, PRECISE, 100, fromDockedBud = true)
+            val other = box.copy(level = relayed, status = NOT_CHARGING)
+            history.record(other, PRECISE, 100)
+            history.record(other, PRECISE, 1_490)
+            history.record(other, COARSE, 3_100)
+            assertEquals(docked, history.reading(CASE, 3_100))
+            assertEquals(30_100L, history.nextChange(3_100))
+            assertTrue(history.reading(CASE, 30_099).isCharging)
+            val old = history.reading(CASE, 30_100)
+            assertEquals(level, old.level)
+            assertTrue(old.historical)
+            assertFalse(old.isCharging)
+            assertFalse(history.reading(CASE, 300_100).isAvailable)
+        }
+    }
+
+    @Test fun newerDockedAndDirectValuesStillWinAndRelayCanTakeOverAfterTheGracePeriod() {
+        merger.record(box, PRECISE, 100, fromDockedBud = true)
+        val updated = box.copy(level = 73, status = NOT_CHARGING)
+        merger.record(updated, PRECISE, 200, fromDockedBud = true)
+        assertEquals(updated, merger.reading(CASE, 200))
+        merger.record(box, DIRECT, 250)
+        assertEquals(box, merger.reading(CASE, 250))
+        merger.endDirect()
+        merger.record(box, PRECISE, 3_200)
+        assertEquals(updated, merger.reading(CASE, 3_200))
+        merger.record(box, PRECISE, 3_201)
+        assertEquals(box, merger.reading(CASE, 3_201))
+    }
+
+    @Test fun approximateDockedReportProtectsOnlyAgainstApproximateRelays() {
+        merger.record(box.copy(level = 70), COARSE, 100, fromDockedBud = true)
+        merger.record(box.copy(level = 60), COARSE, 101)
+        val approximate = merger.reading(CASE, 101)
+        assertTrue(approximate.approximate)
+        assertEquals(70, approximate.level)
+        merger.record(box, PRECISE, 102)
+        assertEquals(box, merger.reading(CASE, 102))
+    }
+
     @Test fun sameMillisecondPrecisionDoesNotDependOnArrivalOrderOrExpiry() {
         for (order in listOf(listOf(DIRECT, PRECISE, COARSE), listOf(COARSE, PRECISE, DIRECT))) {
             val history = BatteryReadingMerger()

@@ -5,6 +5,7 @@ import com.podspaw.data.PodsUiState
 import com.podspaw.protocol.BatteryComponent
 import com.podspaw.protocol.BatteryReading
 import com.podspaw.protocol.BatteryStatus
+import com.podspaw.protocol.BleProximityStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -60,6 +61,30 @@ class BatteryExpiryTest {
             repo.suspendedMs = suspended
             repo.expiryScope = originalScope
         }
+    }
+
+    @Test fun alternatingTransmittersCanUpdateBudsWithoutExtendingCaseFreshness() = virtualTime {
+        advanceTimeBy(1_000)
+        val docked = BleProximityStatus(
+            "A", "AirPods Pro 3", 85, 87, 61,
+            leftCharging = true, rightCharging = false, caseCharging = true,
+            leftInEar = false, rightInEar = true, lidOpen = false, exactPrecision = true, sampleMs = currentTime,
+        )
+        repo.onBleProximityUpdate(docked, discover = true)
+        advanceTimeBy(1_390)
+        repo.onBleProximityUpdate(docked.copy(
+            rightBattery = 86, caseBattery = 60, caseCharging = false, lidReliable = false, sampleMs = currentTime,
+        ))
+        assertEquals(86, repo.state.value.rightBattery.level)
+        assertEquals(61, repo.state.value.caseBattery.level)
+        assertTrue(repo.state.value.caseBattery.isCharging)
+        advanceTimeBy(28_610)
+        runCurrent()
+        assertTrue(repo.state.value.caseBattery.historical)
+        assertFalse(repo.state.value.caseBattery.isCharging)
+        advanceTimeBy(270_000)
+        runCurrent()
+        assertFalse(repo.state.value.caseBattery.isAvailable)
     }
 
     @Test fun repeatedReportsUseOneTimerAndExpireFromTheLastSample() = virtualTime {

@@ -8,7 +8,12 @@ import com.podspaw.protocol.BatteryStatus
 /** Owned by one paired device. Time is elapsed since boot, including sleep. */
 internal class BatteryReadingMerger {
     enum class Source { COARSE, PRECISE, DIRECT }
-    private data class Sample(val reading: BatteryReading, val time: Long, val source: Source)
+    private data class Sample(
+        val reading: BatteryReading,
+        val time: Long,
+        val source: Source,
+        val fromDockedBud: Boolean = false,
+    )
 
     // One bounded slot per component and source. Avoid rebuilding maps and filtered lists
     // for every advertisement while a case is open.
@@ -47,17 +52,26 @@ internal class BatteryReadingMerger {
         )
     }
 
-    fun record(reading: BatteryReading, source: Source, time: Long) {
+    fun record(reading: BatteryReading, source: Source, time: Long, fromDockedBud: Boolean = false) {
         val part = reading.component
         val key = slot(part, source)
         if (reading.historical || reading.fallback || time < 0 || time < observed[key]) return
         if (reading.status != BatteryStatus.DISCONNECTED && !reading.isAvailable) return
+        // One bud can relay an older case value while the other measures it in the dock.
+        // Reject the whole relay sample so it cannot change the badge or extend history.
+        if (part == CASE && source != Source.DIRECT && !fromDockedBud && reading.isAvailable) {
+            fun recentDocked(precision: Source): Boolean {
+                val docked = samples[slot(CASE, precision)] ?: return false
+                return docked.fromDockedBud && time - docked.time in 0..SOURCE_GRACE_MS
+            }
+            if (recentDocked(Source.PRECISE) || source == Source.COARSE && recentDocked(Source.COARSE)) return
+        }
         observed[key] = time
         if (!reading.isAvailable) {
             retire(key)
             return
         }
-        val sample = Sample(reading.copy(approximate = source == Source.COARSE), time, source)
+        val sample = Sample(reading.copy(approximate = source == Source.COARSE), time, source, fromDockedBud)
         samples[key] = sample
         val previous = lastCase
         if (part == CASE && (previous == null || time > previous.time ||
@@ -73,7 +87,7 @@ internal class BatteryReadingMerger {
         }
         val direct = fresh(Source.DIRECT)
         val precise = fresh(Source.PRECISE)
-        if (direct != null && (precise == null || precise.time - direct.time <= 3_000L)) return direct
+        if (direct != null && (precise == null || precise.time - direct.time <= SOURCE_GRACE_MS)) return direct
         return precise ?: fresh(Source.COARSE)
     }
 
@@ -120,6 +134,7 @@ internal class BatteryReadingMerger {
     private fun lifetime(part: BatteryComponent) = if (part == CASE) LIVE_MS else HIDE_MS
 
     companion object {
+        private const val SOURCE_GRACE_MS = 3_000L
         private const val LIVE_MS = 30_000L
         const val HIDE_MS = 300_000L
     }

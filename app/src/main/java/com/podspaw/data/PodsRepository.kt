@@ -1155,7 +1155,10 @@ object PodsRepository {
         fun add(component: BatteryComponent, level: Int?, charging: Boolean) {
             if (level == null) return
             val state = if (charging) BatteryStatus.CHARGING else BatteryStatus.NOT_CHARGING
-            batteries.record(BatteryReading(component, level, state), source, status.sampleMs ?: now)
+            batteries.record(
+                BatteryReading(component, level, state), source, status.sampleMs ?: now,
+                fromDockedBud = component == BatteryComponent.CASE && known,
+            )
         }
         // Keep a matched headset reading labelled through reader teardown. The shared
         // left slot is storage only and cannot authorize a Max route or crown command.
