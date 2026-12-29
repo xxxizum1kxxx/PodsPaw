@@ -1018,6 +1018,9 @@ class PodsService : Service() {
         bluetoothCoordinator = BluetoothEventCoordinator(
             isAutoConnectEnabled = ::enabled,
             onProfilesChanged = ::profilesChanged,
+            mayRefreshExistingLink = { address ->
+                session.mayRefreshRead(address, PodsRepository.state.value.links, SystemClock.elapsedRealtime())
+            },
             onConnectDevice = { address -> resolveDevice(address)?.let { readDevice(it, silent = true) } },
             onSilentProbeDevice = { address ->
                 resolveDevice(address)?.let { readDevice(it, silent = true, presence = true) }

@@ -31,6 +31,7 @@ class BluetoothEventCoordinator(
     private val onDisconnectDevice: (address: String?) -> Unit,
     private val onQueryActiveProfiles: () -> Unit,
     private val onProfilesChanged: ((String, Set<Int>) -> Unit)? = null,
+    private val mayRefreshExistingLink: (String) -> Boolean = { true },
 ) {
     private val connectedProfilesByAddress = HashMap<String, MutableSet<Int>>()
 
@@ -57,7 +58,8 @@ class BluetoothEventCoordinator(
         if (connectedProfilesByAddress[norm].isNullOrEmpty()) {
             onSilentProbeDevice(candidate.address)
             onQueryActiveProfiles()
-        } else {
+        } else if (mayRefreshExistingLink(candidate.address)) {
+            // The manifest receiver can forward a profile event already seen by the service.
             onConnectDevice(candidate.address)
         }
         return true
@@ -79,9 +81,12 @@ class BluetoothEventCoordinator(
                 val activeReader = norm.equals(activeAttemptAddress, true) && norm.equals(connectedAddress, true)
                 if (!automatic && (!activeReader || onProfilesChanged == null)) return false
                 if (!accepts(candidate)) return false
-                connectedProfilesByAddress.getOrPut(norm) { mutableSetOf() }.add(profile)
-                onProfilesChanged?.invoke(candidate.address, connectedProfilesByAddress[norm].orEmpty().toSet())
-                if (automatic) onConnectDevice(candidate.address)
+                val profiles = connectedProfilesByAddress.getOrPut(norm) { mutableSetOf() }
+                val added = profiles.add(profile)
+                onProfilesChanged?.invoke(candidate.address, profiles.toSet())
+                if (automatic && (added || mayRefreshExistingLink(candidate.address))) {
+                    onConnectDevice(candidate.address)
+                }
                 true
             }
             BluetoothProfile.STATE_DISCONNECTED -> {

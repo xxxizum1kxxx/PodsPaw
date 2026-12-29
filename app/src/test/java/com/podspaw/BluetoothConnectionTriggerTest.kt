@@ -8,6 +8,7 @@ import com.podspaw.protocol.BluetoothAacpClient
 import com.podspaw.protocol.BluetoothDeviceCandidate
 import com.podspaw.protocol.BluetoothEventCoordinator
 import com.podspaw.protocol.BoundedConnectionRunner
+import com.podspaw.protocol.ProximityReads
 import com.podspaw.protocol.isClassicAcl
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -58,6 +59,50 @@ class BluetoothConnectionTriggerTest {
             BluetoothProfile.A2DP, BluetoothProfile.STATE_DISCONNECTED, a, connectedAddress = "A",
         ))
         assertTrue(observations.last().isEmpty())
+    }
+
+    @Test
+    fun repeatedProfileBroadcastsAndTheirForwardedWakesRespectTheSameReadLimit() {
+        val reads = ProximityReads()
+        var now = 1_000L
+        val requests = mutableListOf<String>()
+        val links = mutableListOf<Set<Int>>()
+        val coordinator = BluetoothEventCoordinator(
+            isAutoConnectEnabled = { true }, onConnectDevice = { requests.add("read") },
+            onSilentProbeDevice = { requests.add("probe") },
+            onDisconnectDevice = {}, onQueryActiveProfiles = {},
+            onProfilesChanged = { _, profiles -> links.add(profiles) },
+            mayRefreshExistingLink = { reads.allowsRefresh(now) },
+        )
+        val pair = BluetoothDeviceCandidate("A", "AirPods", null)
+        fun connected(profile: Int) {
+            assertTrue(coordinator.onAudioProfileConnectionStateChanged(
+                profile, BluetoothProfile.STATE_CONNECTED, pair,
+            ))
+        }
+        connected(BluetoothProfile.A2DP)
+        for (end in listOf(9_000L, 18_000L, 29_000L)) {
+            reads.started(end - 8_000)
+            reads.ended(end)
+            now = end + 100
+            connected(BluetoothProfile.A2DP)
+            assertTrue(coordinator.onAclConnected(pair))
+        }
+        now = 33_000L
+        connected(BluetoothProfile.A2DP)
+        assertTrue(coordinator.onAclConnected(pair))
+        assertEquals(listOf("read"), requests)
+        assertEquals(5, links.size)
+        // A new calls connection, a genuinely reconnected profile and a fresh classic link
+        // after disconnection can all recover without waiting for another screen visit.
+        connected(BluetoothProfile.HEADSET)
+        connected(BluetoothProfile.HEADSET)
+        assertEquals(setOf(BluetoothProfile.HEADSET, BluetoothProfile.A2DP), links.last())
+        coordinator.onProfileAbsent("A", BluetoothProfile.A2DP)
+        connected(BluetoothProfile.A2DP)
+        assertTrue(coordinator.onAclDisconnected("A", "A", null))
+        assertTrue(coordinator.onAclConnected(pair))
+        assertEquals(listOf("read", "read", "read", "probe"), requests)
     }
 
     @Test
