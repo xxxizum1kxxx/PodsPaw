@@ -35,6 +35,8 @@ data class BleProximityStatus(
     val lidReliable: Boolean = true,
     val sampleMs: Long? = runCatching { android.os.SystemClock.elapsedRealtime() }.getOrNull(),
     val delayed: Boolean = false,
+    // Only decoded advertisements carry an order. Other callers already supply physical sides.
+    internal val reversedWearBits: Boolean? = null,
 ) {
     val hasLiveReading: Boolean
         get() = leftBattery != null || rightBattery != null || (caseBattery != null && !caseFromCache)
@@ -83,9 +85,12 @@ object AppleProximityDecoder {
 
         val primaryLeft = ((status shr 5) and 0x01) == 1
         val thisInCase = ((status shr 6) and 0x01) == 1
-        val xorFactor = primaryLeft xor thisInCase
-        val leftInEar = if (xorFactor) (status and 0x08) != 0 else (status and 0x02) != 0
-        val rightInEar = if (xorFactor) (status and 0x02) != 0 else (status and 0x08) != 0
+        // Pixel captures paired with direct positions reverse the two wear bits on these
+        // products. The primary, battery order and charging flags are independent of wear.
+        val reversedWear = modelId == 0x2720 || modelId == 0x1B20
+        val leftUsesBit3 = primaryLeft xor thisInCase xor reversedWear
+        val leftInEar = (status and (if (leftUsesBit3) 0x08 else 0x02)) != 0
+        val rightInEar = (status and (if (leftUsesBit3) 0x02 else 0x08)) != 0
         val flipped = !primaryLeft
 
         val decrypted = encKey?.let {
@@ -111,6 +116,7 @@ object AppleProximityDecoder {
                 caseCharging = caseLevel != null && (cByte and 0x80) != 0,
                 leftInEar = leftInEar,
                 rightInEar = rightInEar,
+                reversedWearBits = reversedWear,
                 lidReliable = thisInCase,
                 lidOpen = lidOpen,
                 exactPrecision = true,
@@ -146,6 +152,7 @@ object AppleProximityDecoder {
             caseCharging = caseBattery != null && (flags and 0x04) != 0,
             leftInEar = leftInEar,
             rightInEar = rightInEar,
+            reversedWearBits = reversedWear,
             lidReliable = thisInCase,
             lidOpen = lidOpen,
             exactPrecision = false,
@@ -159,7 +166,14 @@ object AppleProximityDecoder {
  * A recognized advertisement may narrow this observation but cannot grant product authority.
  */
 internal fun BleProximityStatus.forProduct(product: AirPodsModelSpec?): BleProximityStatus {
-    if ((product ?: advertisedModel(modelName))?.formFactor != AirPodsFormFactor.MAX) return this
+    if ((product ?: advertisedModel(modelName))?.formFactor != AirPodsFormFactor.MAX) {
+        // Direct or paired model evidence can supersede the advertising ID. Resolve once,
+        // since the service and the repository both normalize incoming observations.
+        if (product == null || reversedWearBits == null || leftInEar == rightInEar) return this
+        val reversed = product.id == AirPodsModels.AirPodsPro3.id || product.id == AirPodsModels.AirPods4ANC.id
+        if (reversed == reversedWearBits) return this
+        return copy(leftInEar = rightInEar, rightInEar = leftInEar, reversedWearBits = null)
+    }
     if (rightBattery == null && caseBattery == null && !rightCharging && !caseCharging &&
         !lidReliable && !lidOpen && !leftInEar && !rightInEar && !caseFromCache
     ) return this
@@ -460,7 +474,7 @@ class BleProximityScanner(
             val summary = "L=$leftBattery(c=$leftCharging) R=$rightBattery(c=$rightCharging) " +
                 "C=$caseBattery(c=$caseCharging,cache=$caseFromCache) inEar=$leftInEar/$rightInEar " +
                 "delayed=$delayed lid=${lidOpen.takeIf { lidReliable }} exact=$exactPrecision"
-            DiagnosticsLog.log("BLE", "ADV $address $summary ageMs=$age")
+            DiagnosticsLog.log("BLE", "ADV $address $summary ageMs=$age hint=$modelName")
         }
     }
 

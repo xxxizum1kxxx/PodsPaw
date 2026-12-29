@@ -1,6 +1,7 @@
 package com.podspaw
 
 import com.podspaw.protocol.AacpOpcodes
+import com.podspaw.protocol.AirPodsModels
 import com.podspaw.protocol.AppleProximityDecoder
 import com.podspaw.protocol.BluetoothCryptography
 import com.podspaw.protocol.HeadGesture
@@ -9,6 +10,7 @@ import com.podspaw.protocol.RomCompatibilityReason
 import com.podspaw.protocol.RootlessCompatibility
 import com.podspaw.protocol.atDelivery
 import com.podspaw.protocol.BluetoothSession
+import com.podspaw.protocol.forProduct
 import com.podspaw.protocol.proximitySampleMs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -117,6 +119,60 @@ class BleProximityAndHeadTest {
         assertFalse(status.exactPrecision)
     }
 
+    private fun sideReport(product: Int, flags: Int) = requireNotNull(
+        AppleProximityDecoder.decode("A", ByteArray(27).apply {
+            this[0] = 7
+            this[1] = 0x19
+            this[3] = product.toByte()
+            this[4] = 0x20
+            this[5] = flags.toByte()
+            // Fixed physical levels (90 left, 70 right) and left charging.
+            this[6] = (if (flags and 0x20 != 0) 0x79 else 0x97).toByte()
+            this[7] = (if (flags and 0x20 != 0) 0x16 else 0x26).toByte()
+        }),
+    )
+
+    @Test fun singleEarOrderFollowsTheMeasuredProductWithoutSwappingBatteryFields() {
+        for (product in listOf(0x27, 0x1B)) {
+            // Either primary can transmit. Inside and outside reports use opposite bit order.
+            for (flags in listOf(0x02, 0x28, 0x48, 0x62)) {
+                val right = sideReport(product, flags)
+                assertTrue(right.rightInEar && !right.leftInEar)
+                assertEquals(90, right.leftBattery)
+                assertEquals(70, right.rightBattery)
+                assertTrue(right.leftCharging && !right.rightCharging)
+                assertEquals(flags and 0x40 != 0, right.lidReliable)
+                val left = sideReport(product, flags xor 0x0a)
+                assertTrue(left.leftInEar && !left.rightInEar)
+                assertTrue(left.leftCharging && !left.rightCharging)
+            }
+            val both = sideReport(product, 0x0a)
+            assertTrue(both.leftInEar && both.rightInEar)
+            val neither = sideReport(product, 0x00)
+            assertFalse(neither.leftInEar || neither.rightInEar)
+        }
+        for (product in listOf(0x24, 0x19, 0x00)) {
+            val unchanged = sideReport(product, 0x02)
+            assertTrue(unchanged.leftInEar && !unchanged.rightInEar)
+        }
+    }
+
+    @Test fun pairedProductCorrectsAnAmbiguousWearHintOnceAndStillNeedsTwoLiveSamples() {
+        val session = BluetoothSession().apply { begin("A") }
+        val first = sideReport(0x00, 0x02).copy(sampleMs = 1_000)
+        val right = first.forProduct(AirPodsModels.AirPodsPro3)
+        assertTrue(right.rightInEar && !right.leftInEar)
+        assertEquals(right, right.forProduct(AirPodsModels.AirPodsPro3))
+        assertEquals(right, first.forProduct(AirPodsModels.AirPods4ANC))
+        assertFalse(session.observeWear(right, 1_002))
+        assertFalse(session.observeWear(right, 1_060))
+        assertTrue(session.observeWear(right.copy(sampleMs = 1_075), 1_080))
+        val olderPair = sideReport(0x27, 0x02).forProduct(AirPodsModels.AirPodsPro2USBC)
+        assertTrue(olderPair.leftInEar && !olderPair.rightInEar)
+        val late = first.atDelivery(4_501)!!.forProduct(AirPodsModels.AirPodsPro3)
+        assertFalse(late.leftInEar || late.rightInEar)
+    }
+
     @Test
     fun unencryptedNullCaseBatteryClearsChargingFlag() {
         val mfg = ByteArray(27)
@@ -156,12 +212,13 @@ class BleProximityAndHeadTest {
         mfg[1] = 0x19
         mfg[3] = 0x27
         mfg[4] = 0x20
-        mfg[5] = 0x20 // primaryLeft=1 (flipped=false)
+        mfg[5] = 0x28 // primary left, right worn
         encrypted.copyInto(mfg, mfg.size - 16)
 
         val status = AppleProximityDecoder.decode("AA:BB:CC:DD:EE:FF", mfg, encKey)
         assertNotNull(status)
         assertTrue(status!!.exactPrecision)
+        assertTrue(status.rightInEar && !status.leftInEar)
         assertEquals(null, status.leftBattery)
         assertFalse(status.leftCharging)
         assertEquals(94, status.rightBattery)
