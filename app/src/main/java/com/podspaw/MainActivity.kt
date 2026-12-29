@@ -392,6 +392,17 @@ private fun ControlsPhoneDarkZhPreview() {
 @Preview(name = "Pro 3 inline readout", widthDp = 320, fontScale = 1.6f, locale = "en", showBackground = true)
 @Composable
 private fun ControlsToneReadoutPreview() {
+    ToneReadoutSample(held = false)
+}
+
+@Preview(name = "Pro 3 held tone bar", widthDp = 320, fontScale = 1.6f, locale = "en", showBackground = true)
+@Composable
+private fun ControlsToneHeldPreview() {
+    ToneReadoutSample(held = true)
+}
+
+@Composable
+private fun ToneReadoutSample(held: Boolean) {
     PodsTheme(darkOverride = false, seedOverride = 0xFF5B6BC0.toInt()) {
         val title = androidx.compose.ui.res.stringResource(R.string.controls_tone_volume)
         com.podspaw.ui.components.GroupedSliderRow(title, RoundedCornerShape(24.dp)) {
@@ -399,7 +410,7 @@ private fun ControlsToneReadoutPreview() {
                 title = title,
                 level = 87f,
                 minimum = 15,
-                editing = false,
+                editing = held,
                 onValueChange = {},
                 onValueChangeFinished = {},
             )

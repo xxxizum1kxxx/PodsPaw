@@ -1,7 +1,11 @@
 package com.podspaw.feature.controls
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +18,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +44,7 @@ import com.podspaw.ui.theme.withTabularFigures
 import kotlin.math.roundToInt
 
 private val ToneBarHeight = 40.dp
+private val HeldBarHeight = 44.dp
 
 internal fun toneTrackInset(widthPx: Int, minimum: Int): Int =
     (widthPx * (minimum / 100f)).roundToInt()
@@ -56,17 +62,21 @@ internal fun ToneVolumeSlider(
     val label = "${level.roundToInt()}%"
     val target = level.coerceIn(minimum.toFloat(), 100f)
     val fill = remember(minimum) { Animatable(target) }
+    val interactions = remember(minimum) { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val dragged by interactions.collectIsDraggedAsState()
     val spring = YoinMotion.fastSpatialSpec<Float>()
     LaunchedEffect(target, editing, spring) {
         if (editing) fill.snapTo(target) else fill.animateTo(target, spring)
     }
     Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-        ToneFill(label, minimum) {
+        ToneFill(label, minimum, held = pressed || dragged || editing) {
             if (editing) target else fill.value.coerceIn(minimum.toFloat(), 100f)
         }
         Slider(
             value = target,
             valueRange = minimum.toFloat()..100f,
+            interactionSource = interactions,
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
             modifier = Modifier.reserveToneMinimum(minimum).semantics {
@@ -81,7 +91,13 @@ internal fun ToneVolumeSlider(
 }
 
 @Composable
-private fun ToneFill(label: String, minimum: Int, level: () -> Float) {
+private fun ToneFill(label: String, minimum: Int, held: Boolean, level: () -> Float) {
+    // Expand inside the existing 48 dp touch area without moving adjacent rows or scaling text.
+    val height by animateDpAsState(
+        targetValue = if (held) HeldBarHeight else ToneBarHeight,
+        animationSpec = YoinMotion.fastSpatialSpec(),
+        label = "Tone volume press",
+    )
     val scheme = MaterialTheme.colorScheme
     val track = if (LocalPageBackdrop.current?.dark == true) {
         scheme.primary.copy(alpha = 0.18f)
@@ -89,7 +105,7 @@ private fun ToneFill(label: String, minimum: Int, level: () -> Float) {
     val style = MaterialTheme.typography.titleMedium.withTabularFigures()
     val path = remember { Path() }
     Box(
-        Modifier.fillMaxWidth().heightIn(min = ToneBarHeight)
+        Modifier.fillMaxWidth().heightIn(min = height.coerceAtMost(48.dp))
             .clearAndSetSemantics {}
             .clip(CircleShape)
             .background(track),
