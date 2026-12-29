@@ -30,7 +30,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -44,6 +43,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.podspaw.R
+import com.podspaw.BuildConfig
+import com.podspaw.data.DiagnosticsLog
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.HardwareSettings
 import com.podspaw.data.PodsUiState
@@ -499,11 +500,10 @@ private fun CallsAndTonesGroup(
     onOpenCallsAndMic: () -> Unit,
 ) = HardwareSliderScope<Int>(PodsRepository::setChimeVolume) { chimeCoalescer ->
     val stems = rememberPodsSlice(PodsUiState::toStemsAndCallsSlice)
-    var localChime by remember { mutableIntStateOf(stems.chimeVolume) }
-    var isDraggingChime by remember { mutableStateOf(false) }
-    LaunchedEffect(stems.chimeVolume, isDraggingChime) {
-        if (!isDraggingChime) localChime = stems.chimeVolume
-    }
+    // Keep sub-percent movement and ignore incoming values for the life of this gesture.
+    // HardwareSliderScope discards the draft if the reader or target changes.
+    var draft by remember { mutableStateOf<Float?>(null) }
+    val localChime = draft ?: stems.chimeVolume.toFloat()
     val micLabel = when (stems.micMode.coerceIn(0, 2)) {
         1 -> stringResource(R.string.mic_right)
         2 -> stringResource(R.string.mic_left)
@@ -522,18 +522,20 @@ private fun CallsAndTonesGroup(
             )
             GroupedSliderRow(
                 title = stringResource(R.string.controls_tone_volume),
-                valueLabel = "$localChime%",
-                value = localChime.toFloat(),
+                valueLabel = "${localChime.roundToInt()}%",
+                value = localChime,
                 valueRange = 0f..100f,
                 onValueChange = { v ->
-                    isDraggingChime = true
-                    val level = v.roundToInt()
-                    localChime = level
-                    chimeCoalescer.onValueChanged(level)
+                    if (BuildConfig.DEBUG && draft == null) DiagnosticsLog.log("Settings", "Tone start=${stems.chimeVolume}")
+                    draft = v
                 },
                 onValueChangeFinished = {
-                    isDraggingChime = false
-                    chimeCoalescer.onValueChangeFinished(localChime)
+                    draft?.let { value ->
+                        val level = value.roundToInt()
+                        if (BuildConfig.DEBUG) DiagnosticsLog.log("Settings", "Tone release=$level")
+                        if (level != stems.chimeVolume) chimeCoalescer.commitNow(level)
+                        draft = null
+                    }
                 },
                 shape = groupedRowShape(1, 2),
             )

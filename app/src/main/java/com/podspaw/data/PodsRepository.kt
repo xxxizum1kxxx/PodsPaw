@@ -651,7 +651,10 @@ object PodsRepository {
             ControlCommandId.VOLUME_SWIPE_INTERVAL -> editSetting(HardwareSettings.swipeSpeed, uFirst - 1, true)
             ControlCommandId.DOUBLE_CLICK_INTERVAL -> editSetting(HardwareSettings.press, uFirst, true)
             ControlCommandId.CLICK_HOLD_INTERVAL -> editSetting(HardwareSettings.hold, uFirst, true)
-            ControlCommandId.CHIME_VOLUME -> editSetting(HardwareSettings.chime, uFirst, true)
+            ControlCommandId.CHIME_VOLUME -> {
+                if (com.podspaw.BuildConfig.DEBUG) DiagnosticsLog.log("Settings", "Tone report=$uFirst")
+                editSetting(HardwareSettings.chime, uFirst, true)
+            }
             ControlCommandId.MIC_MODE -> editSetting(HardwareSettings.mic, uFirst, true)
             ControlCommandId.LISTENING_MODE_CONFIGS -> editSetting(HardwareSettings.cycle, uFirst and 0x0F, true)
             ControlCommandId.SLEEP_DETECTION_CONFIG -> editSetting(HardwareSettings.sleep, enabled, true)
