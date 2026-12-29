@@ -65,12 +65,52 @@ internal class WearEvidence {
     }
 }
 
+private const val QUIET_MS = 12_000L
+
+/** One advertising history per selected pair, retained when an idle reader is released.
+ * Both kinds of scan count towards continuity. Only fresh scans can supply live evidence. */
+internal class ProximityBurst {
+    private var address: String? = null
+    private var first = -1L
+    var latest = -1L
+        private set
+    private var hintSpent = false
+
+    fun clear() {
+        address = null
+        first = -1L
+        latest = -1L
+        hintSpent = false
+    }
+
+    fun record(target: String, sample: Long): Boolean {
+        if (sample <= 0 || target == address && sample <= latest) return false
+        if (target != address || sample - latest > QUIET_MS) {
+            address = target
+            first = sample
+            hintSpent = false
+        }
+        latest = sample
+        return true
+    }
+
+    /** Also supports checking a candidate before it becomes the latest recorded signal. */
+    fun startFor(sample: Long): Long =
+        if (address == null || sample - latest > QUIET_MS) sample else first
+
+    fun takeHint(): Boolean {
+        if (hintSpent) return false
+        hintSpent = true
+        return true
+    }
+}
+
 /**
  * One pending read per selected device. Failure alone never schedules a connection.
  * New observations can authorize up to two retries, with a short gap for Android
  * to release its previous connection. A real close discards pending evidence.
  */
-internal class ProximityReads {
+internal class ProximityReads(private val burst: ProximityBurst = ProximityBurst()) {
     private var startedAt: Long? = null
     private var lastSeen: Long? = null
     private var sawOpeningOrWear = false
@@ -127,6 +167,7 @@ internal class ProximityReads {
     }
 
     fun close() {
+        burst.clear()
         timing?.reset()
         pendingSample = null
         lastSeen = null
@@ -155,7 +196,8 @@ internal class ProximityReads {
         if (closed && !opening && !worn) return
         if (!opening && !worn && !status.hasLiveReading) return
         if (status.lidReliable && !status.lidOpen && !worn) return
-        val returned = lastSeen?.let { sample - it > QUIET_MS } == true
+        if (!burst.record(status.address, sample)) return
+        val returned = lastSeen?.let { it < burst.startFor(sample) } == true
         // Android may retain music through failed checks before the case opens.
         // Grant one fresh budget on the first reliable opening or corroborated wear
         // in this burst, even if battery-only reports arrived first. Keep notBefore.
@@ -192,12 +234,14 @@ internal class ProximityReads {
      * With no further advertisements, allow a later visit to check the device again. */
     fun allowsRefresh(now: Long): Boolean {
         if (closed || awaitingReply || now < earliestMs) return false
-        return failures <= MAX_RETRIES || now - maxOf(endedAt, lastSeen ?: endedAt) > QUIET_MS
+        return failures <= MAX_RETRIES || now - maxOf(endedAt, burst.latest) > QUIET_MS
     }
 
-    /** Delayed battery hints have their own one-shot allowance, never bypass a cooldown. */
+    /** A queue delay cannot create a quiet interval. After exhausting a burst require
+     * a new burst sampled more than 12 seconds after the failure. Never reset live retries here. */
     fun allowsHint(sample: Long, now: Long): Boolean =
-        !closed && !awaitingReply && sample > endedAt && failures <= MAX_RETRIES && now >= earliestMs
+        !closed && !awaitingReply && sample > 0L && sample > endedAt && now - sample in 0..BATTERY_HINT_MS &&
+            now >= earliestMs && (failures <= MAX_RETRIES || burst.startFor(sample) - endedAt > QUIET_MS)
 
     /** Recheck at dispatch. A queued task is not evidence that the case is still open. */
     fun delayMs(now: Long): Long? {
@@ -216,6 +260,5 @@ internal class ProximityReads {
         const val MAX_RETRIES = 2
         const val FIRST_GAP_MS = 750L
         const val SECOND_GAP_MS = 2_500L
-        const val QUIET_MS = 12_000L
     }
 }

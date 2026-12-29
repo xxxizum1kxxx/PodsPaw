@@ -728,6 +728,81 @@ class ProximityConnectionPolicyTest {
         assertNull(session.reads.delayMs(10_000))
     }
 
+    @Test fun lateBatteryAfterARealGapCanRetryOnceWithAndroidMusicStillConnected() {
+        val reads = session.reads
+        for (end in listOf(9_000L, 17_765L, 28_500L)) {
+            reads.started(end - 8_000)
+            reads.observe(open(end - 100), end - 100, false, false, true)
+            reads.ended(end)
+        }
+        // Delivery past the quiet interval does not turn an old sample into a new one.
+        assertFalse(reads.allowsHint(39_000, 44_000))
+        assertFalse(reads.allowsHint(40_500, 45_500))
+        assertTrue(reads.allowsHint(40_501, 45_501))
+        fun retry(sample: Long): Boolean {
+            val scan = requireNotNull(open(sample).atDelivery(sample + 5_000))
+            assertTrue(scan.delayed)
+            assertFalse(scan.lidReliable || scan.lidOpen)
+            return session.acceptHint("A", session.generation, sample, visible = true, connected = false) &&
+                reads.allowsHint(sample, sample + 5_000) &&
+                session.retryFromHint("A", session.generation, visible = true, busy = false)
+        }
+        assertTrue(retry(41_000))
+        assertFalse(retry(42_000))
+        assertFalse(reads.consume(47_000))
+        assertFalse(session.requestAudio(47_000, false))
+        reads.close()
+        assertFalse(retry(80_000))
+    }
+
+    @Test fun latestSampleAndActualDispatchTimeBothBoundLateRecovery() {
+        val reads = session.reads
+        for (end in listOf(9_000L, 18_000L, 29_000L)) {
+            reads.started(end - 8_000)
+            reads.ended(end)
+        }
+        reads.observe(open(30_000).copy(lidReliable = false), 30_000, false, false, true)
+        assertFalse(reads.allowsHint(42_000, 47_000))
+        assertTrue(reads.allowsHint(42_001, 52_001))
+        assertFalse(reads.allowsHint(42_001, 52_002))
+        assertFalse(ProximityReads().allowsHint(0, 1))
+        assertFalse(ProximityReads().allowsHint(20, 19))
+    }
+
+    @Test fun liveReportsBridgeTwoLateHintsWithoutGrantingAnotherSilentRead() {
+        val ticket = session.generation
+        assertTrue(session.acceptHint("A", ticket, 1_000, true, false))
+        assertTrue(session.retryFromHint("A", ticket, true, false))
+        session.reads.started(6_000)
+        val scan = open(10_000).copy(lidReliable = false)
+        session.reads.observe(scan, 10_000, false, false, true)
+        session.reads.ended(14_000)
+        assertTrue(session.acceptHint("A", ticket, 15_000, true, false))
+        assertTrue(session.reads.allowsHint(15_000, 20_000))
+        assertFalse(session.retryFromHint("A", ticket, true, false))
+        assertFalse(session.reads.hasRecentSignal(20_000))
+        assertTrue(session.acceptHint("A", ticket, 27_001, true, false))
+        assertTrue(session.retryFromHint("A", ticket, true, false))
+    }
+
+    @Test fun lateHintsCannotManufactureAQuietGapBetweenTwoLiveSamples() {
+        val reads = session.reads
+        for (end in listOf(9_000L, 18_000L, 29_000L)) {
+            reads.started(end - 8_000)
+            reads.observe(open(end - 100), end - 100, false, false, true)
+            reads.ended(end)
+        }
+        for (sample in listOf(39_000L, 49_000L, 59_000L)) {
+            assertTrue(session.acceptHint("A", session.generation, sample, true, false))
+            assertFalse(reads.allowsHint(sample, sample + 5_000))
+            assertFalse(reads.allowsRefresh(sample + 5_000))
+        }
+        reads.observe(open(66_000), 66_001, false, false, true)
+        assertFalse(reads.consume(66_001))
+        reads.observe(open(78_001), 78_002, false, false, true)
+        assertTrue(reads.consume(78_002))
+    }
+
     @Test fun aDelayedSampleFromBeforeTheFailureCannotBypassTheReadBudget() {
         val reads = session.reads
         reads.started(1_000)

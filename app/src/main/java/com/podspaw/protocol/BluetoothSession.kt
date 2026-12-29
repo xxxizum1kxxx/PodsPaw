@@ -19,7 +19,8 @@ internal class BluetoothSession {
         private set
     @Volatile var outside = false
         private set
-    var reads = ProximityReads()
+    private val burst = ProximityBurst()
+    var reads = ProximityReads(burst)
         private set
     private val wear = WearEvidence()
     @Volatile var audioGeneration = 0L
@@ -36,8 +37,6 @@ internal class BluetoothSession {
     private var failedAt: Long? = null
     private var consumedOpen = false
     private var sawClose = false
-    private var retriedHint = false
-    private var lastHint: Pair<String, Long>? = null
     private var disconnectedAt = -1L
 
     fun begin(address: String, pressedAt: Long? = null) {
@@ -53,7 +52,7 @@ internal class BluetoothSession {
 
     fun invalidate(stopAutomatic: Boolean = false) {
         generation++
-        reads = ProximityReads()
+        reads = ProximityReads(burst)
         wear.clear()
         // Only an identified pair can supply the close and reopen that ends suppression.
         // A late disconnect must still retire the old generation even after idle release.
@@ -158,8 +157,7 @@ internal class BluetoothSession {
     fun suppressAutomatic(now: Long) {
         // A batched close/open sampled before the tap can arrive with a new callback generation.
         markDisconnected(now)
-        lastHint = null
-        retriedHint = false
+        burst.clear()
         invalidate(stopAutomatic = true)
     }
 
@@ -189,21 +187,13 @@ internal class BluetoothSession {
     fun acceptHint(address: String, ticket: Long, sample: Long, visible: Boolean, connected: Boolean): Boolean {
         if (!isCurrentSample(ticket, sample) || suppressed || !visible || connected) return false
         if (target != null && target != address) return false
-        val previous = lastHint
-        if (previous == null || previous.first != address || sample - previous.second > 12_000L) {
-            retriedHint = false
-        } else if (sample <= previous.second) {
-            return false
-        }
-        lastHint = address to sample
-        return true
+        return burst.record(address, sample)
     }
 
     /** Called after the selected device is prepared, which can advance the generation. */
     fun retryFromHint(address: String, ticket: Long, visible: Boolean, busy: Boolean): Boolean {
-        if (!visible || busy || retriedHint || manual || outside || !current(address, ticket)) return false
-        retriedHint = true
-        return true
+        if (!visible || busy || manual || outside || !current(address, ticket)) return false
+        return burst.takeHint()
     }
 
     // Android can keep a music request pending across several failed data reads.

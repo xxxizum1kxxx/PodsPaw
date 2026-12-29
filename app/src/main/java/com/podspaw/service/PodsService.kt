@@ -551,7 +551,7 @@ class PodsService : Service() {
                 readRetryJob?.cancel()
             }
             status.delayed -> {
-                if (session.reads.allowsHint(sample, now) && session.retryFromHint(
+                if (session.reads.allowsHint(sample, SystemClock.elapsedRealtime()) && session.retryFromHint(
                         status.address, session.generation, PodsPawApplication.hasVisibleActivity,
                         busy = aacpClient.activeDeviceAddress != null,
                     )
