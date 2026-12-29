@@ -679,6 +679,54 @@ class ProximityConnectionPolicyTest {
         }
     }
 
+    @Test fun pixelBusyOpeningUsesTheLatestReliableSampleWithoutChangingTheCooldown() {
+        // 18:20:15.213. At timeout the first opening was 3523 ms old and the second
+        // 2696 ms old. After the existing cooldown this left just 54 ms for dispatch.
+        val end = 10_000L
+        for (delay in listOf(750L, 804L, 805L)) {
+            val owner = BluetoothSession().apply { begin("A") }
+            val reads = owner.reads
+            reads.selectTiming(AirPodsModels.AirPodsPro3)
+            reads.started(end - 8_000)
+            owner.observeLid(false)
+            reads.close()
+            for (age in listOf(3_523L, 2_696L)) {
+                val sample = end - age
+                reads.observe(open(sample), sample + 2, owner.observeLid(true), false, true)
+            }
+            assertNull(reads.delayMs(end - 1))
+            reads.ended(end)
+            assertEquals(750L, reads.delayMs(end))
+            assertFalse(reads.consume(end + 749))
+            assertEquals(delay <= 804, reads.consume(end + delay))
+            assertFalse(reads.consume(end + delay + 1))
+            assertFalse(owner.requestAudio(end + delay, false))
+        }
+    }
+
+    @Test fun aBusyReadCannotRefreshFromAnUnrelatedOrExpiredOpening() {
+        val next = open(7_304)
+        for (scan in listOf(
+            next.copy(delayed = true), next.copy(lidReliable = false), next.copy(lidOpen = false),
+            next.copy(address = "B"), next.copy(leftBattery = null, rightBattery = null, caseFromCache = true),
+        )) {
+            val reads = ProximityReads()
+            reads.started(2_000)
+            reads.observe(open(6_477), 6_479, true, false, true)
+            reads.observe(scan, 7_306, false, false, true)
+            reads.ended(10_000)
+            assertFalse(reads.consume(10_750))
+        }
+        for (prior in listOf(open(3_000), wearing(6_477))) {
+            val reads = ProximityReads()
+            reads.started(2_000)
+            reads.observe(prior, 6_478, prior.lidReliable, !prior.lidReliable, true)
+            reads.observe(next, 7_306, false, false, true)
+            reads.ended(10_000)
+            assertFalse(reads.consume(10_750))
+        }
+    }
+
     @Test fun firstRealOpeningAfterThreeStartupTimeoutsStillGetsOneBoundedBurst() {
         for (model in listOf(null, AirPodsModels.AirPodsPro3)) {
             val reads = ProximityReads().apply { selectTiming(model) }

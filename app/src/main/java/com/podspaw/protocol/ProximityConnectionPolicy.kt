@@ -115,7 +115,8 @@ internal class ProximityReads(private val burst: ProximityBurst = ProximityBurst
     private var lastSeen: Long? = null
     private var sawOpeningOrWear = false
     private var endedAt = -1L
-    private var pendingSample: Long? = null
+    private class PendingRead(val sample: Long, val openingAddress: String?)
+    private var pendingRead: PendingRead? = null
     private var closed = false
     private var failures = 0
     private var notBefore = 0L
@@ -127,7 +128,7 @@ internal class ProximityReads(private val burst: ProximityBurst = ProximityBurst
         val eligible = AirPodsPro3Quirks.appliesTo(model?.id)
         if (eligible == (timing != null)) return
         // A queued product-specific suggestion loses its authority with the pairing.
-        if (timing != null) pendingSample = null
+        if (timing != null) pendingRead = null
         timing = if (eligible) AirPodsPro3Quirks.ProbeTiming() else null
     }
 
@@ -136,14 +137,14 @@ internal class ProximityReads(private val burst: ProximityBurst = ProximityBurst
     fun started(now: Long) {
         timing?.reset()
         startedAt = now
-        pendingSample = null
+        pendingRead = null
     }
 
     fun answered() {
         startedAt = null
         failures = 0
         notBefore = 0L
-        pendingSample = null
+        pendingRead = null
     }
 
     fun ended(now: Long) {
@@ -161,7 +162,7 @@ internal class ProximityReads(private val burst: ProximityBurst = ProximityBurst
         if (closed || now - seen !in 0..QUIET_MS) return false
         if (awaitingReply) ended(now)
         if (failures == 0) return false
-        pendingSample = null
+        pendingRead = null
         timing?.reset()
         return true
     }
@@ -169,7 +170,7 @@ internal class ProximityReads(private val burst: ProximityBurst = ProximityBurst
     fun close() {
         burst.clear()
         timing?.reset()
-        pendingSample = null
+        pendingRead = null
         lastSeen = null
         sawOpeningOrWear = false
         failures = 0
@@ -210,19 +211,30 @@ internal class ProximityReads(private val burst: ProximityBurst = ProximityBurst
         }
         closed = false
         lastSeen = sample
-        // A close/reopen or wear transition during a pending read can outlive that
-        // attempt. Repeated unchanged advertisements need a sample after failure.
+        // An actual opening during a busy read can queue one follow-up. A newer
+        // reliable open sample can refresh that same opportunity, never create one
+        // for a reader already started by the open or for a wear-only observation.
         val start = startedAt
-        if (start != null && (sample <= start || !opening && !worn)) return
+        val reliableOpen = status.lidReliable && status.lidOpen
+        if (start != null) {
+            if (sample <= start) return
+            if (!opening && !worn) {
+                val queued = pendingRead ?: return
+                if (reliableOpen && queued.openingAddress == status.address &&
+                    sample - queued.sample <= LID_CLOSE_TIMEOUT_MS
+                ) pendingRead = PendingRead(sample, status.address)
+                return
+            }
+        }
         val uncertain = !status.lidReliable
         // The raw lid bit on a report from an out-of-case transmitter is not
         // an open event. Live battery can still justify a silent, deferred read.
         val charging = status.leftCharging && status.rightCharging
         val probe = uncertain && (visible || timing?.waitingForLid == true || failures == 0 && charging)
-        if (!(opening || worn || (status.lidOpen && !uncertain) || probe ||
+        if (!(opening || worn || reliableOpen || probe ||
                 (visible && (failures > 0 || returned)))
         ) return
-        pendingSample = sample
+        pendingRead = PendingRead(sample, status.address.takeIf { start != null && opening && reliableOpen })
         if (start == null && failures == 0) {
             timing?.observe(sample, now, worn, status.lidReliable, charging)
         }
@@ -245,14 +257,14 @@ internal class ProximityReads(private val burst: ProximityBurst = ProximityBurst
 
     /** Recheck at dispatch. A queued task is not evidence that the case is still open. */
     fun delayMs(now: Long): Long? {
-        val sample = pendingSample ?: return null
+        val sample = pendingRead?.sample ?: return null
         if (closed || awaitingReply || failures > MAX_RETRIES || now - sample !in 0..LID_CLOSE_TIMEOUT_MS) return null
         return (earliestMs - now).coerceAtLeast(0L)
     }
 
     fun consume(now: Long): Boolean {
         if (delayMs(now) != 0L) return false
-        pendingSample = null
+        pendingRead = null
         return true
     }
 
