@@ -389,6 +389,24 @@ private fun ControlsPhoneDarkZhPreview() {
     PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.PODS, sub = SubDestination.CONTROLS)
 }
 
+@Preview(name = "Pro 3 inline readout", widthDp = 320, fontScale = 1.6f, locale = "en", showBackground = true)
+@Composable
+private fun ControlsToneReadoutPreview() {
+    PodsTheme(darkOverride = false, seedOverride = 0xFF5B6BC0.toInt()) {
+        val title = androidx.compose.ui.res.stringResource(R.string.controls_tone_volume)
+        com.podspaw.ui.components.GroupedSliderRow(title, RoundedCornerShape(24.dp)) {
+            com.podspaw.feature.controls.ToneVolumeSlider(
+                title = title,
+                level = 87f,
+                minimum = 15,
+                editing = false,
+                onValueChange = {},
+                onValueChangeFinished = {},
+            )
+        }
+    }
+}
+
 @Preview(name = "Pro 3 tone midpoint", widthDp = 412, heightDp = 1240, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun ControlsToneMidpointPreview() {

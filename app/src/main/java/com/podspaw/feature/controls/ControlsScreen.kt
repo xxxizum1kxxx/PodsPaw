@@ -40,8 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.podspaw.R
@@ -508,7 +506,7 @@ private fun CallsAndTonesGroup(
     // HardwareSliderScope discards the draft if the reader or target changes.
     var draft by remember(stems.chimeMinimum) { mutableStateOf<Float?>(null) }
     val localChime = draft ?: stems.chimeVolume.toFloat()
-    val label = "${localChime.roundToInt()}%"
+    val toneTitle = stringResource(R.string.controls_tone_volume)
     val micLabel = when (stems.micMode.coerceIn(0, 2)) {
         1 -> stringResource(R.string.mic_right)
         2 -> stringResource(R.string.mic_left)
@@ -525,28 +523,26 @@ private fun CallsAndTonesGroup(
                 onClick = onOpenCallsAndMic,
                 shape = groupedRowShape(0, 2),
             )
-            GroupedSliderRow(
-                title = stringResource(R.string.controls_tone_volume),
-                valueLabel = label,
-                value = localChime,
-                valueRange = stems.chimeMinimum.toFloat()..100f,
-                sliderModifier = Modifier
-                    .toneVolumeTrack(stems.chimeMinimum, localChime)
-                    .semantics { stateDescription = label },
-                onValueChange = { v ->
-                    if (BuildConfig.DEBUG && draft == null) DiagnosticsLog.log("Settings", "Tone start=${stems.chimeVolume}")
-                    draft = v
-                },
-                onValueChangeFinished = {
-                    draft?.let { value ->
-                        val level = value.roundToInt()
-                        if (BuildConfig.DEBUG) DiagnosticsLog.log("Settings", "Tone release=$level")
-                        if (level != stems.chimeVolume) chimeCoalescer.commitNow(level)
-                        draft = null
-                    }
-                },
-                shape = groupedRowShape(1, 2),
-            )
+            GroupedSliderRow(title = toneTitle, shape = groupedRowShape(1, 2)) {
+                ToneVolumeSlider(
+                    title = toneTitle,
+                    level = localChime,
+                    minimum = stems.chimeMinimum,
+                    editing = draft != null,
+                    onValueChange = { v ->
+                        if (BuildConfig.DEBUG && draft == null) DiagnosticsLog.log("Settings", "Tone start=${stems.chimeVolume}")
+                        draft = v
+                    },
+                    onValueChangeFinished = {
+                        draft?.let { value ->
+                            val level = value.roundToInt()
+                            if (BuildConfig.DEBUG) DiagnosticsLog.log("Settings", "Tone release=$level")
+                            if (level != stems.chimeVolume) chimeCoalescer.commitNow(level)
+                            draft = null
+                        }
+                    },
+                )
+            }
         }
     }
 }
