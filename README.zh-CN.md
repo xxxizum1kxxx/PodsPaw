@@ -114,7 +114,7 @@ cd PodsPaw
 
 | 检查项 | 结果 |
 | --- | --- |
-| JVM 单元测试与设计检查 | **692 项通过，0 项失败，0 项跳过**，包括 [Pixel 日志回放](app/src/test/java/com/podspaw/PixelReplayTest.kt)、[充电盒时序](app/src/test/java/com/podspaw/CaseLatencyTest.kt)和[设计检查](app/src/test/java/com/podspaw/PawGuardrailTest.kt) |
+| JVM 单元测试与设计检查 | **695 项通过，0 项失败，0 项跳过**，包括 [Pixel 日志回放](app/src/test/java/com/podspaw/PixelReplayTest.kt)、[充电盒时序](app/src/test/java/com/podspaw/CaseLatencyTest.kt)和[设计检查](app/src/test/java/com/podspaw/PawGuardrailTest.kt) |
 | Android Lint（`minSdk = 31`） | **0 个错误**，其中 `NewApi` 错误为 0，另有 83 个警告 |
 | 调试版与 R8 压缩版构建 | 均构建成功，包含 `arm64-v8a` 和 `armeabi-v7a` 版本的 `libbluetooth_socket.so`。两种构建均使用本地调试签名。 |
 | 界面检查 | 已检查受影响的 Compose 预览图及部分模拟器界面。 |
