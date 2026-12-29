@@ -176,6 +176,24 @@ Open Settings → Diagnostics and keep a short capture local. Note any Connect o
 | Could PodsPaw control playback? | `Target media output` identifies the selected route. `Media allowed` also depends on the active reader, position and music link. Neither proves audible playback. | [Playback](../app/src/test/java/com/podspaw/MediaOwnershipTest.kt) |
 | Did a mode change stick? | Compare `Listening` entries for the request, reported mode and settled display. Check the single-ear setting and actual wear. Record any sound change separately. | [Listening](../app/src/test/java/com/podspaw/ListeningConfirmationTest.kt) |
 
+### Collect a longer debug session
+
+Install the debug build over the existing app with the same signing key, open it once and check that logging is on. Copy and Share still use the latest 200 in-memory lines. A [separate debug journal](../app/src/main/java/com/podspaw/data/BluetoothJournal.kt) saves selected Bluetooth events to private storage excluded from Android backup. Device addresses are replaced with per-process labels. Raw packet traces, crash text and EQ profiles are excluded. Treat timing and device state as private.
+
+The writer rotates four files of up to 8 MiB each. A restart keeps completed writes. A process kill can lose queued events and a stopped process cannot collect anything. Look for `Journal: dropped=` after overload or storage errors. Turning logging off pauses collection and preserves files. Clear Logs schedules deletion of all four segments. Uninstalling or clearing app data removes them.
+
+Before replacing the build, pause logging and let pending writes finish. Use the authorized test phone's serial and a private local folder. The following reads only the journal and leaves the phone files intact.
+
+```sh
+umask 077
+mkdir -p tmp
+capture=$(mktemp -d tmp/podspaw-debug.XXXXXX)
+adb -s "$serial" exec-out run-as com.podspaw tar -cf - no_backup/podspaw-bluetooth > "$capture/journal.tar"
+tar -tf "$capture/journal.tar"
+```
+
+Read available files from `3.log` to `0.log`. Use `wallMs` to match a reported action and `bootMs` for intervals including sleep within a phone boot. Check app startup and service restarts before comparing reader numbers. A `Connect pressedAt` line records a tap. Check `buttonCurrent`, `Read started`, actual replies, `Music request` and Android profile reports separately. A tap alone cannot establish that audio connected.
+
 ## Evidence from earlier builds
 
 These observations summarize private logs without identifiers. [PixelTrace](../app/src/test/java/com/podspaw/PixelTrace.kt) records decoded relative inputs for [replay](../app/src/test/java/com/podspaw/PixelReplayTest.kt). Other timings below are log observations or user observations, not results of a live run on this branch.

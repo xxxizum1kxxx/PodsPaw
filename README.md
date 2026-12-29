@@ -113,7 +113,7 @@ Only `README.md` / `README.zh-CN.md` are bilingual; all other documentation unde
 
 | Check | Result |
 | --- | --- |
-| JVM unit & guardrail tests | **658 passed, 0 failed, 0 skipped** including [Pixel replays](app/src/test/java/com/podspaw/PixelReplayTest.kt), [case timing](app/src/test/java/com/podspaw/CaseLatencyTest.kt) and [design checks](app/src/test/java/com/podspaw/PawGuardrailTest.kt) |
+| JVM unit & guardrail tests | **665 passed, 0 failed, 0 skipped** including [Pixel replays](app/src/test/java/com/podspaw/PixelReplayTest.kt), [case timing](app/src/test/java/com/podspaw/CaseLatencyTest.kt) and [design checks](app/src/test/java/com/podspaw/PawGuardrailTest.kt) |
 | Android Lint (`minSdk = 31`) | **0 errors** (including `NewApi`), 83 warnings |
 | Debug / R8 release builds | Both passed with `arm64-v8a` and `armeabi-v7a` versions of `libbluetooth_socket.so`. Both variants use the local debug signing key. |
 | Visual UI inspection | Inspected the affected Compose preview images and selected emulator screens. |
