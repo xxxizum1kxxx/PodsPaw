@@ -13,6 +13,8 @@ data class ListeningSync(
     val modeKnown: Boolean = false,
     val pendingMode: ListeningMode? = null,
     val pendingOneBud: Boolean? = null,
+    // A completed write is a display preference until the accessory reports the flag.
+    val oneBudWritten: Boolean = false,
     val modeIssue: ListeningIssue? = null,
     val oneBudIssue: ListeningIssue? = null,
     val previousStereoMode: ListeningMode? = null,
@@ -38,7 +40,7 @@ enum class AncRestriction {
     WEAR_REQUIRED, CHECKING, ONE_BUD_DISABLED;
 
     fun blocks(mode: ListeningMode): Boolean = when (this) {
-        WEAR_REQUIRED -> mode == ListeningMode.ANC
+        WEAR_REQUIRED -> true
         CHECKING, ONE_BUD_DISABLED -> mode != ListeningMode.TRANSPARENCY
     }
 }
@@ -61,6 +63,7 @@ val PodsUiState.ancRestriction: AncRestriction?
             !ear.wearingLeft && !ear.wearingRight &&
                 (!ear.leftKnown || !ear.rightKnown || ear.leftInEar || ear.rightInEar) -> AncRestriction.CHECKING
             !ear.wearingLeft && !ear.wearingRight -> AncRestriction.WEAR_REQUIRED
+            listeningSync.oneBudWritten && !controls.ancWithOneBud -> AncRestriction.ONE_BUD_DISABLED
             listeningSync.pendingOneBud != null || !listeningSync.oneBudKnown -> AncRestriction.CHECKING
             controls.ancWithOneBud -> null
             else -> AncRestriction.ONE_BUD_DISABLED
@@ -74,6 +77,10 @@ internal val PodsUiState.dashboardMode: ListeningMode?
         val awaitingAudio = aacpConnected && links.position == BudPosition.OUTSIDE && wearingBoth && !caseAtRest
         if (!isConnected && !awaitingAudio) return null
         visibleMode?.let { return it }
+        if (ancRestriction == AncRestriction.WEAR_REQUIRED) {
+            if (listeningSync.modeKnown && modelSupportsMode(listeningMode)) return listeningMode
+            listeningSync.previousStereoMode?.takeIf { supportsMode(it) }?.let { return it }
+        }
         if (wearingBoth || model.formFactor == AirPodsFormFactor.MAX) {
             listeningSync.previousStereoMode?.takeIf { supportsMode(it) }?.let { return it }
         }

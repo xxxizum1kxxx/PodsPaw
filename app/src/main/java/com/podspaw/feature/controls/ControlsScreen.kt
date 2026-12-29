@@ -154,11 +154,11 @@ internal fun PodsUiState.toHeadOrientationSlice(): HeadOrientationSlice = HeadOr
 )
 
 internal fun PodsUiState.toAccessibilitySwitchesSlice(): AccessibilitySwitchesSlice = AccessibilitySwitchesSlice(
-    ancWithOneBud = controls.ancWithOneBud,
+    ancWithOneBud = listeningSync.pendingOneBud ?: controls.ancWithOneBud,
     ancSubtitle = when {
         listeningSync.pendingOneBud != null -> R.string.anc_setting_pending
         listeningSync.oneBudIssue == ListeningIssue.FAILED -> R.string.anc_setting_failed
-        !listeningSync.oneBudKnown -> R.string.anc_setting_unconfirmed
+        !listeningSync.oneBudKnown && !listeningSync.oneBudWritten -> R.string.anc_setting_unconfirmed
         else -> null
     },
     crownRotationReversed = controls.crownRotationReversed,

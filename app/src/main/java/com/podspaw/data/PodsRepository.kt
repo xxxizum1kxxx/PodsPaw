@@ -207,19 +207,25 @@ object PodsRepository {
         packet: ByteArray,
         valid: () -> Boolean,
         failed: () -> Unit,
+        onWritten: (() -> Unit)? = null,
         flushed: (() -> Unit)? = null,
     ) {
         val write = onSettingWrite
         if (write == null) {
-            if (readGeneration == 0L && valid() && onSendAacpPacket?.invoke(packet) != null) flushed?.invoke()
-            else failed()
+            if (readGeneration == 0L && valid() && onSendAacpPacket?.invoke(packet) != null) {
+                flushed?.invoke()
+                onWritten?.invoke()
+            } else failed()
             return
         }
         // The worker checks eligibility after earlier packets have finished. Never block the
         // sender waiting for a repository callback that could still be on the dispatcher.
         val accepted = write(packet, readGeneration, { outcome ->
             when (outcome) {
-                PacketWriteOutcome.WRITTEN -> flushed?.invoke()
+                PacketWriteOutcome.WRITTEN -> {
+                    flushed?.invoke()
+                    if (onWritten != null) listeningScope.launch { onWritten() }
+                }
                 PacketWriteOutcome.NOT_SENT -> listeningScope.launch { failed() }
                 // An uncertain final packet can still receive a device reply. Keep its
                 // original deadline. A prerequisite must complete or Off cannot be sent.
@@ -360,8 +366,17 @@ object PodsRepository {
             AacpPacketCodec.encodeOneBudAnc(enabled),
             { settingRequest === request && state.value.isConnected && state.value.supportsOneBudSetting },
             { failOneBud(request) },
+            onWritten = { writtenOneBud(request, enabled) },
         )
         notifyObserver()
+    }
+
+    @Synchronized
+    private fun writtenOneBud(request: ListeningRequest<Boolean>, enabled: Boolean) {
+        // A report may have beaten the writer callback. Let the normal burst settle in that case.
+        if (settingRequest !== request || request.lastReport != null) return
+        DiagnosticsLog.log("Listening", "Single-bud setting written=$enabled")
+        publishOneBud(null, null, written = enabled)
     }
 
     @Synchronized
@@ -393,14 +408,15 @@ object PodsRepository {
         if (settingRequest === request) publishOneBud(request.lastReport, ListeningIssue.FAILED)
     }
 
-    private fun publishOneBud(enabled: Boolean?, issue: ListeningIssue?) {
+    private fun publishOneBud(enabled: Boolean?, issue: ListeningIssue?, written: Boolean? = null) {
         settingRequest?.cancel()
         settingRequest = null
         _state.update {
             it.copy(
-                controls = it.controls.copy(ancWithOneBud = enabled ?: it.controls.ancWithOneBud),
+                controls = it.controls.copy(ancWithOneBud = enabled ?: written ?: it.controls.ancWithOneBud),
                 listeningSync = it.listeningSync.copy(
-                    oneBudKnown = enabled != null, pendingOneBud = null, oneBudIssue = issue,
+                    oneBudKnown = enabled != null, oneBudWritten = written != null,
+                    pendingOneBud = null, oneBudIssue = issue,
                 ),
             ).withCurrentListeningFeedback(it)
         }

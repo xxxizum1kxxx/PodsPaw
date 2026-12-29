@@ -392,7 +392,8 @@ class ListeningConfirmationTest {
             assertTrue(state.dashboardMode == null || state.dashboardMode == TRANSPARENCY)
         }
         repo.updateEarDetection(EarDetectionState())
-        assertTrue(state.canRequestMode(ADAPTIVE))
+        assertFalse(state.canRequestMode(ADAPTIVE))
+        assertEquals(ADAPTIVE, state.dashboardMode)
         assertFalse(state.canRequestMode(ANC))
         assertTrue(checks.isEmpty())
     }
@@ -469,6 +470,44 @@ class ListeningConfirmationTest {
         assertFalse(state.controls.ancWithOneBud)
         assertTrue(sync.oneBudKnown)
         assertNull(sync.pendingOneBud)
+    }
+
+    @Test fun completedOneBudWritesKeepTheSelectionButNeverGrantUnreportedAccess() = trial {
+        repo.updateEarDetection(single)
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(2))
+        repo.updateControls { it.copy(ancWithOneBud = true) }
+        completions.single()(PacketWriteOutcome.WRITTEN)
+        advanceTimeBy(2_100)
+        assertTrue(state.controls.ancWithOneBud)
+        assertTrue(sync.oneBudWritten)
+        assertNull(sync.oneBudIssue)
+        assertNull(sync.pendingOneBud)
+        assertFalse(sync.oneBudKnown || state.canRequestMode(ANC))
+        repo.updateControls { it.copy(ancWithOneBud = false) }
+        completions.last()(PacketWriteOutcome.WRITTEN)
+        runCurrent()
+        assertFalse(state.controls.ancWithOneBud || state.canRequestMode(ANC))
+        assertTrue(sync.oneBudWritten)
+        repo.applyRemoteControlCommand(ControlCommandId.ONE_BUD_ANC_MODE, byteArrayOf(1))
+        assertTrue(sync.oneBudKnown && state.canRequestMode(ANC))
+        assertFalse(sync.oneBudWritten)
+        repo.finishReading("A", false)
+        assertFalse(sync.oneBudKnown || sync.oneBudWritten)
+    }
+
+    @Test fun unwornBudsKeepLastModeOnScreenButCannotSendOrCycleModes() = trial {
+        report(ADAPTIVE)
+        advanceTimeBy(151)
+        repo.updateEarDetection(EarDetectionState(leftInCase = false, rightInCase = false))
+        assertEquals(ADAPTIVE, state.dashboardMode)
+        for (mode in ListeningMode.entries) {
+            assertFalse(state.canRequestMode(mode))
+            repo.setListeningMode(mode)
+        }
+        repo.cycleListeningMode()
+        assertTrue(checks.isEmpty())
+        repo.updateEarDetection(both)
+        assertTrue(state.canRequestMode(ANC))
     }
 
     @Test fun singleBudPermissionCannotBeGuessedOrSurviveAReadBoundary() = trial {
