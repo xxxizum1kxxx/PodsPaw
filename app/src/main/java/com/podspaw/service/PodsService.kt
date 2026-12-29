@@ -244,6 +244,7 @@ class PodsService : Service() {
                         !(bond == BluetoothDevice.BOND_BONDING && previous == BluetoothDevice.BOND_NONE)
                     ) return
                     val address = device.address ?: return
+                    profileQueries.onDeparture(address)
                     if (session.target == address || PodsRepository.state.value.deviceAddress == address) {
                         disconnectActiveDevice()
                         session.invalidate()
@@ -255,8 +256,10 @@ class PodsService : Service() {
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     if (!isClassicAcl(intent.aclTransport())) return
                     val device = extractBluetoothDevice(intent) ?: return
+                    val address = device.address ?: return
+                    profileQueries.onDeparture(address)
                     bluetoothCoordinator.onAclDisconnected(
-                        deviceAddress = device.address,
+                        deviceAddress = address,
                         connectedAddress = PodsRepository.state.value.deviceAddress,
                         activeAttemptAddress = aacpClient.activeDeviceAddress,
                     )

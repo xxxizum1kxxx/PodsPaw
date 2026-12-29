@@ -72,6 +72,37 @@ class ProfileQueriesTest {
         assertNull(lookups.start(media, session, 4))
     }
 
+    @Test fun aClassicDepartureCannotBecomeAStartupSelectionOnEitherProfile() {
+        val music = lookups.start(media, session, 0)!!
+        val calls = lookups.start(call, session, 0)!!
+        lookups.onDeparture("b")
+        lookups.onDeparture("C")
+        for (request in listOf(music, calls)) {
+            assertTrue(lookups.take(request, request.profile, session, 1))
+            assertNull(request.select(listOf("B"), null))
+            assertNull(request.select(listOf("A", "B"), "B"))
+            assertNull(request.select(listOf("C"), "C"))
+            assertEquals("A", request.select(listOf("A"), null))
+        }
+        assertEquals("B", lookups.start(media, session, 2)!!.select(listOf("B"), null))
+    }
+
+    @Test fun aDepartureRetiresItsOwnLookupsAndBlocksAnOlderHandoffToThatPair() {
+        session.begin("A")
+        val music = lookups.start(media, session, 0)!!
+        val calls = lookups.start(call, session, 0)!!
+        val active = lookups.checkMusic(session, "A", 0)
+        lookups.onDeparture("B")
+        assertTrue(lookups.current(active, session, 1))
+        assertTrue(lookups.current(music, session, 1))
+        assertNull(music.select(listOf("B"), null))
+        assertEquals("A", calls.select(listOf("A"), null))
+        lookups.onDeparture("a")
+        assertFalse(lookups.current(active, session, 2))
+        assertFalse(lookups.take(music, media, session, 2))
+        assertFalse(lookups.take(calls, call, session, 2))
+    }
+
     @Test fun emptyListRequiresAnIndependentDisconnectedState() {
         for (status in listOf(null, -1, BluetoothProfile.STATE_CONNECTING,
             BluetoothProfile.STATE_CONNECTED, BluetoothProfile.STATE_DISCONNECTING)

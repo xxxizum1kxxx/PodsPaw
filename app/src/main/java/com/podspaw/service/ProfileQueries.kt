@@ -13,15 +13,22 @@ internal class ProfileQueries {
         private val started: Long,
         private var targetOnly: Boolean,
     ) {
+        private val departed = mutableSetOf<String>()
+
         fun valid(session: BluetoothSession, now: Long): Boolean =
             session.generation == ticket && session.target == address && !session.suppressed &&
                 now - started in 0 until BluetoothSession.QUERY_TIMEOUT_MS
 
         fun limitToTarget() { targetOnly = true }
 
-        fun select(eligible: List<String>, preferred: String?): String? =
-            if (targetOnly) eligible.firstOrNull { it.equals(address, true) }
-            else BluetoothSession.select(eligible, address ?: preferred)
+        fun exclude(address: String) { departed.add(address) }
+
+        fun select(eligible: List<String>, preferred: String?): String? {
+            val selected = if (targetOnly) eligible.firstOrNull { it.equals(address, true) }
+                else BluetoothSession.select(eligible, address ?: preferred)
+            // A departure can veto the original selection, never resolve an ambiguous list.
+            return selected?.takeUnless { choice -> departed.any { it.equals(choice, true) } }
+        }
 
         fun recheckButton(session: BluetoothSession, now: Long, previouslyConnected: Boolean): Boolean =
             profile == BluetoothProfile.A2DP && previouslyConnected && session.manualActive(now) &&
@@ -74,6 +81,15 @@ internal class ProfileQueries {
         } else {
             // An old list can still describe the target. It can no longer justify a handoff.
             request.limitToTarget()
+        }
+    }
+
+    /** A lost classic link or pairing can precede (or replace) both audio broadcasts. */
+    fun onDeparture(address: String) {
+        if (musicCheck?.address.equals(address, true)) musicCheck = null
+        pending.values.removeAll { request ->
+            request.exclude(address)
+            address.equals(request.address, true)
         }
     }
 
