@@ -6,6 +6,7 @@ import com.podspaw.audio.engine.AutoEqEngineStatus
 import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.engine.EqBackend
 import com.podspaw.audio.engine.EqBackendHealth
+import com.podspaw.audio.engine.EqComparison
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.audio.engine.EqUndoAction
 import com.podspaw.audio.eq.BuiltInEqCatalog
@@ -1033,6 +1034,55 @@ class AutoEqControllerTest {
         assertFalse(first.isBuiltIn)
         assertEquals(64, first.rawResponsePointsDb.size)
         assertTrue(first.targetResponsePointsDb.isEmpty())
+    }
+
+    @Test
+    fun preampOnlyUsesTheSameProjectedGainOnEachSessionWithoutLevelMatching() {
+        val backends = mutableMapOf<Int, FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { id ->
+                FakeBackend(id, activeBandCount = if (id == 1) 16 else 127).also { backends[id] = it }
+            },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        controller.setEngineMode(EqEngineMode.SESSION)
+        controller.updateTilt { it.copy(loudnessMatchedBypass = false) }
+        controller.onAirPodsConnectionChanged(true, "airpods_4_anc")
+        controller.onSessionOpened(1, "one")
+        controller.onSessionOpened(2, "two")
+        val original = backends.mapValues { it.value.lastProjected!!.preampDb }
+        assertEquals(2, original.size)
+        assertNotEquals(original[1]!!, original[2]!!, 1e-5)
+        controller.setComparison(EqComparison.PREAMP_ONLY)
+        assertEquals(EqComparison.PREAMP_ONLY, controller.state.value.comparison)
+        backends.forEach { (id, backend) ->
+            assertFalse(backend.lastEnabled)
+            assertEquals(original.getValue(id), backend.lastBypassLoudnessMatchDb!!, 1e-6)
+        }
+        controller.setComparison(EqComparison.ORIGINAL)
+        assertTrue(backends.values.all { !it.lastEnabled && it.lastBypassLoudnessMatchDb == null })
+        controller.setComparison(null)
+        assertTrue(backends.values.all { it.lastEnabled && it.lastBypassLoudnessMatchDb == null })
+        controller.setComparison(EqComparison.PREAMP_ONLY)
+        controller.setBypassed(true)
+        assertEquals(null, controller.state.value.comparison)
+        assertTrue(backends.values.all { !it.lastEnabled && it.lastBypassLoudnessMatchDb == null })
+    }
+
+    @Test
+    fun preampOnlyCancelsAtProfileChangeAndCannotAttachToLegacy() {
+        val backend = FakeBackend(0)
+        val controller = AutoEqController(backendFactory = { backend }, workerDispatcher = Dispatchers.Unconfined)
+        controller.onAirPodsConnectionChanged(true, "airpods_pro_3")
+        controller.setComparison(EqComparison.PREAMP_ONLY)
+        assertNotEquals(backend.lastProjected!!.kWeightedLoudnessDeltaDb, backend.lastBypassLoudnessMatchDb!!, 1e-5)
+        controller.addCustomProfile(controller.createBlankCustomProfile("airpods_pro_3", "Pro", "My PEQ"))
+        assertEquals(null, controller.state.value.comparison)
+        assertTrue(backend.lastEnabled)
+        backend.simulateHealthChange(EqBackendHealth.DEGRADED_LEGACY_FALLBACK)
+        controller.setComparison(EqComparison.PREAMP_ONLY)
+        assertEquals(null, controller.state.value.comparison)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
     }
 
     @Test

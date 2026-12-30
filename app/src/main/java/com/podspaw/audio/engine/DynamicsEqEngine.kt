@@ -35,7 +35,7 @@ interface EqBackend {
 
     /**
      * Applies EQ or, when [enabled] is false and [bypassLoudnessMatchDb] is non-null,
-     * holds flat PostEQ bands with estimated attenuation for a temporary comparison.
+     * holds flat PostEQ bands with the requested attenuation for a temporary comparison.
      */
     fun apply(
         projected: GraphicEqProjector.ProjectedEq,
@@ -310,7 +310,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
         val targetGains = if (enabled) sanitizeGains(resampled.bandGainsDb, resampled.bandGainsDb.size) else DoubleArray(resampled.bandGainsDb.size)
         val targetPreamp = when {
             enabled && resampled.preampDb.isFinite() -> resampled.preampDb.coerceIn(-24.0, 0.0)
-            matchDb != null -> matchDb.coerceIn(-12.0, 0.0)
+            matchDb != null -> matchDb.coerceIn(-24.0, 0.0)
             else -> 0.0
         }
 
