@@ -314,15 +314,11 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             else -> 0.0
         }
 
-        val startGains: DoubleArray
-        val startPreamp: Double
-        val needsFallback: Boolean
         synchronized(effectLock) {
             if (released || !hasControl) return
             rampJob?.cancel()
             rampJob = null
-            needsFallback = useFallback || dp == null
-            if (!needsFallback) {
+            if (!useFallback && dp != null) {
                 val maxDelta = maxDeltaDb(lastGains, targetGains)
                 if (!forceWrite && targetDpEnabled == currentEnabled && maxDelta == 0.0 && abs(lastPreamp - targetPreamp) < 1e-6) {
                     return
@@ -335,23 +331,17 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                     }
                     return
                 }
-                startGains = lastGains.copyOf()
-                startPreamp = lastPreamp
+                val start = EqGainTransition(lastGains.copyOf(), lastPreamp)
+                val target = EqGainTransition(targetGains, targetPreamp)
                 rampJob = scope.launch {
                     val steps = 3
                     for (step in 1..steps) {
                         if (released || !isActive) return@launch
-                        val t = step.toDouble() / steps
-                        val alpha = t * t * (3.0 - 2.0 * t)
-                        val blendedGains = DoubleArray(targetGains.size) { i ->
-                            val s = startGains.getOrElse(i) { 0.0 }
-                            s + (targetGains[i] - s) * alpha
-                        }
-                        val blendedPreamp = startPreamp + (targetPreamp - startPreamp) * alpha
+                        val point = start.toward(target, step, steps, strict = !resampled.smartHeadroom || !enabled)
                         val writeOk = synchronized(effectLock) {
                             // A newer off or call write may have cancelled this job while it waited for the lock.
                             if (released || !isActive) return@launch
-                            writeDpLocked(cutoffs, blendedGains, blendedPreamp, targetDpEnabled || step < steps, logApply = step == steps)
+                            writeDpLocked(cutoffs, point.gains, point.preamp, targetDpEnabled || step < steps, logApply = step == steps)
                         }
                         if (!writeOk) {
                             synchronized(effectLock) {
@@ -418,11 +408,12 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                 postEq.setBand(i, DynamicsProcessing.EqBand(true, cutoffs[i], safeG))
             }
             val safePreamp = if (preampDb.isFinite()) preampDb.coerceIn(-24.0, 0.0).toFloat() else 0f
-            // Tighten headroom before a boost and relax it only after writing smaller gains.
             if (forceWrite || !enabled) processor.enabled = false
-            if (safePreamp <= lastPreamp || forceWrite) processor.setInputGainAllChannelsTo(safePreamp)
-            processor.setPostEqAllChannelsTo(postEq)
-            if (safePreamp > lastPreamp && !forceWrite) processor.setInputGainAllChannelsTo(safePreamp)
+            EqGainTransition.writeInOrder(
+                if (forceWrite) 0.0 else lastPreamp,
+                safePreamp,
+                processor::setInputGainAllChannelsTo,
+            ) { processor.setPostEqAllChannelsTo(postEq) }
             processor.enabled = enabled
             check(processor.enabled == enabled) { "DynamicsProcessing rejected the requested state" }
             forceWrite = false
