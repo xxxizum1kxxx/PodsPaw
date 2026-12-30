@@ -45,8 +45,17 @@ sealed interface AutoEqEngineStatus {
     data class EngineFailed(val reason: String? = null) : AutoEqEngineStatus
 }
 
-/** Flat audition without a filter curve. Ordinary off never applies either gain. */
-enum class EqComparison { ORIGINAL, PREAMP_ONLY }
+/** Explicit, screen-scoped comparisons. Ordinary off clears every mode. */
+sealed interface EqComparison {
+    data object ORIGINAL : EqComparison
+    data object PREAMP_ONLY : EqComparison
+}
+
+/** A temporary profile supplied by a test build. No factory selection or preference is modified. */
+internal interface TemporaryEq : EqComparison {
+    val profile: AutoEqProfile
+    val preampOnly: Boolean
+}
 
 @Immutable
 data class AutoEqUiState(
@@ -55,6 +64,8 @@ data class AutoEqUiState(
     val bypassed: Boolean = false,
     /** Screen-scoped audition. Never saved in EqProfileStore or AppSettings. */
     val comparison: EqComparison? = null,
+    /** Comparison that the displayed gain projection belongs to, including during worker handoff. */
+    val projectedComparison: EqComparison? = null,
     val inCallBypass: Boolean = false,
     val systemBypassReasons: Set<String> = emptySet(),
     val activeBandCount: Int = GraphicEqProjector.BAND_COUNT,
@@ -122,6 +133,7 @@ data class AutoEqUiState(
         estimatedDeltaDb: Double = projectedLoudnessDeltaDb,
     ): Double? = when {
         !canCompareOriginal -> null
+        comparison is TemporaryEq -> preampDb.takeIf { comparison.preampOnly && comparison.profile.bands.isNotEmpty() }
         comparison == EqComparison.PREAMP_ONLY -> preampDb
         comparison == EqComparison.ORIGINAL && tilt.loudnessMatchedBypass -> estimatedDeltaDb.coerceIn(-12.0, 0.0)
         else -> null
@@ -414,6 +426,9 @@ class AutoEqController(
         synchronized(lock) {
             val current = _state.value
             if (current.comparison == mode || (mode != null && !current.canCompareOriginal)) return
+            if (mode is TemporaryEq &&
+                (!current.airPodsConnected || !current.routedToAirPods || mode.profile.modelKey != current.matchedModelKey)
+            ) return
             _state.value = current.copy(comparison = mode)
         }
         scheduleReconcile(immediateDisable = false)
@@ -1101,12 +1116,17 @@ class AutoEqController(
         openSessionsSnapshot: Set<Int>,
         immediateDisable: Boolean,
     ) {
-        val shouldApply = s.isEffectivelyActive
+        val temporary = (s.comparison as? TemporaryEq)?.takeIf { s.canCompareOriginal }
+        val shouldApply = s.isEffectivelyActive ||
+            (temporary != null && !temporary.preampOnly && temporary.profile.bands.isNotEmpty())
         val targetSessions = targetSessionsFor(s, openSessionsSnapshot)
+        val profile = temporary?.profile ?: s.activeProfile
+        val intensity = if (temporary == null) s.intensityPercent else 100
+        val tone = if (temporary == null) s.tilt else PersonalTiltConfig(smartHeadroom = false)
 
         val sources = mutableMapOf<Int, GraphicEqProjector.ProjectedEq>()
         fun source(rate: Int) = sources.getOrPut(rate) {
-            GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt, sampleRate = rate.toDouble())
+            GraphicEqProjector.project(profile, intensity, tone, sampleRate = rate.toDouble())
         }
 
         for (id in backends.keys - targetSessions) {
@@ -1132,6 +1152,7 @@ class AutoEqController(
             val legacy = health == EqBackendHealth.DEGRADED_LEGACY_FALLBACK
             val projected = backend.projectionFor(source(backend.sampleRateHz))
             when {
+                temporary != null && legacy -> backend.applyImmediate(projected, false)
                 shouldApply -> backend.apply(projected, true, null)
                 immediateDisable || s.inCallBypass || s.systemBypassReasons.isNotEmpty() ->
                     backend.applyImmediate(projected, false)
@@ -1158,9 +1179,11 @@ class AutoEqController(
         val nextPreampDb = effective.preampDb
         synchronized(lock) {
             _state.update {
+                if (it.comparison != s.comparison) return@update it
                 it.copy(
                     activeSessionsCount = openSessionsSnapshot.size,
                     engineStatus = status,
+                    projectedComparison = s.comparison,
                     projectedPreampDb = nextPreampDb,
                     projectedStrictPreampDb = effective.strictPreampDb,
                     projectedLoudnessDeltaDb = effective.kWeightedLoudnessDeltaDb,
@@ -1171,8 +1194,8 @@ class AutoEqController(
             }
         }
 
-        val logLine = "mode=${s.engineMode} active=$shouldApply profile=${s.activeProfile.id} " +
-            "intensity=${s.intensityPercent}% tilt=${s.tilt.spectralTiltDbPerOct} " +
+        val logLine = "mode=${s.engineMode} active=$shouldApply profile=${profile.id} " +
+            "intensity=$intensity% tilt=${tone.spectralTiltDbPerOct} " +
             "preamp=${String.format(Locale.US, "%.1f", nextPreampDb)}dB status=$status"
         if (logLine != lastLoggedStatusLine) {
             lastLoggedStatusLine = logLine
