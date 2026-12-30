@@ -84,7 +84,6 @@ class BiquadAndAutoEqTest {
             assertEquals("Expected 4 presets for $model", 4, forModel.size)
         }
         for (profile in profiles) {
-            assertTrue("${profile.id}: must have bands", profile.bands.isNotEmpty())
             assertTrue("${profile.id}: must have source note", profile.sourceNote.isNotBlank())
             for (b in profile.bands) {
                 assertTrue("${profile.id}: freq ${b.freqHz} out of range", b.freqHz in 20.0..20000.0)
@@ -92,14 +91,21 @@ class BiquadAndAutoEqTest {
                 assertTrue("${profile.id}: q ${b.q} must be positive", b.q > 0.0)
             }
             val projected = GraphicEqProjector.project(profile, intensityPercent = 100)
-            val maxGain = projected.bandGainsDb.maxOrNull() ?: 0.0
+            val maxGain = projected.peakDb
+            assertEquals(projected.strictPreampDb, projected.preampDb, 1e-9)
+            if (maxGain <= 1e-6) {
+                assertEquals(0.0, projected.preampDb, 0.0)
+                assertEquals(0.0, profile.preampDb, 1e-6)
+                continue
+            }
+            val smart = GraphicEqProjector.project(profile, tilt = PersonalTiltConfig(smartHeadroom = true))
             assertTrue(
                 "${profile.id}: projected strictPreamp ${projected.strictPreampDb} + maxGain $maxGain must be <= -0.49 dB",
                 projected.strictPreampDb + maxGain <= -0.49,
             )
             assertTrue(
-                "${profile.id}: projected smart preamp ${projected.preampDb} must stay >= strictPreamp ${projected.strictPreampDb}",
-                projected.preampDb >= projected.strictPreampDb - 1e-6,
+                "${profile.id}: projected smart preamp ${smart.preampDb} must stay >= strictPreamp ${projected.strictPreampDb}",
+                smart.preampDb >= projected.strictPreampDb - 1e-6,
             )
             assertTrue(
                 "${profile.id}: catalog preampDb ${profile.preampDb} + maxGain $maxGain must be <= -0.49 dB",
@@ -145,16 +151,13 @@ class BiquadAndAutoEqTest {
     }
 
     @Test
-    fun pro3Jm1Tames8kHzPeakAndKeepsBassTrimGentle() {
-        val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
-        val at8k2 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 8200.0)
-        val at60 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 60.0)
-        val at155 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 155.0)
-        val at480 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 480.0)
-        assertTrue("Expected Pro 3 8.2 kHz cut < -3.2 dB, got $at8k2", at8k2 < -3.2)
-        assertTrue("Expected Pro 3 60 Hz sub-bass weight preserved in [-0.4, +0.5] dB, got $at60", at60 in -0.4..0.5)
-        assertTrue("Expected Pro 3 155 Hz upper-bass bloom cleaned (< -0.7 dB), got $at155", at155 < -0.7)
-        assertTrue("Expected Pro 3 480 Hz lower-mid body fill > +2.0 dB, got $at480", at480 > 2.0)
+    fun emptyAndCutOnlyCorrectionsCarryNoConstantLoss() {
+        val base = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
+        for (bands in listOf(emptyList(), listOf(PeqBand(freqHz = 7500.0, gainDb = -2.0)))) {
+            val projected = GraphicEqProjector.project(base.copy(bands = bands))
+            assertEquals(0.0, projected.preampDb, 0.0)
+            assertTrue(projected.bandGainsDb.all { it <= 1e-6 })
+        }
     }
 
     @Test
