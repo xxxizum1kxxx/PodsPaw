@@ -43,10 +43,13 @@ class AutoEqControllerTest {
 
     private class FakeBackend(
         val sessionId: Int,
-        initialHealth: EqBackendHealth = EqBackendHealth.ACTIVE_127_BAND,
+        initialHealth: EqBackendHealth = EqBackendHealth.ACTIVE_DYNAMICS,
         initialFailureReason: String? = null,
         private val onApply: ((Thread) -> Unit)? = null,
         private val onRelease: ((Thread) -> Unit)? = null,
+        override val activeBandCount: Int = 127,
+        override val sampleRateHz: Int = 48000,
+        override val supportsSmartHeadroom: Boolean = false,
     ) : EqBackend {
         var lastEnabled: Boolean = false
         var lastProjected: GraphicEqProjector.ProjectedEq? = null
@@ -215,7 +218,7 @@ class AutoEqControllerTest {
 
         // retryEngine() releases broken backend and recovers when new backend is healthy
         val failedBackend = created.last()
-        nextHealth = EqBackendHealth.ACTIVE_127_BAND
+        nextHealth = EqBackendHealth.ACTIVE_DYNAMICS
         nextReason = null
         controller.retryEngine()
         assertTrue("Broken backend must be released on retryEngine()", failedBackend.released)
@@ -319,7 +322,7 @@ class AutoEqControllerTest {
         val created = mutableMapOf<Int, FakeBackend>()
         val controller = AutoEqController(
             backendFactory = { id ->
-                val health = if (id == 99) EqBackendHealth.FAILED else EqBackendHealth.ACTIVE_127_BAND
+                val health = if (id == 99) EqBackendHealth.FAILED else EqBackendHealth.ACTIVE_DYNAMICS
                 object : EqBackend {
                     override val backendName = "Fake32($id)"
                     override val health = health
@@ -352,6 +355,50 @@ class AutoEqControllerTest {
         controller.onSessionOpened(77, "com.podspaw")
         assertEquals(2, controller.state.value.activeSessionsCount)
         assertTrue(created.isEmpty() && sessionCounter >= 1)
+    }
+
+    @Test
+    fun negotiatedPerSessionProjectionDrivesBothTelemetryAndComparison() {
+        val first = FakeBackend(1, activeBandCount = 32, sampleRateHz = 44100, supportsSmartHeadroom = true)
+        val second = FakeBackend(2, activeBandCount = 16, supportsSmartHeadroom = false)
+        val controller = AutoEqController(
+            backendFactory = { if (it == 1) first else second },
+            workerDispatcher = Dispatchers.Unconfined,
+        )
+        controller.setEngineMode(EqEngineMode.SESSION)
+        controller.updateTilt { it.copy(smartHeadroom = true, presenceGainDb = 4.5f) }
+        controller.onAirPodsConnectionChanged(true, "airpods_pro_3")
+        assertFalse(controller.state.value.usingSmartHeadroom)
+        controller.onSessionOpened(1)
+        assertTrue(controller.state.value.usingSmartHeadroom)
+        assertEquals(44100, controller.state.value.projectedSampleRateHz)
+        val firstProjection = first.lastProjected!!
+        assertEquals(32, firstProjection.bandGainsDb.size)
+        assertEquals(22050f, firstProjection.upperCutoffFrequenciesHz.last(), 0f)
+        assertTrue(firstProjection.preampDb > firstProjection.strictPreampDb)
+        assertEquals(firstProjection.strictPreampDb, controller.state.value.projectedStrictPreampDb, 1e-9)
+        controller.onSessionOpened(2)
+        val secondProjection = second.lastProjected!!
+        val state = controller.state.value
+        assertFalse(state.usingSmartHeadroom)
+        assertTrue(state.tilt.smartHeadroom)
+        assertEquals(16, state.activeBandCount)
+        assertEquals(48000, state.projectedSampleRateHz)
+        assertEquals(secondProjection.strictPreampDb, state.projectedPreampDb, 1e-9)
+        assertEquals(secondProjection.kWeightedLoudnessDeltaDb, state.projectedLoudnessDeltaDb, 1e-9)
+        controller.setComparingOriginal(true)
+        for (backend in listOf(first, second)) {
+            val match = backend.lastProjected!!.kWeightedLoudnessDeltaDb.coerceIn(-12.0, 0.0)
+            assertEquals(match, backend.lastBypassLoudnessMatchDb!!, 1e-9)
+        }
+        second.simulateHealthChange(EqBackendHealth.FAILED, "preempted")
+        assertTrue(first.lastEnabled)
+        assertEquals(32, controller.state.value.activeBandCount)
+        assertFalse(controller.state.value.comparingOriginal)
+        second.simulateHealthChange(EqBackendHealth.ACTIVE_DYNAMICS)
+        assertTrue(second.lastEnabled)
+        assertEquals(16, controller.state.value.activeBandCount)
+        assertEquals(null, second.lastBypassLoudnessMatchDb)
     }
 
     @Test

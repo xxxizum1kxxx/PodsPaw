@@ -70,7 +70,10 @@ data class AutoEqUiState(
     val audioRouteKnown: Boolean = false,
     val activeSessionsCount: Int = 0,
     val engineStatus: AutoEqEngineStatus = AutoEqEngineStatus.Standby(),
-    val projectedPreampDb: Double = -1.6,
+    val projectedPreampDb: Double = 0.0,
+    val projectedStrictPreampDb: Double = projectedPreampDb,
+    val projectedSampleRateHz: Int = 48000,
+    val usingSmartHeadroom: Boolean = false,
     val projectedLoudnessDeltaDb: Double = 0.0,
     val canUndo: Boolean = false,
     val lastUndoAction: EqUndoAction? = null,
@@ -166,7 +169,6 @@ class AutoEqController(
     private var pendingImmediateDisable: Boolean = false
     private var pendingReleaseAll: Boolean = false
     private var pendingRetryRelease: Boolean = false
-    private var pendingHealthCheck: Boolean = false
     private var lastLoggedStatusLine: String? = null
 
     fun hydrate(
@@ -225,11 +227,15 @@ class AutoEqController(
                 val proj = GraphicEqProjector.project(
                     nextBase.activeProfile,
                     nextBase.intensityPercent,
-                    nextBase.tilt,
+                    nextBase.tilt.copy(smartHeadroom = false),
                 )
                 nextBase.copy(
                     engineStatus = computeEngineStatus(nextBase, targetSessions = emptySet()),
                     projectedPreampDb = proj.preampDb,
+                    projectedStrictPreampDb = proj.strictPreampDb,
+                    projectedSampleRateHz = 48000,
+                    activeBandCount = GraphicEqProjector.BAND_COUNT,
+                    usingSmartHeadroom = false,
                     projectedLoudnessDeltaDb = proj.kWeightedLoudnessDeltaDb,
                 )
             } else {
@@ -865,11 +871,10 @@ class AutoEqController(
 
     private fun onBackendHealthChanged() {
         val shouldLaunch = synchronized(lock) {
-            if (_state.value.comparingOriginal) {
-                _state.update { it.copy(comparingOriginal = false) }
-                pendingReconcile = true
-            }
-            pendingHealthCheck = true
+            if (pendingReleaseAll) return
+            _state.update { it.copy(comparingOriginal = false) }
+            // A regained effect can have stale bands. Re-evaluate the negotiated layout too.
+            pendingReconcile = true
             if (workerRunning) {
                 false
             } else {
@@ -901,7 +906,6 @@ class AutoEqController(
             pendingRetryRelease = false
             pendingReconcile = false
             pendingImmediateDisable = false
-            pendingHealthCheck = false
             pendingReleaseAll = true
             if (workerRunning) {
                 false
@@ -919,7 +923,7 @@ class AutoEqController(
                 drainWorkerLoop()
             } finally {
                 val relaunch = synchronized(lock) {
-                    if (pendingReconcile || pendingReleaseAll || pendingRetryRelease || pendingHealthCheck) {
+                    if (pendingReconcile || pendingReleaseAll || pendingRetryRelease) {
                         true
                     } else {
                         workerRunning = false
@@ -934,7 +938,6 @@ class AutoEqController(
     private enum class WorkerAction {
         RELEASE_ALL,
         RECONCILE,
-        HEALTH_CHECK,
     }
 
     private fun drainWorkerLoop() {
@@ -962,17 +965,9 @@ class AutoEqController(
                     }
                     pendingReconcile -> {
                         pendingReconcile = false
-                        pendingHealthCheck = false
                         action = WorkerAction.RECONCILE
                         immediateDisable = pendingImmediateDisable
                         pendingImmediateDisable = false
-                        snapshot = _state.value
-                        sessionsSnapshot = eligibleSessionsLocked(snapshot)
-                    }
-                    pendingHealthCheck -> {
-                        pendingHealthCheck = false
-                        action = WorkerAction.HEALTH_CHECK
-                        immediateDisable = false
                         snapshot = _state.value
                         sessionsSnapshot = eligibleSessionsLocked(snapshot)
                     }
@@ -983,7 +978,6 @@ class AutoEqController(
             when (action) {
                 WorkerAction.RELEASE_ALL -> releaseAllBackendsOnWorker(snapshot)
                 WorkerAction.RECONCILE -> reconcileOnWorker(snapshot, sessionsSnapshot, immediateDisable)
-                WorkerAction.HEALTH_CHECK -> refreshBackendHealthOnWorker(snapshot, sessionsSnapshot)
             }
         }
     }
@@ -1026,26 +1020,6 @@ class AutoEqController(
         }
     }
 
-    private fun refreshBackendHealthOnWorker(
-        s: AutoEqUiState,
-        openSessionsSnapshot: Set<Int>,
-    ) {
-        val targetSessions = targetSessionsFor(s, openSessionsSnapshot)
-        val status = computeEngineStatus(s, targetSessions)
-        val changed = synchronized(lock) {
-            val current = _state.value
-            if (current.engineStatus == status) {
-                false
-            } else {
-                _state.value = current.copy(engineStatus = status)
-                true
-            }
-        }
-        if (changed) {
-            DiagnosticsLog.log("AutoEq", "backend health changed status=$status")
-        }
-    }
-
     private fun reconcileOnWorker(
         s: AutoEqUiState,
         openSessionsSnapshot: Set<Int>,
@@ -1054,72 +1028,70 @@ class AutoEqController(
         val shouldApply = s.isEffectivelyActive
         val targetSessions = targetSessionsFor(s, openSessionsSnapshot)
 
-        val stale = backends.keys - targetSessions
-        val projected: GraphicEqProjector.ProjectedEq? = if (targetSessions.isNotEmpty() || stale.isNotEmpty()) {
-            GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)
-        } else {
-            null
+        val sources = mutableMapOf<Int, GraphicEqProjector.ProjectedEq>()
+        fun source(rate: Int) = sources.getOrPut(rate) {
+            GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt, sampleRate = rate.toDouble())
         }
 
-        // Release backends ONLY when detached (disconnect, speaker/other output, disabled, mode change, session close)
-        for (id in stale) {
+        for (id in backends.keys - targetSessions) {
             val backend = backends.remove(id) ?: continue
             backend.setOnHealthChanged(null)
-            if (backend.health != EqBackendHealth.FAILED && projected != null) {
-                backend.applyImmediate(projected, false)
-            }
+            if (backend.health != EqBackendHealth.FAILED) backend.applyImmediate(source(backend.sampleRateHz), false)
             backend.release()
         }
 
-        if (projected != null) {
-            val matchPreview = s.comparingOriginal && s.canCompareOriginal && s.tilt.loudnessMatchedBypass
-            for (id in targetSessions) {
-                if (shouldApply) {
-                    val backend = backends.getOrPut(id) {
-                        backendFactory(id).also { created ->
-                            created.setOnHealthChanged { onBackendHealthChanged() }
-                        }
-                    }
-                    backend.apply(projected, true, null)
-                } else {
-                    // Stay attached during A/B bypass and voice-call yield for click-free, zero-recreation resume
-                    val backend = backends[id] ?: continue
-                    if (immediateDisable || s.inCallBypass || s.systemBypassReasons.isNotEmpty()) {
-                        backend.applyImmediate(projected, false)
-                    } else if (matchPreview && backend.health == EqBackendHealth.ACTIVE_127_BAND) {
-                        val matchedDb = projected.kWeightedLoudnessDeltaDb.coerceIn(-12.0, 0.0)
-                        backend.apply(projected, false, matchedDb)
-                    } else {
-                        backend.apply(projected, false, null)
-                    }
+        val matchPreview = s.comparingOriginal && s.canCompareOriginal && s.tilt.loudnessMatchedBypass
+        var displayed: GraphicEqProjector.ProjectedEq? = null
+        var displayRate = 48000
+        var displayingLegacy = false
+        for (id in targetSessions) {
+            val backend = if (shouldApply) {
+                backends.getOrPut(id) {
+                    backendFactory(id).also { it.setOnHealthChanged { onBackendHealthChanged() } }
                 }
+            } else {
+                backends[id] ?: continue
+            }
+            val health = backend.health
+            if (health == EqBackendHealth.FAILED || health == EqBackendHealth.RELEASED) continue
+            val legacy = health == EqBackendHealth.DEGRADED_LEGACY_FALLBACK
+            val projected = backend.projectionFor(source(backend.sampleRateHz))
+            when {
+                shouldApply -> backend.apply(projected, true, null)
+                immediateDisable || s.inCallBypass || s.systemBypassReasons.isNotEmpty() ->
+                    backend.applyImmediate(projected, false)
+                matchPreview && !legacy ->
+                    backend.apply(projected, false, projected.kWeightedLoudnessDeltaDb.coerceIn(-12.0, 0.0))
+                else -> backend.apply(projected, false, null)
+            }
+            if (backend.health != health) continue // The callback schedules a fresh projection.
+            // Mixed sessions use their own gains. Report the least capable active path.
+            if (displayed == null || (legacy && !displayingLegacy) ||
+                (legacy == displayingLegacy && projected.bandGainsDb.size < displayed.bandGainsDb.size)
+            ) {
+                displayed = projected
+                displayRate = backend.sampleRateHz
+                displayingLegacy = legacy
             }
         }
 
         val status = computeEngineStatus(s, targetSessions)
-        val effectiveProjected = projected ?: GraphicEqProjector.project(s.activeProfile, s.intensityPercent, s.tilt)
-        val nextPreampDb = effectiveProjected.preampDb
-        val nextLoudnessDeltaDb = effectiveProjected.kWeightedLoudnessDeltaDb
-        val nextBandCount = (status as? AutoEqEngineStatus.Active)?.bandCount ?: s.activeBandCount
-
+        val effective = displayed ?: GraphicEqProjector.resampleToBandCount(
+            source(48000), GraphicEqProjector.BAND_COUNT, smartHeadroom = false,
+        )
+        val nextPreampDb = effective.preampDb
         synchronized(lock) {
             _state.update {
-                if (it.activeSessionsCount == openSessionsSnapshot.size &&
-                    it.engineStatus == status &&
-                    it.projectedPreampDb == nextPreampDb &&
-                    it.projectedLoudnessDeltaDb == nextLoudnessDeltaDb &&
-                    it.activeBandCount == nextBandCount
-                ) {
-                    it
-                } else {
-                    it.copy(
-                        activeSessionsCount = openSessionsSnapshot.size,
-                        engineStatus = status,
-                        projectedPreampDb = nextPreampDb,
-                        projectedLoudnessDeltaDb = nextLoudnessDeltaDb,
-                        activeBandCount = nextBandCount,
-                    )
-                }
+                it.copy(
+                    activeSessionsCount = openSessionsSnapshot.size,
+                    engineStatus = status,
+                    projectedPreampDb = nextPreampDb,
+                    projectedStrictPreampDb = effective.strictPreampDb,
+                    projectedLoudnessDeltaDb = effective.kWeightedLoudnessDeltaDb,
+                    activeBandCount = effective.bandGainsDb.size,
+                    projectedSampleRateHz = displayRate,
+                    usingSmartHeadroom = effective.smartHeadroom,
+                )
             }
         }
 
