@@ -130,6 +130,10 @@ data class PodsUiState(
     // Keep this separate from a reader's persistent dismissal and from visual standby.
     internal val idleCaseAddress: String? = null,
 ) {
+    /** Only the change flag leaves the repository. Addresses are never used as EQ preference keys. */
+    internal fun changedEqPair(previous: PodsUiState): Boolean =
+        !deviceAddress.equals(previous.deviceAddress, ignoreCase = true)
+
     /** A display guess alone must never attach an automatic device correction. */
     internal val automaticEqKey: String?
         get() = when (modelEvidence) {

@@ -816,15 +816,16 @@ class AutoEqController(
         eqModelKey: String?,
         preview: Boolean = false,
         deviceId: String? = eqModelKey,
+        pairChanged: Boolean = false,
     ) {
-        synchronized(lock) {
+        val reattach = synchronized(lock) {
             val current = _state.value
             if (preview && profileBeforeDemo == null) profileBeforeDemo = current.activeProfile
             val live = connected && !preview
             val key = eqModelKey?.takeIf { BuiltInEqCatalog.forModel(it).isNotEmpty() }
             val physicalId = deviceId.takeIf { live }
             val nextKey = key.takeIf { live }
-            val changedRoute = physicalId != current.connectedDeviceId || nextKey != current.matchedModelKey ||
+            val changedRoute = pairChanged || physicalId != current.connectedDeviceId || nextKey != current.matchedModelKey ||
                 live != current.airPodsConnected || preview
             val manual = current.manualForConnection && !changedRoute
             val matched = if (key != null && (preview || (live && current.autoMatch && !manual))) {
@@ -832,7 +833,7 @@ class AutoEqController(
             } else {
                 profileBeforeDemo ?: current.activeProfile
             }
-            val resetHistory = matched.modelKey != current.activeProfile.modelKey || preview || profileBeforeDemo != null
+            val resetHistory = pairChanged || matched.modelKey != current.activeProfile.modelKey || preview || profileBeforeDemo != null
             if (!preview) profileBeforeDemo = null
             if (resetHistory) {
                 pendingDragSnapshot = null
@@ -850,10 +851,13 @@ class AutoEqController(
                 canUndo = undoStack.isNotEmpty(),
                 lastUndoAction = undoStack.lastOrNull()?.action,
             )
-            if (next == current) return
+            val replaceBackend = pairChanged && current.airPodsConnected && live
+            if (next == current && !replaceBackend) return
             _state.value = next
+            replaceBackend
         }
-        scheduleReconcile(immediateDisable = !connected || _state.value.autoMatchOnHold)
+        if (reattach) retryEngine()
+        else scheduleReconcile(immediateDisable = !connected || _state.value.autoMatchOnHold)
     }
 
     fun onAudioRouteChanged(routedToAirPods: Boolean) {

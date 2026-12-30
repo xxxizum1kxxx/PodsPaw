@@ -893,10 +893,13 @@ object PodsRepository {
 
     private fun syncMedia(before: PodsUiState) {
         val now = state.value
-        if (before.mediaAvailable == now.mediaAvailable && before.model == now.model &&
+        val pairChanged = now.changedEqPair(before)
+        if (!pairChanged && before.mediaAvailable == now.mediaAvailable && before.model == now.model &&
             before.automaticEqKey == now.automaticEqKey && before.modelEvidence == now.modelEvidence
         ) return
-        autoEq.onAirPodsConnectionChanged(now.mediaAvailable, now.automaticEqKey, deviceId = now.model.id)
+        autoEq.onAirPodsConnectionChanged(
+            now.mediaAvailable, now.automaticEqKey, deviceId = now.model.id, pairChanged = pairChanged,
+        )
         autoEq.onAudioRouteChanged(now.mediaAvailable)
         if (before.mediaAvailable && !now.mediaAvailable) onMediaUnavailable?.invoke(before)
         DiagnosticsLog.log("Pods", "Media allowed=${now.mediaAvailable} position=${now.links.position}")
@@ -1038,7 +1041,10 @@ object PodsRepository {
         if (address != null) AppSettings.set(AppSettings.lastDeviceAddress, address)
         AppSettings.set(AppSettings.lastDeviceModel, model.id)
         if (confirmedData) syncMedia(before) else {
-            autoEq.onAirPodsConnectionChanged(true, state.value.automaticEqKey, deviceId = model.id)
+            val now = state.value
+            autoEq.onAirPodsConnectionChanged(
+                true, now.automaticEqKey, deviceId = model.id, pairChanged = now.changedEqPair(before),
+            )
         }
         DiagnosticsLog.log("Pods", "Data connected: $address (${model.name})")
         notifyObserver()

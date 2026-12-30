@@ -86,6 +86,33 @@ class EqRoutingTest {
     }
 
     @Test
+    fun replacingAPairWithTheSameModelEndsTransientPlaybackAndReprobesTheRoute() {
+        val first = PodsUiState(
+            deviceAddress = "00:00:00:00:00:AA", model = AirPodsModels.AirPods4, modelEvidence = ModelEvidence.DIRECT,
+        )
+        val second = first.copy(deviceAddress = "00:00:00:00:00:BB")
+        assertFalse(first.copy(deviceAddress = first.deviceAddress!!.lowercase()).changedEqPair(first))
+        assertTrue(second.changedEqPair(first))
+        controller.onAirPodsConnectionChanged(true, first.automaticEqKey, deviceId = first.model.id)
+        controller.selectProfile(BuiltInEqCatalog.byId("open_smooth_treble")!!)
+        controller.selectProfile(BuiltInEqCatalog.byId("ap4_harman_2019")!!)
+        controller.setComparingOriginal(true)
+        assertTrue(controller.state.value.manualForConnection && controller.state.value.comparingOriginal)
+        val old = backends.single()
+        controller.onAirPodsConnectionChanged(
+            true, second.automaticEqKey, deviceId = second.model.id, pairChanged = second.changedEqPair(first),
+        )
+        assertTrue(old.released)
+        assertEquals(2, backends.size)
+        assertTrue(backends.last().enabled)
+        assertFalse(controller.state.value.manualForConnection)
+        assertFalse(controller.state.value.comparingOriginal)
+        assertEquals("open_smooth_treble", controller.state.value.activeProfile.id)
+        assertEquals(mapOf("airpods_open" to "open_smooth_treble"), controller.state.value.modelProfileSelection)
+        assertFalse(controller.exportPersistedJson().contains("00:00:00"))
+    }
+
+    @Test
     fun globalSelectionFallbackAndPerDeviceEditsSurviveAcrossConnections() {
         controller.hydrate(selectedProfileId = "ap4_smooth_treble")
         controller.onAirPodsConnectionChanged(true, "airpods_open")
