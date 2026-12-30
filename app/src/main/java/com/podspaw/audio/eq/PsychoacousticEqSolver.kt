@@ -278,38 +278,37 @@ object PsychoacousticEqSolver {
     fun defaultTemplateFor(couplingClass: AcousticCouplingClass): List<BandTemplate> = when (couplingClass) {
         AcousticCouplingClass.SEMI_OPEN_CONCHA -> listOf(
             // No low-shelf below 65 Hz so open-concha drivers never receive sub-bass excursion boost
-            BandTemplate(FilterType.PEAKING, 110.0, 1.10),
-            BandTemplate(FilterType.PEAKING, 210.0, 1.05),
-            BandTemplate(FilterType.PEAKING, 420.0, 1.15),
-            BandTemplate(FilterType.PEAKING, 850.0, 1.15),
-            BandTemplate(FilterType.PEAKING, 1450.0, 1.20),
-            BandTemplate(FilterType.PEAKING, 2700.0, 1.10),
-            BandTemplate(FilterType.PEAKING, 4500.0, 1.20),
-            BandTemplate(FilterType.PEAKING, 7500.0, 1.20),
+            BandTemplate(FilterType.PEAKING, 112.0, 1.10),
+            BandTemplate(FilterType.PEAKING, 215.0, 0.90),
+            BandTemplate(FilterType.PEAKING, 580.0, 0.85),
+            BandTemplate(FilterType.PEAKING, 1400.0, 1.15),
+            BandTemplate(FilterType.PEAKING, 2600.0, 0.85),
+            BandTemplate(FilterType.PEAKING, 4500.0, 1.15),
+            BandTemplate(FilterType.PEAKING, 7400.0, 1.05),
             BandTemplate(FilterType.HIGH_SHELF, 11000.0, 0.71),
         )
         AcousticCouplingClass.OVER_EAR_CIRCUMAURAL -> listOf(
-            BandTemplate(FilterType.LOW_SHELF, 105.0, 0.71),
-            BandTemplate(FilterType.PEAKING, 200.0, 1.10),
-            BandTemplate(FilterType.PEAKING, 420.0, 1.10),
-            BandTemplate(FilterType.PEAKING, 900.0, 1.20),
-            BandTemplate(FilterType.PEAKING, 2300.0, 1.05),
-            BandTemplate(FilterType.PEAKING, 3800.0, 1.35),
+            BandTemplate(FilterType.LOW_SHELF, 110.0, 0.71),
+            BandTemplate(FilterType.PEAKING, 210.0, 1.00),
+            BandTemplate(FilterType.PEAKING, 480.0, 0.95),
+            BandTemplate(FilterType.PEAKING, 1150.0, 1.10),
+            BandTemplate(FilterType.PEAKING, 2300.0, 0.85),
+            BandTemplate(FilterType.PEAKING, 3900.0, 1.25),
             BandTemplate(FilterType.PEAKING, 5600.0, 1.00),
-            BandTemplate(FilterType.PEAKING, 8500.0, 1.50),
+            BandTemplate(FilterType.PEAKING, 8500.0, 1.35),
             BandTemplate(FilterType.HIGH_SHELF, 11500.0, 0.75),
         )
         AcousticCouplingClass.IN_EAR_OCCLUDED -> listOf(
             BandTemplate(FilterType.LOW_SHELF, 105.0, 0.71),
-            BandTemplate(FilterType.PEAKING, 180.0, 1.10),
-            BandTemplate(FilterType.PEAKING, 420.0, 1.05),
-            BandTemplate(FilterType.PEAKING, 850.0, 1.20),
-            BandTemplate(FilterType.PEAKING, 1600.0, 1.25),
-            BandTemplate(FilterType.PEAKING, 2800.0, 1.25),
-            BandTemplate(FilterType.PEAKING, 4200.0, 1.45),
-            BandTemplate(FilterType.PEAKING, 6000.0, 1.60),
-            BandTemplate(FilterType.PEAKING, 8000.0, 1.65),
-            BandTemplate(FilterType.HIGH_SHELF, 11500.0, 0.75),
+            BandTemplate(FilterType.PEAKING, 190.0, 1.00),
+            BandTemplate(FilterType.PEAKING, 480.0, 0.85),
+            BandTemplate(FilterType.PEAKING, 950.0, 1.10),
+            BandTemplate(FilterType.PEAKING, 1550.0, 1.05),
+            BandTemplate(FilterType.PEAKING, 2750.0, 0.90),
+            BandTemplate(FilterType.PEAKING, 4100.0, 1.25),
+            BandTemplate(FilterType.PEAKING, 6000.0, 1.40),
+            BandTemplate(FilterType.PEAKING, 8200.0, 1.45),
+            BandTemplate(FilterType.HIGH_SHELF, 11500.0, 0.71),
         )
     }
 
@@ -326,8 +325,8 @@ object PsychoacousticEqSolver {
         targetDeltaDb: DoubleArray,
         couplingClass: AcousticCouplingClass = AcousticCouplingClass.IN_EAR_OCCLUDED,
         template: List<BandTemplate> = defaultTemplateFor(couplingClass),
-        ridgeLambda: Double = 0.12,
-        positivePenaltyRatio: Double = 2.2,
+        ridgeLambda: Double = 0.05,
+        positivePenaltyRatio: Double = 1.65,
         iterations: Int = 6,
         maxCutDb: Double = -12.0,
         enforceCouplingCaps: Boolean = true,
@@ -402,7 +401,7 @@ object PsychoacousticEqSolver {
                     wi *= safeRatio * 2.5
                     yi = freqBoostCaps[i]
                 } else if (pred[i] > 0.0 && iter > 0) {
-                    wi *= 1.0 + 0.35 * (safeRatio - 1.0)
+                    wi *= 1.0 + 0.25 * (safeRatio - 1.0)
                 }
                 for (j in 0 until m) {
                     val bj = basis[j][i] * wi

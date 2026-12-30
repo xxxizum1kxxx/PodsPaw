@@ -63,7 +63,7 @@ class PsychoacousticEqSolverTest {
             fittedGainAt5600 <= 1.3,
         )
 
-        // Verify ALL 4 AirPods Max catalog profiles obey 5.6 kHz pinna-notch immunity & strict headroom
+        // Verify ALL 4 AirPods Max catalog profiles obey 5.6 kHz pinna-notch immunity & above-JND openness
         for (profile in BuiltInEqCatalog.forModel("airpods_max")) {
             assertEquals(AcousticCouplingClass.OVER_EAR_CIRCUMAURAL, profile.couplingClass)
             val at5600 = BiquadFilter.compositeMagnitudeDb(profile.bands, 5600.0)
@@ -72,8 +72,12 @@ class PsychoacousticEqSolverTest {
             assertTrue("${profile.id}: 5.6 kHz gain must be <= +1.3 dB, got $at5600", at5600 <= 1.3)
             assertTrue("${profile.id}: 2.3 kHz vocal lift expected >= +1.5 dB, got $at2300", at2300 >= 1.5)
             assertTrue(
-                "${profile.id}: strictPreampDb must be >= -2.5 dB, got ${projected.strictPreampDb}",
-                projected.strictPreampDb >= -2.5,
+                "${profile.id}: strictPreampDb must be >= -3.9 dB, got ${projected.strictPreampDb}",
+                projected.strictPreampDb >= -3.9,
+            )
+            assertTrue(
+                "${profile.id}: programPreampDb must be >= -2.7 dB, got ${projected.preampDb}",
+                projected.preampDb >= -2.7,
             )
             for (band in profile.bands) {
                 assertTrue(
@@ -86,6 +90,7 @@ class PsychoacousticEqSolverTest {
 
     @Test
     fun semiOpenConchaCatalogProfilesEnforceZeroSub65HzBoostAndBoundedMidrange() {
+        val denseSub65Hz = List(64) { i -> 20.0 + (64.9 - 20.0) * (i.toDouble() / 63.0) }
         for (modelKey in listOf("airpods_4_anc", "airpods_open")) {
             val profiles = BuiltInEqCatalog.forModel(modelKey)
             assertEquals(4, profiles.size)
@@ -93,22 +98,39 @@ class PsychoacousticEqSolverTest {
                 assertEquals(AcousticCouplingClass.SEMI_OPEN_CONCHA, profile.couplingClass)
                 val projected = GraphicEqProjector.project(profile, intensityPercent = 100)
                 assertTrue(
-                    "${profile.id}: strictPreampDb must be >= -2.4 dB, got ${projected.strictPreampDb}",
-                    projected.strictPreampDb >= -2.4,
+                    "${profile.id}: strictPreampDb must be >= -3.0 dB, got ${projected.strictPreampDb}",
+                    projected.strictPreampDb >= -3.0,
                 )
+                assertTrue(
+                    "${profile.id}: programPreampDb must be >= -2.7 dB, got ${projected.preampDb}",
+                    projected.preampDb >= -2.7,
+                )
+                for (f in denseSub65Hz) {
+                    val g = BiquadFilter.compositeMagnitudeDb(profile.bands, f)
+                    assertTrue(
+                        "${profile.id}: sub-65 Hz gain at $f Hz must be <= 0.05 dB, got $g",
+                        g <= 0.05,
+                    )
+                }
                 for (i in projected.centerFrequenciesHz.indices) {
                     val f = projected.centerFrequenciesHz[i]
                     val g = projected.bandGainsDb[i]
-                    if (f <= 65.0) {
+                    if (f < 65.0) {
                         assertTrue(
                             "${profile.id}: sub-65 Hz gain at $f Hz must be <= 0.05 dB, got $g",
                             g <= 0.05,
                         )
                     }
-                    if (f in 2000.0..5000.0) {
+                    if (f in 2000.0..3600.0) {
                         assertTrue(
-                            "${profile.id}: 2-5 kHz gain at $f Hz must be <= +1.8 dB, got $g",
-                            g <= 1.8,
+                            "${profile.id}: 2-3.6 kHz vocal presence at $f Hz must be <= +2.6 dB, got $g",
+                            g <= 2.6,
+                        )
+                    }
+                    if (f in 3800.0..5000.0) {
+                        assertTrue(
+                            "${profile.id}: 3.8-5 kHz glare zone at $f Hz must be <= +2.0 dB, got $g",
+                            g <= 2.0,
                         )
                     }
                 }
@@ -121,11 +143,22 @@ class PsychoacousticEqSolverTest {
             }
         }
 
-        // Verify upper-bass 180-250 Hz mud unmasking on default open-concha presets
+        // Verify decisive upper-bass 200-225 Hz de-boxy unmasking and 600 Hz lower-mid fill on default open-concha presets
         for (id in listOf("ap4_jm1_tilt", "open_jm1_tilt")) {
             val profile = BuiltInEqCatalog.byId(id)!!
             val at210 = BiquadFilter.compositeMagnitudeDb(profile.bands, 210.0)
-            assertTrue("$id: expected upper-bass unmasking in [-2.3, -1.5] dB at 210 Hz, got $at210", at210 in -2.3..-1.5)
+            val at600 = BiquadFilter.compositeMagnitudeDb(profile.bands, 600.0)
+            val at2550 = BiquadFilter.compositeMagnitudeDb(profile.bands, 2550.0)
+            assertTrue("$id: expected decisive upper-bass unmasking <= -2.5 dB at 210 Hz, got $at210", at210 <= -2.5)
+            assertTrue("$id: expected lower-mid body fill >= +1.3 dB at 600 Hz, got $at600", at600 >= 1.3)
+            assertTrue("$id: expected forward vocal clarity >= +1.5 dB at 2550 Hz, got $at2550", at2550 >= 1.5)
+        }
+
+        // Verify Dynamic open-concha presets deliver real ~+2.0 dB mid-bass punch at 112-115 Hz while keeping <65 Hz <= 0.05 dB
+        for (id in listOf("ap4_harman_2019", "open_harman_2019")) {
+            val profile = BuiltInEqCatalog.byId(id)!!
+            val at114 = BiquadFilter.compositeMagnitudeDb(profile.bands, 114.0)
+            assertTrue("$id: expected mid-bass punch >= +1.9 dB at 114 Hz, got $at114", at114 >= 1.9)
         }
     }
 
@@ -134,24 +167,98 @@ class PsychoacousticEqSolverTest {
         val pro3 = BuiltInEqCatalog.byId("pro3_jm1_tilt")!!
         assertEquals(AcousticCouplingClass.IN_EAR_OCCLUDED, pro3.couplingClass)
         val projected = GraphicEqProjector.project(pro3, intensityPercent = 100)
-        assertTrue("Pro 3 strictPreampDb must be >= -2.3 dB, got ${projected.strictPreampDb}", projected.strictPreampDb >= -2.3)
+        assertTrue("Pro 3 strictPreampDb must be >= -3.0 dB, got ${projected.strictPreampDb}", projected.strictPreampDb >= -3.0)
+        assertTrue("Pro 3 programPreampDb must be >= -2.7 dB, got ${projected.preampDb}", projected.preampDb >= -2.7)
 
-        val bassMin = projected.centerFrequenciesHz.indices
-            .filter { projected.centerFrequenciesHz[it] in 60.0..120.0 }
-            .minOf { projected.bandGainsDb[it] }
-        assertTrue("Pro 3 60-120 Hz trim must stay gentle (>= -1.2 dB), got $bassMin", bassMin >= -1.2)
+        val subBass60 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 60.0)
+        assertTrue("Pro 3 60 Hz sub-bass weight must stay preserved (>= -0.4 dB), got $subBass60", subBass60 >= -0.4)
 
-        val body520 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 520.0)
-        assertTrue("Pro 3 lower-mid 520 Hz body fill expected in [1.1, 1.8] dB, got $body520", body520 in 1.1..1.8)
+        val upperBass155 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 155.0)
+        assertTrue("Pro 3 155 Hz upper-bass bloom must be trimmed (<= -0.7 dB), got $upperBass155", upperBass155 <= -0.7)
 
-        val treble8k = BiquadFilter.compositeMagnitudeDb(pro3.bands, 8000.0)
-        assertTrue("Pro 3 8 kHz smoothing expected <= -2.0 dB, got $treble8k", treble8k <= -2.0)
+        val body480 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 480.0)
+        assertTrue("Pro 3 lower-mid 480 Hz body fill expected >= +2.0 dB, got $body480", body480 >= 2.0)
+
+        val treble8k2 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 8200.0)
+        assertTrue("Pro 3 8.2 kHz smoothing expected <= -3.2 dB, got $treble8k2", treble8k2 <= -3.2)
 
         for (band in pro3.bands) {
             assertTrue(
                 "pro3_jm1_tilt: band Q=${band.q} at ${band.freqHz} Hz exceeds IN_EAR_OCCLUDED maxQ",
                 band.q <= AcousticCouplingClass.IN_EAR_OCCLUDED.maxQAt(band.freqHz) + 1e-6,
             )
+        }
+    }
+
+    @Test
+    fun all24BuiltInProfilesClearAboveJndBroadbandAndPairwiseContrastAndHeadroomTargets() {
+        val modelKeys = listOf(
+            "airpods_pro_3",
+            "airpods_pro_2",
+            "airpods_pro_1",
+            "airpods_4_anc",
+            "airpods_open",
+            "airpods_max",
+        )
+        assertEquals(24, BuiltInEqCatalog.all.size)
+
+        for (modelKey in modelKeys) {
+            val profiles = BuiltInEqCatalog.forModel(modelKey)
+            assertEquals(4, profiles.size)
+            val projectedByProfile = profiles.associateWith { profile ->
+                GraphicEqProjector.project(profile, intensityPercent = 100)
+            }
+
+            for ((profile, projected) in projectedByProfile) {
+                val audibleBandIndices = projected.centerFrequenciesHz.indices.filter { idx ->
+                    projected.centerFrequenciesHz[idx] in 20.0..16000.0
+                }
+                val maxDb = audibleBandIndices.maxOf { projected.bandGainsDb[it] }
+                val minDb = audibleBandIndices.minOf { projected.bandGainsDb[it] }
+                val peakToTroughDb = maxDb - minDb
+                assertTrue(
+                    "${profile.id}: peak-to-trough EQ contrast ($peakToTroughDb dB) must be >= 3.8 dB above blind JND",
+                    peakToTroughDb >= 3.8,
+                )
+
+                val exactSafePreamp = GraphicEqProjector.computeSafePreamp(profile.bands)
+                assertTrue(
+                    "${profile.id}: catalog preampDb (${profile.preampDb}) must match computeSafePreamp ($exactSafePreamp) within 0.1 dB",
+                    abs(profile.preampDb - exactSafePreamp) <= 0.105,
+                )
+                assertTrue(
+                    "${profile.id}: strictPreampDb (${projected.strictPreampDb}) must stay >= -3.95 dB",
+                    projected.strictPreampDb >= -3.95,
+                )
+                if (profile.targetCurve == TargetCurve.JM1_TILT) {
+                    assertTrue(
+                        "${profile.id}: Balanced default strictPreampDb (${projected.strictPreampDb}) must be >= -3.9 dB",
+                        projected.strictPreampDb >= -3.9,
+                    )
+                    assertTrue(
+                        "${profile.id}: Balanced default programPreampDb (${projected.preampDb}) must be >= -2.7 dB",
+                        projected.preampDb >= -2.7,
+                    )
+                }
+            }
+
+            // Pairwise contrast across all 4 flavors (Balanced / Neutral / Dynamic / Smooth) must be >= 2.2 dB
+            for (i in 0 until profiles.size) {
+                for (j in i + 1 until profiles.size) {
+                    val pA = profiles[i]
+                    val pB = profiles[j]
+                    val gA = projectedByProfile.getValue(pA).bandGainsDb
+                    val gB = projectedByProfile.getValue(pB).bandGainsDb
+                    val freqs = projectedByProfile.getValue(pA).centerFrequenciesHz
+                    val maxPairDiffDb = freqs.indices
+                        .filter { freqs[it] in 20.0..16000.0 }
+                        .maxOf { abs(gA[it] - gB[it]) }
+                    assertTrue(
+                        "${pA.id} vs ${pB.id}: pairwise contrast ($maxPairDiffDb dB) must be >= 2.2 dB",
+                        maxPairDiffDb >= 2.2,
+                    )
+                }
+            }
         }
     }
 

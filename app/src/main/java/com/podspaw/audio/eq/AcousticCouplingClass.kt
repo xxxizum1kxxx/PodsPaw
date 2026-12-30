@@ -31,7 +31,7 @@ enum class AcousticCouplingClass {
                 else -> 0.90
             }
             SEMI_OPEN_CONCHA -> if (f < 400.0) 1.15 else 1.25
-            OVER_EAR_CIRCUMAURAL -> if (f in 4200.0..7200.0) 1.05 else 1.60
+            OVER_EAR_CIRCUMAURAL -> if (f in 4400.0..7200.0) 1.05 else 1.60
         }
     }
 
@@ -40,21 +40,23 @@ enum class AcousticCouplingClass {
         val f = if (freqHz.isFinite()) freqHz.coerceIn(20.0, 20000.0) else 1000.0
         return when (this) {
             IN_EAR_OCCLUDED -> when {
-                f < 4500.0 -> 2.6
-                f < 6500.0 -> 1.6
+                f < 4500.0 -> 3.4
+                f < 6500.0 -> 1.8
                 f < 10000.0 -> 0.8
-                else -> 1.5
+                else -> 1.8
             }
             SEMI_OPEN_CONCHA -> when {
                 f < 65.0 -> 0.0
-                f < 150.0 -> 1.4
-                f in 2000.0..5500.0 -> 1.6
-                else -> 1.4
+                f <= 160.0 -> 2.8
+                f < 2000.0 -> 2.4
+                f <= 3600.0 -> 2.6
+                f <= 6000.0 -> 1.2
+                else -> 1.0
             }
             OVER_EAR_CIRCUMAURAL -> when {
                 f in 4400.0..7000.0 -> 1.2
-                f > 7000.0 -> 1.0
-                else -> 2.4
+                f > 7000.0 -> 1.2
+                else -> 3.4
             }
         }
     }

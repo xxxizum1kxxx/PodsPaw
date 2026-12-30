@@ -147,12 +147,14 @@ class BiquadAndAutoEqTest {
     @Test
     fun pro3Jm1Tames8kHzPeakAndKeepsBassTrimGentle() {
         val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
-        val at8k = BiquadFilter.compositeMagnitudeDb(pro3.bands, 8000.0)
+        val at8k2 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 8200.0)
         val at60 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 60.0)
-        val at520 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 520.0)
-        assertTrue("Expected Pro 3 8 kHz cut < -2.0 dB, got $at8k", at8k < -2.0)
-        assertTrue("Expected Pro 3 gentle bass tidy in [-1.2, -0.2] dB, got $at60", at60 in -1.2..-0.2)
-        assertTrue("Expected Pro 3 lower-mid body fill > +1.0 dB, got $at520", at520 > 1.0)
+        val at155 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 155.0)
+        val at480 = BiquadFilter.compositeMagnitudeDb(pro3.bands, 480.0)
+        assertTrue("Expected Pro 3 8.2 kHz cut < -3.2 dB, got $at8k2", at8k2 < -3.2)
+        assertTrue("Expected Pro 3 60 Hz sub-bass weight preserved in [-0.4, +0.5] dB, got $at60", at60 in -0.4..0.5)
+        assertTrue("Expected Pro 3 155 Hz upper-bass bloom cleaned (< -0.7 dB), got $at155", at155 < -0.7)
+        assertTrue("Expected Pro 3 480 Hz lower-mid body fill > +2.0 dB, got $at480", at480 > 2.0)
     }
 
     @Test
