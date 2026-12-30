@@ -201,7 +201,7 @@ class BiquadAndAutoEqTest {
         )
 
         assertTrue(exported.contains("# Intensity: 120%"))
-        assertTrue(exported.contains("Presence (2.8 kHz): +1.5 dB"))
+        assertTrue(exported.contains("Presence (2.6 kHz): +1.5 dB"))
         assertTrue(exported.contains("Spectral tilt: -0.45 dB/oct"))
         assertTrue(exported.contains("Treble guard (>6.5 kHz): ON"))
         assertTrue(exported.contains("# K-weighted loudness"))
@@ -218,8 +218,9 @@ class BiquadAndAutoEqTest {
         assertEquals(3.0, appendedBassShelf.gainDb, 0.1)
         val appendedPresence = reparsed.bands.last()
         assertEquals(FilterType.PEAKING, appendedPresence.type)
-        assertEquals(2800.0, appendedPresence.freqHz, 0.1)
+        assertEquals(2600.0, appendedPresence.freqHz, 0.1)
         assertEquals(1.5, appendedPresence.gainDb, 0.1)
+        assertEquals(0.75, appendedPresence.q, 0.01)
     }
 
     @Test

@@ -158,7 +158,7 @@
     <string name="eq_tilt_section">个性微调</string>
     <string name="eq_bass_shelf">低频量感</string>
     <string name="eq_ear_gain_presence">耳廓增益与人声</string>
-    <string name="eq_ear_gain_presence_sub">2.8 kHz 耳廓增益平衡（Q 0.90），微调人声距离与贴合度</string>
+    <string name="eq_ear_gain_presence_sub">2.6 kHz 耳廓增益平衡（Q 0.75），微调人声距离与贴合度</string>
     <string name="eq_spectral_tilt">频谱倾斜</string>
     <string name="eq_spectral_tilt_sub">全频段整体倾斜度，负值更温暖、正值更明亮</string>
     <string name="eq_treble_guard">高频驻波保护</string>
@@ -198,7 +198,7 @@
     <string name="eq_mode_pro">专业</string>
     <string name="eq_tone_bass">低音</string>
     <string name="eq_tone_presence">人声</string>
-    <string name="eq_tone_presence_sub">调节 2.8 kHz 附近的人声清晰度与靠前感</string>
+    <string name="eq_tone_presence_sub">调节 2.6 kHz 附近的人声清晰度与靠前感</string>
     <string name="eq_tone_warmth">暖度</string>
     <string name="eq_tone_warmth_sub">向左更通透偏亮，向右更温润耐听</string>
     <string name="eq_preset_balanced">均衡</string>

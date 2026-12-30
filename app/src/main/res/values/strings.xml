@@ -158,7 +158,7 @@
     <string name="eq_tilt_section">Personal tilt</string>
     <string name="eq_bass_shelf">Bass shelf</string>
     <string name="eq_ear_gain_presence">Ear-gain presence</string>
-    <string name="eq_ear_gain_presence_sub">2.8 kHz ear-gain balance (Q 0.90) for vocal distance and anatomy</string>
+    <string name="eq_ear_gain_presence_sub">2.6 kHz ear-gain balance (Q 0.75) for vocal distance and anatomy</string>
     <string name="eq_spectral_tilt">Spectral tilt</string>
     <string name="eq_spectral_tilt_sub">Overall tonal slope across frequencies; negative is warmer, positive brighter</string>
     <string name="eq_treble_guard">Resonance guard</string>
@@ -198,7 +198,7 @@
     <string name="eq_mode_pro">Pro</string>
     <string name="eq_tone_bass">Bass</string>
     <string name="eq_tone_presence">Presence</string>
-    <string name="eq_tone_presence_sub">Adjusts vocal clarity and presence around 2.8 kHz</string>
+    <string name="eq_tone_presence_sub">Adjusts vocal clarity and presence around 2.6 kHz</string>
     <string name="eq_tone_warmth">Warmth</string>
     <string name="eq_tone_warmth_sub">Negative leans brighter, positive adds warmth across the spectrum</string>
     <string name="eq_preset_balanced">Balanced</string>

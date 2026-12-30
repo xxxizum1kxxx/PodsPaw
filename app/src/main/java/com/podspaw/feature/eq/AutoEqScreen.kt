@@ -1613,9 +1613,9 @@ private fun PersonalTiltCard(
                 ),
                 valueLabel = String.format(Locale.US, "%+.1f dB", tilt.presenceGainDb),
                 value = tilt.presenceGainDb,
-                valueRange = -3f..3f,
+                valueRange = -4.5f..4.5f,
                 onValueChange = { v ->
-                    val snapped = if (kotlin.math.abs(v) < 0.15f) 0f else v
+                    val snapped = if (kotlin.math.abs(v) < 0.2f) 0f else v
                     PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(presenceGainDb = snapped) }
                     onCoalescedTiltChange()
                 },

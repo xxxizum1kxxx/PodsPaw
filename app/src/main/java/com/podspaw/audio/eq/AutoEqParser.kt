@@ -152,8 +152,8 @@ object AutoEqParser {
             targetDeltaDb = targets,
             couplingClass = couplingClass,
             template = template,
-            ridgeLambda = 0.08,
-            positivePenaltyRatio = if (enforceCouplingCaps) 2.2 else 1.25,
+            ridgeLambda = 0.05,
+            positivePenaltyRatio = if (enforceCouplingCaps) 1.65 else 1.25,
             iterations = 5,
             maxCutDb = -18.0,
             enforceCouplingCaps = enforceCouplingCaps,
@@ -207,7 +207,7 @@ object AutoEqParser {
         appendLine(
             String.format(
                 Locale.US,
-                "# Intensity: %d%%, Presence (2.8 kHz): %+.1f dB, Spectral tilt: %+.2f dB/oct, Treble guard (>6.5 kHz): %s",
+                "# Intensity: %d%%, Presence (2.6 kHz): %+.1f dB, Spectral tilt: %+.2f dB/oct, Treble guard (>6.5 kHz): %s",
                 safeIntensity,
                 safeTilt.presenceGainDb,
                 safeTilt.spectralTiltDbPerOct,

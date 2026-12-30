@@ -8,7 +8,7 @@ import kotlin.math.ln
  * Listener-preference adjustments layered cleanly on top of any target compensation profile,
  * spanning the three orthogonal preference dimensions from 5128/JM-1 research:
  * 1. Bass shelf (~105 Hz, or 115 Hz + 45 Hz excursion relief on semi-open concha earbuds)
- * 2. Ear-gain / vocal presence bell (2800 Hz, Q = 0.90)
+ * 2. Ear-gain / vocal presence bell (2600 Hz, Q = 0.75)
  * 3. Broadband spectral tilt pivoted at 1000 Hz
  */
 @Serializable
@@ -19,7 +19,7 @@ data class PersonalTiltConfig(
     val spectralTiltDbPerOct: Float = 0f,
     /** Soft-knee sibilance / coupler-resonance boost guard starting smoothly above 6.5 kHz. */
     val trebleSmoothAbove8kHz: Boolean = true,
-    /** Ear-gain / vocal presence bell at 2800 Hz (Q = 0.90), -3.0 .. +3.0 dB. */
+    /** Wide ear-gain / vocal presence bell at 2600 Hz (Q = 0.75), -4.5 .. +4.5 dB. */
     val presenceGainDb: Float = 0f,
     /** IEC 60268-1 program-weighted headroom when hardware lookahead limiter is active. */
     val smartHeadroom: Boolean = true,
@@ -29,14 +29,14 @@ data class PersonalTiltConfig(
     fun sanitized(): PersonalTiltConfig = copy(
         bassShelfDb = if (bassShelfDb.isFinite()) bassShelfDb.coerceIn(-6f, 6f) else 0f,
         spectralTiltDbPerOct = if (spectralTiltDbPerOct.isFinite()) spectralTiltDbPerOct.coerceIn(-1.2f, 1.2f) else 0f,
-        presenceGainDb = if (presenceGainDb.isFinite()) presenceGainDb.coerceIn(-3f, 3f) else 0f,
+        presenceGainDb = if (presenceGainDb.isFinite()) presenceGainDb.coerceIn(-4.5f, 4.5f) else 0f,
     )
 
     fun toExtraBands(
         couplingClass: AcousticCouplingClass = AcousticCouplingClass.IN_EAR_OCCLUDED,
     ): List<PeqBand> {
         val safeBass = if (bassShelfDb.isFinite()) bassShelfDb.toDouble().coerceIn(-6.0, 6.0) else 0.0
-        val safePresence = if (presenceGainDb.isFinite()) presenceGainDb.toDouble().coerceIn(-3.0, 3.0) else 0.0
+        val safePresence = if (presenceGainDb.isFinite()) presenceGainDb.toDouble().coerceIn(-4.5, 4.5) else 0.0
         val extras = mutableListOf<PeqBand>()
         if (abs(safeBass) > 0.05) {
             if (couplingClass == AcousticCouplingClass.SEMI_OPEN_CONCHA && safeBass > 0.0) {
@@ -65,9 +65,9 @@ data class PersonalTiltConfig(
         if (abs(safePresence) > 0.05) {
             extras += PeqBand(
                 type = FilterType.PEAKING,
-                freqHz = 2800.0,
+                freqHz = 2600.0,
                 gainDb = safePresence,
-                q = 0.90,
+                q = 0.75,
             )
         }
         return extras

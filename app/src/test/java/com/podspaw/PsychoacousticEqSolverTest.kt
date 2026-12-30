@@ -347,29 +347,31 @@ class PsychoacousticEqSolverTest {
 
     @Test
     fun semiOpenPositiveBassTiltShiftsTo115HzWith45HzExcursionRelief() {
-        val tilt = PersonalTiltConfig(bassShelfDb = 4.0f, presenceGainDb = 1.5f)
+        val tilt = PersonalTiltConfig(bassShelfDb = 4.0f, presenceGainDb = 3.5f)
         val openExtras = tilt.toExtraBands(AcousticCouplingClass.SEMI_OPEN_CONCHA)
         val ieExtras = tilt.toExtraBands(AcousticCouplingClass.IN_EAR_OCCLUDED)
 
-        // Open concha gets 115 Hz punch shelf + 45 Hz counter-shelf + 2800 Hz presence bell
+        // Open concha gets 115 Hz punch shelf + 45 Hz counter-shelf + 2600 Hz (Q=0.75) presence bell
         assertEquals(3, openExtras.size)
         assertEquals(115.0, openExtras[0].freqHz, 0.1)
         assertEquals(4.0, openExtras[0].gainDb, 0.01)
         assertEquals(45.0, openExtras[1].freqHz, 0.1)
         assertTrue("45 Hz excursion relief must be negative", openExtras[1].gainDb < -1.5)
-        assertEquals(2800.0, openExtras[2].freqHz, 0.1)
-        assertEquals(1.5, openExtras[2].gainDb, 0.01)
+        assertEquals(2600.0, openExtras[2].freqHz, 0.1)
+        assertEquals(3.5, openExtras[2].gainDb, 0.01)
+        assertEquals(0.75, openExtras[2].q, 0.01)
 
-        // Occluded in-ear keeps classic 105 Hz low shelf + 2800 Hz presence bell
+        // Occluded in-ear keeps classic 105 Hz low shelf + 2600 Hz (Q=0.75) presence bell
         assertEquals(2, ieExtras.size)
         assertEquals(105.0, ieExtras[0].freqHz, 0.1)
-        assertEquals(2800.0, ieExtras[1].freqHz, 0.1)
+        assertEquals(2600.0, ieExtras[1].freqHz, 0.1)
+        assertEquals(0.75, ieExtras[1].q, 0.01)
 
         // Sub-30 Hz gain on open-concha bass boost is noticeably attenuated compared to occluded in-ear
         val openGain25 = BiquadFilter.compositeMagnitudeDb(openExtras, 25.0)
         val ieGain25 = BiquadFilter.compositeMagnitudeDb(ieExtras, 25.0)
         assertTrue("Open-concha 25 Hz excursion ($openGain25) must be lower than in-ear ($ieGain25)", openGain25 < ieGain25 - 1.5)
         assertTrue("Mid-bass punch at 100 Hz remains positive", BiquadFilter.compositeMagnitudeDb(openExtras, 100.0) > 1.5)
-        assertTrue("Abs presence at 2800 Hz hits +1.5 dB", abs(BiquadFilter.compositeMagnitudeDb(openExtras, 2800.0) - 1.5) < 0.15)
+        assertTrue("Presence at 2600 Hz hits +3.5 dB", abs(BiquadFilter.compositeMagnitudeDb(openExtras, 2600.0) - 3.5) < 0.2)
     }
 }

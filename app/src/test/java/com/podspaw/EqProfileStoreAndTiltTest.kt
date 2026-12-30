@@ -45,9 +45,14 @@ class EqProfileStoreAndTiltTest {
         assertTrue(tilt.applyTrebleGuard(10000.0, 6.0) < 3.0)
         assertEquals(-3.5, tilt.applyTrebleGuard(10000.0, -3.5), 1e-6)
 
-        // Sanitized clamps presenceGainDb to [-3, +3]
-        assertEquals(3.0f, PersonalTiltConfig(presenceGainDb = 9.0f).sanitized().presenceGainDb, 1e-6f)
-        assertEquals(-3.0f, PersonalTiltConfig(presenceGainDb = -9.0f).sanitized().presenceGainDb, 1e-6f)
+        // Sanitized clamps presenceGainDb to [-4.5, +4.5] and generates wide 2.6 kHz (Q = 0.75) bell
+        assertEquals(4.5f, PersonalTiltConfig(presenceGainDb = 9.0f).sanitized().presenceGainDb, 1e-6f)
+        assertEquals(-4.5f, PersonalTiltConfig(presenceGainDb = -9.0f).sanitized().presenceGainDb, 1e-6f)
+        val presenceBand = PersonalTiltConfig(presenceGainDb = 4.5f).toExtraBands().single()
+        assertEquals(FilterType.PEAKING, presenceBand.type)
+        assertEquals(2600.0, presenceBand.freqHz, 1e-6)
+        assertEquals(4.5, presenceBand.gainDb, 1e-6)
+        assertEquals(0.75, presenceBand.q, 1e-6)
     }
 
     @Test
