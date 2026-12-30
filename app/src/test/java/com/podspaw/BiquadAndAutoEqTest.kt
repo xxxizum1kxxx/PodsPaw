@@ -205,10 +205,15 @@ class BiquadAndAutoEqTest {
         assertTrue(exported.contains("Spectral tilt: -0.45 dB/oct"))
         assertTrue(exported.contains("Treble guard (>6.5 kHz): ON"))
         assertTrue(exported.contains("# K-weighted loudness"))
-        assertTrue(exported.contains("Preamp: ${String.format(java.util.Locale.US, "%.1f", projected.strictPreampDb)} dB"))
+        assertTrue(exported.contains("GraphicEQ:"))
+        assertTrue(exported.contains("Max log interpolation error"))
+        val refit = AutoEqParser.parse(exported)
+        assertTrue(refit.preampDb <= projected.strictPreampDb + 0.01)
+        assertTrue(refit.sourceNote.contains("fit"))
 
-        val reparsed = AutoEqParser.parse(exported)
-        assertEquals(projected.strictPreampDb, reparsed.preampDb, 0.1)
+        // With only representable personal filters the exported PEQ is still editable.
+        val plain = tilt.copy(spectralTiltDbPerOct = 0f, trebleSmoothAbove8kHz = false)
+        val reparsed = AutoEqParser.parse(AutoEqParser.export(profile, tilt = plain, intensityPercent = 120))
         assertEquals(profile.bands.size + 2, reparsed.bands.size)
         // Profile bands are scaled by intensityPercent (120%) while personal tilt bands remain unscaled
         assertEquals(profile.bands.first().gainDb * 1.2, reparsed.bands.first().gainDb, 0.1)

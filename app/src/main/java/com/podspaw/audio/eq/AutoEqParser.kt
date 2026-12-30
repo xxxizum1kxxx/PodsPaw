@@ -2,7 +2,6 @@ package com.podspaw.audio.eq
 
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.pow
 
@@ -183,69 +182,6 @@ object AutoEqParser {
         preampDb: Double? = null,
         tilt: PersonalTiltConfig = PersonalTiltConfig(),
         intensityPercent: Int = 100,
-    ): String = buildString {
-        val safeTilt = tilt.sanitized()
-        val safeIntensity = intensityPercent.coerceIn(0, 150)
-        val projected = GraphicEqProjector.project(profile, safeIntensity, safeTilt)
-        val strictPreamp = projected.strictPreampDb
-        val isNeutralOverlay = safeIntensity == 100 &&
-            abs(safeTilt.bassShelfDb) < 0.05f &&
-            abs(safeTilt.presenceGainDb) < 0.05f &&
-            abs(safeTilt.spectralTiltDbPerOct) < 0.01f
-        // Desktop Equalizer APO lacks Android's -0.5 dBFS lookahead limiter: always enforce <= strictPreampDb.
-        val safePreamp = when {
-            preampDb != null && preampDb.isFinite() -> minOf(preampDb, strictPreamp)
-            isNeutralOverlay && profile.preampDb.isFinite() -> minOf(profile.preampDb, strictPreamp)
-            else -> strictPreamp
-        }
-        val kLoudnessStrict = PsychoacousticEqSolver.estimateKWeightedLoudnessDeltaDb(
-            centerFreqsHz = projected.centerFrequenciesHz,
-            bandGainsDb = projected.bandGainsDb,
-            preampDb = safePreamp,
-        )
-        appendLine("# PodsPaw Auto-EQ: ${profile.name}")
-        appendLine(
-            String.format(
-                Locale.US,
-                "# Intensity: %d%%, Presence (2.6 kHz): %+.1f dB, Spectral tilt: %+.2f dB/oct, Treble guard (>6.5 kHz): %s",
-                safeIntensity,
-                safeTilt.presenceGainDb,
-                safeTilt.spectralTiltDbPerOct,
-                if (safeTilt.trebleSmoothAbove8kHz) "ON" else "OFF",
-            ),
-        )
-        appendLine(
-            String.format(
-                Locale.US,
-                "# K-weighted loudness (strict preamp): %+.2f LU",
-                kLoudnessStrict,
-            ),
-        )
-        appendLine("Preamp: ${String.format(Locale.US, "%.1f", safePreamp)} dB")
-        val intensityScale = safeIntensity / 100.0
-        val scaledBands = profile.bands.map { band ->
-            band.copy(gainDb = (band.gainDb * intensityScale).coerceIn(-24.0, 24.0))
-        }
-        val exportedBands = scaledBands + safeTilt.toExtraBands(profile.couplingClass)
-        exportedBands.forEachIndexed { idx, band ->
-            val state = if (band.enabled) "ON" else "OFF"
-            val freqStr = if (abs(band.freqHz - kotlin.math.round(band.freqHz)) < 0.05) {
-                String.format(Locale.US, "%.0f", band.freqHz)
-            } else {
-                String.format(Locale.US, "%.1f", band.freqHz)
-            }
-            appendLine(
-                String.format(
-                    Locale.US,
-                    "Filter %d: %s %s Fc %s Hz Gain %.1f dB Q %.2f",
-                    idx + 1,
-                    state,
-                    band.type.apoCode,
-                    freqStr,
-                    band.gainDb,
-                    band.q,
-                ),
-            )
-        }
-    }.trimEnd()
+        sampleRateHz: Int = 48000,
+    ): String = EqTextExport.render(profile, preampDb, tilt, intensityPercent, sampleRateHz)
 }
