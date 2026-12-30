@@ -43,12 +43,10 @@ PodsPaw 使用 Jetpack Compose（`minSdk = 31` / Android 12，`compileSdk / targ
    - Material You 桌面小组件（`BatteryWidget`、`NoiseControlWidget`）与半透明快捷面板 `QuickSettingsSheetActivity`。
 
 2. **内置 Auto-EQ 工坊（`audio/eq/`、`audio/engine/`）**
-   - **三类不确定性感知心理声学正则化 EQ**（`AcousticCouplingClass` + `PsychoacousticEqSolver`）：摒弃将全系列 AirPods 统一拟合到封闭入耳目标的静态反演，改用按物理声学耦合分三类建模，结合 [jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq)（MIT）公开 B&K 5128 原始实测数据、Glasberg & Moore ERB 听觉平滑（`4 kHz` 以上随耦合不确定性展宽）、ITU-R BS.1770-5 K 加权响度锚定与非对称正增益正则化，覆盖 **6 个型号键（24 组内置预设）**：
-     - **封闭入耳类（`AirPods Pro 1 / 2 / 3`）**：采用 B&K 5128 JM-1（`-0.8 dB/oct`）、5128 扩散场与 Olive 5128 入耳偏好目标，并叠加 ERB 耳道方差收敛（`AirPods Pro 3` 已明确标注为基于文献的 5128 估算基线，待公开 CSV 补齐）。
-     - **半开放耳甲腔类（`AirPods 4 ANC` 与无降噪开放式 `AirPods 1–4`）**：独立开放耳甲腔参考目标（约 `+4.8 dB` 自然开放耳道增益）、`< 65 Hz` 冲程保护（超低频正增益上限 `0 dB`）与宽 Q 上低频浑浊清理（`170–320 Hz`）。
-     - **包耳头戴类（`AirPods Max`）**：采用 Olive & Clark（AES 2025）B&K 5128 头戴偏好目标，具备 `5.6 kHz` 耳廓相位抵消凹陷免疫（抑制非最小相位窄谷提升）与宽带中频人声恢复。
-   - 纯 Kotlin **RBJ 双二阶滤波器**评估（`Peaking`、`LowShelf`、`HighShelf`），自动投影到 **127 段对数频段**（20 Hz – 24 kHz，精确几何上沿截止频率 `sqrt(c[i]*c[i+1])`，对齐 AOSP `DynamicsProcessing.EqBand` 契约），支持无爆音增益斜坡过渡、**IEC 60268-1 智能前级余量**（`300 Hz` 以下保留 100% 满额余量，高频由 `DynamicsProcessing` `-0.5 dBFS` 前瞻限幅器兜底；旧版 5 段 `Equalizer` 回退与 Equalizer APO `.txt` 导出仍严格使用峰值余量），以及 **ITU-R BS.1770-5 等响（0.0 LU）A/B 旁通**，实现零音量跳变且不扰动蓝牙绝对音量与 Apple H2 等响 EQ（LDEQ）的直通对比。
-   - 4 层交互式 `FrCurveCanvas`（**原始 5128**、**目标**、**补偿**、**结果**），支持拖拽 PEQ 节点、**三轴正交宏观调音**（**低音** ±6 dB、**人声耳道增益** 2.8 kHz ±3 dB、**频谱倾斜 / 暖度** ±1.2 dB/oct）与柔膝**高频驻波保护**（6.5 kHz 以上）、`0%–150%` 补偿强度（`100%` 即正则化科学最优解）、持久化 `EqProfileStore`、`ActiveMediaSessionTracker`（通话自动让出）、**Equalizer APO `.txt`** 导入导出及耳机内置**硬件三段 EQ**（低 / 中 / 高）。
+   - **24 组可编辑预设**覆盖六个型号组，分别考虑入耳式、半入耳式和头戴式的差异。可选均衡、中性、动感和顺滑四种风格。预设强度可在 0% 到 150% 间调节，降到 0% 时仍保留个人低频、人声和频谱倾斜设置。关闭 EQ 会清除 PodsPaw 的音效处理。
+   - **专业模式**显示前级、估计响度变化、频段数和参考数据来源。只有型号与测量条件相符时才显示实测参考图层。AirPods Pro 3 和非降噪半入耳共用预设的基线来自估计。可拖动 PEQ 节点，导入或导出 Equalizer APO 文本。耳机硬件 EQ 单独生效。
+   - **播放引擎**根据设备能力选择 127、32 或 16 段 DynamicsProcessing，必要时回退到功能较少的 Equalizer。新安装默认使用严格余量。临时试听原声和仅前级会保留已保存的预设。近似等响使用粉红噪声估计值，蓝牙音量保持不变。
+   - [Auto-EQ 试验指南](docs/AUTO_EQ.md)介绍了 AirPods 4 ANC 和 AirPods Pro 3 的调试版试听、可复现的数字分析报告，以及如何用自己的音频进行离线盲测。候选滤波器尚未纳入出厂预设。
 
 3. **极简双通道通知（`notification/`）**
    - `podspaw_live_status`（`IMPORTANCE_LOW`，静默、无角标）：**仅在连接时显示**（或用户主动开启静默待机），展示设备名、聆听模式、`L / R / Case` 电量汇总、当前 Auto-EQ 标签与最多 2 个快捷按钮（`模式`、`EQ`）。
@@ -131,5 +129,5 @@ cd PodsPaw
 - [p2o51/Yoin](https://github.com/p2o51/Yoin) — 设计语言、动效与配色哲学
 - [p2o51/PiliPaw](https://github.com/p2o51/PiliPaw) — Material 3 Expressive Paw UI 组件库与 Google Sans Flex
 - [p2o51/yoin-symbols](https://github.com/p2o51/yoin-symbols)（MIT）— 统一 Compose 图标集
-- [jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq)（MIT）— 公开 B&K 5128 原始频响实测 CSV 数据
-- JM-1（ISO 11904-1 扩散场）、Olive & Clark（AES 2025 5128 偏好目标）、Glasberg & Moore ERB、ITU-R BS.1770-5 与 IEC 60268-1 — 心理声学正则化与响度框架（详见 [NOTICE](NOTICE)）
+- [jaakkopasanen/AutoEq](https://github.com/jaakkopasanen/AutoEq)（MIT）— 来自 RTINGS 和 HypetheSonics 的部分 B&K 5128 频响数据
+- [NOTICE](NOTICE) 和[数据来源清单](app/src/test/resources/eq/sources.json)记录了信号处理参考资料、数据来源与适用范围。

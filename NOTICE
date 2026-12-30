@@ -53,22 +53,15 @@ Upstream References & Derived Components
 Acoustic Standards & Psychoacoustic Methodology References
 ----------------------------------------------------------
 
-The following published acoustic frameworks and signal-processing standards
-inform PodsPaw's Uncertainty-Aware Psychoacoustic Regularized EQ engine
-(implemented from scratch in pure Kotlin with no external code copied):
+The factory catalog retains historical style identifiers. Its design
+references include the JM-1 diffuse-field framework and Olive and Clark's
+work on headphone preferences. A style name alone does not establish a
+measured match to a published target.
 
-- JM-1 Diffuse Field Framework (Joel Merrifield; ISO 11904-1 B&K 5128
-  diffuse-field baseline with preference tilt bounds) for occluded in-ear
-  reference targets.
-- Olive & Clark (AES 159th Convention, October 2025) B&K 5128 fixture-
-  specific headphone preference target methodology for in-ear and
-  over-ear circumaural targets.
-- Glasberg & Moore (1990) Equivalent Rectangular Bandwidth (ERB) auditory
-  filterbank scale for frequency-dependent perceptual smoothing and high-
-  frequency coupling-uncertainty widening.
+- Glasberg & Moore (1990) Equivalent Rectangular Bandwidth (ERB) scale
+  for smoothing frequency-response differences.
 - Regularized inverse headphone EQ principles (Valimaki & Liski) for
-  asymmetric positive-boost regularization and non-minimum-phase pinna/
-  canal notch immunity.
+  penalizing positive gain and limiting boosts into narrow dips.
 - ITU-R BS.1770-5 K-weighting for a pink-spectrum level estimate.
   Smart Headroom uses a project-specific weighting heuristic.
 - Robert Bristow-Johnson (RBJ) Audio EQ Cookbook biquad filter equations.

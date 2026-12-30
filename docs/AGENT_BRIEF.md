@@ -23,8 +23,8 @@ Always use `./scripts/verify.sh` (acquires a host mutex lock and caps Gradle to 
 - `com.podspaw.ui.shell` — `MainShell` (3-tab adaptive shell + `PredictiveBackHandler` edge-swipe overlay), shape-morphing `PodsFloatingNavBar`, `PodsSideRail`.
 - `com.podspaw.protocol` — Classic BR/EDR L2CAP (`ClassicL2capSocketFactory`), `AacpStreamFramer`, `Packets`, `BluetoothCryptography`/`BleProximityScanner`, `HeadGestureEngine`, `RootlessCompatibility`, `AirPodsModels`, `BluetoothAacpClient`.
 - `com.podspaw.notification` — Pure-Kotlin `NotificationStateMachine` + clean 2-channel `PodsNotificationManager`.
-- `com.podspaw.audio.eq` — RBJ `BiquadFilter`, **127-band geometric upper-cutoff** `GraphicEqProjector`, `AutoEqParser`, `PersonalTiltConfig`, `EqProfileStore`, real B&K 5128 CSV-fitted `BuiltInEqCatalog`.
-- `com.podspaw.audio.engine` — 127-band `DynamicsEqEngine` (with click-free gain ramp + `-0.5 dB` limiter + `Equalizer` fallback), `ActiveMediaSessionTracker` (in-call yield), `AutoEqController`.
+- `com.podspaw.audio.eq` — `EqResponse` composes preset and personal tone, `GraphicEqProjector` evaluates digital levels, `EqFactoryReference` controls display support, and `EqProfileStore` preserves edits. Keep the [offline pilot](AUTO_EQ.md) separate from `BuiltInEqCatalog`.
+- `com.podspaw.audio.engine` — `DynamicsEqEngine` negotiates 127, 32 or 16 bands or a strict legacy layout. `AutoEqController` separates off, temporary comparison, routing and saved settings. `ActiveMediaSessionTracker` reports playback and calls.
 - `com.podspaw.service` — `PodsService`, `PodsQuickSettingsService`, `EarDetectionMediaController`, `BootReceiver`.
 - `com.podspaw.data` — `PodsSettings` (DataStore), `PodsRepository` (`StateFlow<PodsUiState>`), `DiagnosticsLog`.
 - `com.podspaw.feature.*` — `dashboard`, `eq` (`FrCurveCanvas` 4-layer interactive plot), `controls` (live head-orientation reticle, AirPods Pro 3 PPE toggle), `settings`, `onboarding`, `widgets` (`BatteryWidget`, `NoiseControlWidget`).
