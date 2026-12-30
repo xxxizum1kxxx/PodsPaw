@@ -28,11 +28,14 @@ data class AirPodsModelSpec(
     val formFactor: AirPodsFormFactor,
     val eqModelKey: String,
     val capabilities: Set<Capability>,
+    /** Model-specific routing must opt in. Keep [eqModelKey] for legacy menus and saved edits. */
+    val supportsAutomaticEq: Boolean = false,
 )
 
 object AirPodsModels {
     val AirPods1 = AirPodsModelSpec(
         id = "airpods_1",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A1523", "A1722"),
         name = "AirPods 1",
         shortName = "AirPods 1",
@@ -43,6 +46,7 @@ object AirPodsModels {
 
     val AirPods2 = AirPodsModelSpec(
         id = "airpods_2",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A2032", "A2031"),
         name = "AirPods 2",
         shortName = "AirPods 2",
@@ -53,6 +57,7 @@ object AirPodsModels {
 
     val AirPods3 = AirPodsModelSpec(
         id = "airpods_3",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A2565", "A2564"),
         name = "AirPods 3",
         shortName = "AirPods 3",
@@ -63,6 +68,7 @@ object AirPodsModels {
 
     val AirPods4 = AirPodsModelSpec(
         id = "airpods_4",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A3053", "A3050", "A3054"),
         name = "AirPods 4",
         shortName = "AirPods 4",
@@ -77,6 +83,7 @@ object AirPodsModels {
 
     val AirPods4ANC = AirPodsModelSpec(
         id = "airpods_4_anc",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A3056", "A3055", "A3057"),
         name = "AirPods 4 (ANC)",
         shortName = "AirPods 4 ANC",
@@ -132,6 +139,7 @@ object AirPodsModels {
 
     val AirPodsPro1 = AirPodsModelSpec(
         id = "airpods_pro_1",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A2084", "A2083"),
         name = "AirPods Pro 1",
         shortName = "AirPods Pro 1",
@@ -142,6 +150,7 @@ object AirPodsModels {
 
     val AirPodsPro2Lightning = AirPodsModelSpec(
         id = "airpods_pro_2_lightning",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A2931", "A2699", "A2698"),
         name = "AirPods Pro 2 (Lightning)",
         shortName = "AirPods Pro 2",
@@ -161,6 +170,7 @@ object AirPodsModels {
 
     val AirPodsPro2USBC = AirPodsModelSpec(
         id = "airpods_pro_2_usbc",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A3047", "A3048", "A3049"),
         name = "AirPods Pro 2 (USB-C)",
         shortName = "AirPods Pro 2",
@@ -180,6 +190,7 @@ object AirPodsModels {
 
     val AirPodsPro3 = AirPodsModelSpec(
         id = "airpods_pro_3",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A3063", "A3064", "A3065"),
         name = "AirPods Pro 3",
         shortName = "AirPods Pro 3",
@@ -200,6 +211,7 @@ object AirPodsModels {
 
     val AirPodsMax = AirPodsModelSpec(
         id = "airpods_max",
+        supportsAutomaticEq = true,
         modelNumbers = listOf("A2096"),
         name = "AirPods Max (Lightning)",
         shortName = "AirPods Max",

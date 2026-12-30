@@ -168,7 +168,8 @@ class ModelEvidenceTest {
             repo.onConnected("AirPods Pro", a, pro2, confirmedData = true,
                 initialEar = EarDetectionState(leftInEar = true, rightInEar = true))
             assertEquals(ModelEvidence.DISPLAY, state.modelEvidence)
-            assertEquals(pro2.eqModelKey, repo.autoEq.state.value.activeProfile.modelKey)
+            assertTrue(repo.autoEq.state.value.autoMatchOnHold)
+            assertFalse(repo.autoEq.state.value.shouldAttachBackend)
             repo.onSettingWrite = { _, _, _, valid -> writable = valid; true }
             repo.setListeningMode(ListeningMode.ADAPTIVE)
             assertTrue(requireNotNull(writable)())
@@ -179,6 +180,7 @@ class ModelEvidenceTest {
             assertNull(state.listeningSync.pendingMode)
             assertNull(state.listeningSync.modeIssue)
             assertEquals(pro1.eqModelKey, repo.autoEq.state.value.activeProfile.modelKey)
+            assertFalse(repo.autoEq.state.value.autoMatchOnHold)
             assertNull(state.timingModel)
             assertNull(state.reportedModel)
             report("A2083")

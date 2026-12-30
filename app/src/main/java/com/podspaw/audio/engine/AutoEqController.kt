@@ -66,6 +66,9 @@ data class AutoEqUiState(
     val bypassedPackages: Set<String> = emptySet(),
     val airPodsConnected: Boolean = false,
     val connectionStateKnown: Boolean = false,
+    val connectedDeviceId: String? = null,
+    val matchedModelKey: String? = null,
+    val manualForConnection: Boolean = false,
     val routedToAirPods: Boolean = false,
     val audioRouteKnown: Boolean = false,
     val activeSessionsCount: Int = 0,
@@ -86,14 +89,15 @@ data class AutoEqUiState(
             val factory = BuiltInEqCatalog.byId(activeProfile.id) ?: return false
             return override.bands != factory.bands
         }
-    /**
-     * Whether a backend should remain attached to the audio HAL right now (stays `true` during
-     * A/B bypass and voice-call yield so mute/unmute is click-free and instantaneous without
-     * tearing down and re-creating `DynamicsProcessing`).
-     */
+
+    /** Keep the saved selection visible while waiting for a supported, identified device. */
+    val autoMatchOnHold: Boolean
+        get() = autoMatch && !manualForConnection && matchedModelKey == null &&
+            (airPodsConnected || (!connectionStateKnown && routedToAirPods))
+
     val shouldAttachBackend: Boolean
         get() {
-            if (!enabled) return false
+            if (!enabled || autoMatchOnHold) return false
             if (audioRouteKnown) {
                 return routedToAirPods && (!connectionStateKnown || airPodsConnected)
             }
@@ -205,7 +209,11 @@ class AutoEqController(
                         ?: resolveBuiltInProfile(activeId, nextBuiltInOverrides)
                         ?: current.activeProfile
                 }
-            val nextBase = current.copy(
+            // A legacy global selection is a fallback for its own model only.
+            val selections = if (resolvedProfile.id == selectedProfileId &&
+                resolvedProfile.modelKey !in nextModelProfileSelection
+            ) nextModelProfileSelection + (resolvedProfile.modelKey to resolvedProfile.id) else nextModelProfileSelection
+            val restored = current.copy(
                 enabled = enabled ?: current.enabled,
                 bypassed = bypassed ?: current.bypassed,
                 comparingOriginal = false,
@@ -215,12 +223,15 @@ class AutoEqController(
                 activeProfile = resolvedProfile,
                 customProfiles = nextCustomProfiles,
                 builtInOverrides = nextBuiltInOverrides,
-                modelProfileSelection = nextModelProfileSelection,
+                modelProfileSelection = selections,
                 tilt = nextTilt,
                 bypassedPackages = nextBypassedPackages,
                 canUndo = false,
                 lastUndoAction = null,
             )
+            val nextBase = if (restored.autoMatch && restored.matchedModelKey != null && !restored.manualForConnection) {
+                restored.copy(activeProfile = matchProfile(restored, restored.matchedModelKey))
+            } else restored
             undoStack.clear()
             pendingDragSnapshot = null
             val next = if (!nextBase.shouldAttachBackend) {
@@ -428,7 +439,15 @@ class AutoEqController(
     fun setAutoMatch(autoMatch: Boolean) {
         val changed = synchronized(lock) {
             if (_state.value.autoMatch == autoMatch) return
-            _state.update { it.copy(autoMatch = autoMatch, comparingOriginal = false) }
+            _state.update { current ->
+                val key = current.matchedModelKey
+                current.copy(
+                    autoMatch = autoMatch,
+                    comparingOriginal = false,
+                    manualForConnection = false,
+                    activeProfile = if (autoMatch && key != null) matchProfile(current, key) else current.activeProfile,
+                )
+            }
             true
         }
         if (changed) {
@@ -472,6 +491,10 @@ class AutoEqController(
         if (changed) scheduleReconcile(immediateDisable = true)
     }
 
+    private fun AutoEqUiState.remember(profile: AutoEqProfile): Map<String, String> =
+        if (airPodsConnected && matchedModelKey != profile.modelKey) modelProfileSelection
+        else modelProfileSelection + (profile.modelKey to profile.id)
+
     fun selectProfile(profile: AutoEqProfile) {
         var profileChanged = false
         var selectionChanged = false
@@ -482,14 +505,16 @@ class AutoEqController(
             } else {
                 current.customProfiles.find { it.id == profile.id } ?: profile
             }
-            profileChanged = current.activeProfile != resolved
-            selectionChanged = current.modelProfileSelection[resolved.modelKey] != resolved.id
+            profileChanged = current.activeProfile != resolved || current.autoMatchOnHold
+            val updatedMap = current.remember(resolved)
+            selectionChanged = updatedMap != current.modelProfileSelection
             if (!profileChanged && !selectionChanged) return
-            val updatedMap = current.modelProfileSelection + (resolved.modelKey to resolved.id)
             _state.value = current.copy(
                 activeProfile = resolved,
                 modelProfileSelection = updatedMap,
                 comparingOriginal = current.comparingOriginal && !profileChanged,
+                manualForConnection = current.autoMatchOnHold ||
+                    (current.airPodsConnected && resolved.modelKey != current.matchedModelKey),
             )
         }
         if (profileChanged) {
@@ -561,7 +586,7 @@ class AutoEqController(
                         current.customProfiles + profile
                     }
                 }
-                val updatedMap = current.modelProfileSelection + (profile.modelKey to profile.id)
+                val updatedMap = current.remember(profile)
                 current.copy(
                     activeProfile = profile,
                     customProfiles = updatedCustom,
@@ -645,7 +670,7 @@ class AutoEqController(
                 current.customProfiles
             }
             val cleanedOverrides = current.builtInOverrides - builtIn.id
-            val updatedMap = current.modelProfileSelection + (builtIn.modelKey to builtIn.id)
+            val updatedMap = current.remember(builtIn)
             _state.update {
                 it.copy(
                     activeProfile = builtIn,
@@ -673,10 +698,12 @@ class AutoEqController(
                 } else {
                     current.customProfiles + normalized
                 }
-                val updatedMap = current.modelProfileSelection + (normalized.modelKey to normalized.id)
+                val updatedMap = current.remember(normalized)
                 current.copy(
                     customProfiles = updatedCustom,
                     activeProfile = normalized,
+                    manualForConnection = current.autoMatchOnHold ||
+                        (current.airPodsConnected && normalized.modelKey != current.matchedModelKey),
                     modelProfileSelection = updatedMap,
                 )
             }
@@ -735,44 +762,73 @@ class AutoEqController(
         }
     }
 
-    fun onAirPodsConnectionChanged(connected: Boolean, eqModelKey: String?, preview: Boolean = false) {
-        val changed = synchronized(lock) {
+    private fun matchProfile(current: AutoEqUiState, key: String): AutoEqProfile {
+        val remembered = current.modelProfileSelection[key]?.let { id ->
+            current.customProfiles.find { it.id == id } ?: resolveBuiltInProfile(id, current.builtInOverrides)
+        }
+        if (remembered?.modelKey == key) return remembered
+        val factory = BuiltInEqCatalog.defaultForModel(key)
+        return resolveBuiltInProfile(factory.id, current.builtInOverrides) ?: factory
+    }
+
+    fun onAirPodsConnectionChanged(
+        connected: Boolean,
+        eqModelKey: String?,
+        preview: Boolean = false,
+        deviceId: String? = eqModelKey,
+    ) {
+        synchronized(lock) {
             val current = _state.value
             if (preview && profileBeforeDemo == null) profileBeforeDemo = current.activeProfile
-            val matched = if ((connected || preview) && current.autoMatch && eqModelKey != null) {
-                val rememberedId = current.modelProfileSelection[eqModelKey]
-                val remembered = rememberedId?.let { id ->
-                    current.customProfiles.find { it.id == id }
-                        ?: resolveBuiltInProfile(id, current.builtInOverrides)
-                }
-                val defaultFactory = BuiltInEqCatalog.defaultForModel(eqModelKey)
-                remembered ?: resolveBuiltInProfile(defaultFactory.id, current.builtInOverrides) ?: defaultFactory
+            val live = connected && !preview
+            val key = eqModelKey?.takeIf { BuiltInEqCatalog.forModel(it).isNotEmpty() }
+            val physicalId = deviceId.takeIf { live }
+            val nextKey = key.takeIf { live }
+            val changedRoute = physicalId != current.connectedDeviceId || nextKey != current.matchedModelKey ||
+                live != current.airPodsConnected || preview
+            val manual = current.manualForConnection && !changedRoute
+            val matched = if (key != null && (preview || (live && current.autoMatch && !manual))) {
+                matchProfile(current, key)
             } else {
                 profileBeforeDemo ?: current.activeProfile
             }
+            val resetHistory = matched.modelKey != current.activeProfile.modelKey || preview || profileBeforeDemo != null
             if (!preview) profileBeforeDemo = null
+            if (resetHistory) {
+                pendingDragSnapshot = null
+                undoStack.clear()
+            }
             val next = current.copy(
-                comparingOriginal = current.comparingOriginal && connected && !preview && matched == current.activeProfile,
-                airPodsConnected = connected && !preview,
+                comparingOriginal = current.comparingOriginal && !changedRoute && matched == current.activeProfile,
+                airPodsConnected = live,
                 connectionStateKnown = true,
-                routedToAirPods = if (connected && !preview) current.routedToAirPods else false,
+                connectedDeviceId = physicalId,
+                matchedModelKey = nextKey,
+                manualForConnection = manual,
+                routedToAirPods = live && current.routedToAirPods,
                 activeProfile = matched,
+                canUndo = undoStack.isNotEmpty(),
+                lastUndoAction = undoStack.lastOrNull()?.action,
             )
             if (next == current) return
             _state.value = next
-            true
         }
-        if (changed) {
-            // Immediate bypass on disconnect so audio never carries stale AirPods EQ
-            scheduleReconcile(immediateDisable = !connected)
-        }
+        scheduleReconcile(immediateDisable = !connected || _state.value.autoMatchOnHold)
     }
 
     fun onAudioRouteChanged(routedToAirPods: Boolean) {
         val changed = synchronized(lock) {
             val prev = _state.value
             if (prev.audioRouteKnown && prev.routedToAirPods == routedToAirPods) return
-            _state.value = prev.copy(routedToAirPods = routedToAirPods, audioRouteKnown = true, comparingOriginal = false)
+            _state.value = prev.copy(
+                routedToAirPods = routedToAirPods,
+                audioRouteKnown = true,
+                comparingOriginal = false,
+                manualForConnection = prev.manualForConnection && routedToAirPods,
+                activeProfile = if (!routedToAirPods && prev.autoMatch && prev.manualForConnection &&
+                    prev.matchedModelKey != null
+                ) matchProfile(prev, prev.matchedModelKey) else prev.activeProfile,
+            )
             true
         }
         if (changed) {
@@ -986,7 +1042,7 @@ class AutoEqController(
         !s.enabled -> AutoEqEngineStatus.Disabled
         s.inCallBypass -> AutoEqEngineStatus.YieldedForCall
         s.systemBypassReasons.isNotEmpty() -> AutoEqEngineStatus.Bypassed
-        s.bypassed -> AutoEqEngineStatus.Bypassed
+        s.bypassed || s.autoMatchOnHold -> AutoEqEngineStatus.Bypassed
         s.connectionStateKnown && !s.airPodsConnected -> AutoEqEngineStatus.Standby(otherOutput = false)
         s.audioRouteKnown && !s.routedToAirPods -> AutoEqEngineStatus.Standby(otherOutput = true)
         !s.shouldAttachBackend -> AutoEqEngineStatus.Standby(otherOutput = false)

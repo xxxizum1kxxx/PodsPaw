@@ -723,9 +723,19 @@ object BuiltInEqCatalog {
     fun byId(id: String): AutoEqProfile? = all.find { it.id == id }
 
     fun forModel(modelKey: String): List<AutoEqProfile> =
-        all.filter { it.modelKey == modelKey }.ifEmpty { all.filter { it.modelKey == "airpods_pro_2" } }
+        all.filter { it.modelKey == modelKey }
 
     fun defaultForModel(modelKey: String): AutoEqProfile =
         forModel(modelKey).firstOrNull { it.targetCurve == TargetCurve.JM1_TILT }
-            ?: forModel(modelKey).first()
+            ?: AutoEqProfile(
+                id = "custom_flat_$modelKey",
+                name = "Flat",
+                modelKey = modelKey,
+                modelDisplayName = modelKey,
+                targetCurve = TargetCurve.CUSTOM,
+                preampDb = 0.0,
+                bands = emptyList(),
+                sourceNote = "No factory correction for this model",
+                isBuiltIn = false,
+            )
 }

@@ -743,12 +743,14 @@ object PodsRepository {
 
     @Synchronized
     internal fun stopObservingPairings() {
+        val before = state.value
         pairingModels.clear()
         standbyEvidence.reset()
         _state.update { old ->
             if (!old.modelEvidence.allowsTiming) old
             else old.copy(modelEvidence = ModelEvidence.DISPLAY, caseStandbyUntil = null)
         }
+        if (!before.previewDemoMode) syncMedia(before)
     }
 
     @Synchronized
@@ -891,8 +893,10 @@ object PodsRepository {
 
     private fun syncMedia(before: PodsUiState) {
         val now = state.value
-        if (before.mediaAvailable == now.mediaAvailable && before.model == now.model) return
-        autoEq.onAirPodsConnectionChanged(now.mediaAvailable, now.model.eqModelKey)
+        if (before.mediaAvailable == now.mediaAvailable && before.model == now.model &&
+            before.automaticEqKey == now.automaticEqKey && before.modelEvidence == now.modelEvidence
+        ) return
+        autoEq.onAirPodsConnectionChanged(now.mediaAvailable, now.automaticEqKey, deviceId = now.model.id)
         autoEq.onAudioRouteChanged(now.mediaAvailable)
         if (before.mediaAvailable && !now.mediaAvailable) onMediaUnavailable?.invoke(before)
         DiagnosticsLog.log("Pods", "Media allowed=${now.mediaAvailable} position=${now.links.position}")
@@ -945,7 +949,8 @@ object PodsRepository {
 
     @Synchronized
     fun onConnecting(name: String, address: String?, model: AirPodsModelSpec) {
-        if (_state.value.previewDemoMode) return
+        val before = state.value
+        if (before.previewDemoMode) return
         _state.update {
             it.copy(
                 connectionState = ConnectionState.CONNECTING,
@@ -957,6 +962,7 @@ object PodsRepository {
                 modelEvidence = if (pairingModels.lookup(address) == model) ModelEvidence.PAIRING else ModelEvidence.DISPLAY,
             )
         }
+        syncMedia(before)
         DiagnosticsLog.log("Pods", "Connecting: $address (${model.name})")
         notifyObserver()
     }
@@ -1032,7 +1038,7 @@ object PodsRepository {
         if (address != null) AppSettings.set(AppSettings.lastDeviceAddress, address)
         AppSettings.set(AppSettings.lastDeviceModel, model.id)
         if (confirmedData) syncMedia(before) else {
-            autoEq.onAirPodsConnectionChanged(connected = true, eqModelKey = model.eqModelKey)
+            autoEq.onAirPodsConnectionChanged(true, state.value.automaticEqKey, deviceId = model.id)
         }
         DiagnosticsLog.log("Pods", "Data connected: $address (${model.name})")
         notifyObserver()
@@ -1190,11 +1196,9 @@ object PodsRepository {
                 }
                 // A reader can publish before the first matched scan. Apply generic capability
                 // and EQ changes now, while keeping timing and exclusive commands unconfirmed.
-                if (current.model != model) {
-                    revalidateCommands(current)
-                    syncMedia(current)
-                    notifyObserver()
-                }
+                if (current.model != model) revalidateCommands(current)
+                syncMedia(current)
+                notifyObserver()
             }
         }
         val source = if (status.exactPrecision) BatteryReadingMerger.Source.PRECISE else BatteryReadingMerger.Source.COARSE
@@ -1491,7 +1495,7 @@ object PodsRepository {
     private fun persistEqState() {
         val eq = autoEq.state.value
         AppSettings.set(AppSettings.autoEqAutoMatch, eq.autoMatch)
-        if (!state.value.previewDemoMode) {
+        if (!state.value.previewDemoMode && !eq.autoMatchOnHold) {
             AppSettings.set(AppSettings.autoEqSelectedProfileId, eq.activeProfile.id)
         }
         onPersistEqState?.invoke()

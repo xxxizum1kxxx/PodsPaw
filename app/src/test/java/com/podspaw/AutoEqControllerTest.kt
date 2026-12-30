@@ -131,6 +131,9 @@ class AutoEqControllerTest {
         )
 
         controller.onAudioRouteChanged(routedToAirPods = true)
+        assertTrue(controller.state.value.autoMatchOnHold)
+        assertTrue(created.isEmpty())
+        controller.onAirPodsConnectionChanged(true, "airpods_pro_3")
         assertTrue(controller.state.value.isEffectivelyActive)
         assertEquals(AutoEqEngineStatus.Active(127), controller.state.value.engineStatus)
         assertEquals(1, created.size)

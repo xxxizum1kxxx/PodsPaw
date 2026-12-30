@@ -130,6 +130,14 @@ data class PodsUiState(
     // Keep this separate from a reader's persistent dismissal and from visual standby.
     internal val idleCaseAddress: String? = null,
 ) {
+    /** A display guess alone must never attach an automatic device correction. */
+    internal val automaticEqKey: String?
+        get() = when (modelEvidence) {
+            ModelEvidence.DIRECT, ModelEvidence.PAIRING, ModelEvidence.ADVERTISEMENT ->
+                model.eqModelKey.takeIf { model.supportsAutomaticEq && !deviceAddress.isNullOrBlank() }
+            ModelEvidence.DISPLAY, ModelEvidence.UNRECOGNIZED, ModelEvidence.CONFLICT -> null
+        }
+
     internal val timingModel: AirPodsModelSpec?
         get() = model.takeIf { !previewDemoMode && !deviceAddress.isNullOrBlank() && modelEvidence.allowsTiming }
 
