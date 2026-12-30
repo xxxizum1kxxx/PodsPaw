@@ -12,11 +12,11 @@ internal data class CatalogSnapshot(
     val pinkLu: Double,
     val bands: List<PeqBand>,
 ) {
-    fun gains(): DoubleArray {
-        val coefficients = BiquadFilter.precomputeCoefficients(bands)
+    fun gains(rate: Int = 48000): DoubleArray {
+        val coefficients = BiquadFilter.precomputeCoefficients(bands, sampleRate = rate.toDouble())
         val guard = PersonalTiltConfig()
         return GraphicEqProjector.CenterFrequenciesHz.map { hz ->
-            val db = BiquadFilter.compositeMagnitudeDb(coefficients, hz)
+            val db = BiquadFilter.compositeMagnitudeDb(coefficients, hz, sampleRate = rate.toDouble())
             // The original release had a hard knee and no class-specific settings.
             when {
                 revision != MAIN -> guard.applyTrebleGuard(hz, db)
