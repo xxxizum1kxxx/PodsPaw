@@ -219,13 +219,9 @@ object GraphicEqProjector {
         minFreqHz: Double = 20.0,
         maxFreqHz: Double = 20000.0,
         couplingClass: AcousticCouplingClass = AcousticCouplingClass.IN_EAR_OCCLUDED,
+        sampleRate: Double = BiquadFilter.DEFAULT_SAMPLE_RATE,
     ): List<Pair<Double, Double>> {
-        val response = EqResponse(bands, intensityPercent, tilt, couplingClass)
-        val ratio = maxFreqHz / minFreqHz
-        val denom = (pointCount - 1).coerceAtLeast(1)
-        return List(pointCount) { idx ->
-            val freq = minFreqHz * ratio.pow(idx.toDouble() / denom)
-            freq to response.gainDb(freq)
-        }
+        return EqResponse(bands, intensityPercent, tilt, couplingClass, sampleRate)
+            .sampleCurve(pointCount, minFreqHz, maxFreqHz)
     }
 }
