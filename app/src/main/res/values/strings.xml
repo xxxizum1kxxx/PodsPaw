@@ -111,7 +111,10 @@
     <string name="eq_policy_smart">Smart</string>
     <string name="eq_policy_fallback">Smart unavailable</string>
     <string name="eq_offline_projection">Preview</string>
-    <string name="eq_backend_projection">%1$s, %2$d bands at %3$d Hz. Strict preamp %4$s dB.</string>
+    <plurals name="eq_backend_projection">
+        <item quantity="one">%1$s, %2$d band at %3$d Hz. Strict preamp %4$s dB.</item>
+        <item quantity="other">%1$s, %2$d bands at %3$d Hz. Strict preamp %4$s dB.</item>
+    </plurals>
     <string name="eq_reference_factory">%1$s. Preset %2$s.</string>
     <string name="eq_reference_edited">%1$s. Edited from %2$s.</string>
     <string name="eq_plot_note">Solid line shows the requested EQ. The sum adds it to the lab trace. Hardware EQ is excluded.</string>

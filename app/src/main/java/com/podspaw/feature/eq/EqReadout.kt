@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.podspaw.R
@@ -85,8 +86,9 @@ internal fun EqProjectionDetails(slice: EqHeroSlice, canPlotReference: Boolean) 
     }
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         EqHint(
-            stringResource(
-                R.string.eq_backend_projection,
+            pluralStringResource(
+                R.plurals.eq_backend_projection,
+                slice.activeBandCount,
                 stringResource(policy),
                 slice.activeBandCount,
                 slice.projectedSampleRateHz,

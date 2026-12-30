@@ -111,7 +111,9 @@
     <string name="eq_policy_smart">智能余量</string>
     <string name="eq_policy_fallback">智能余量不可用</string>
     <string name="eq_offline_projection">离线估算</string>
-    <string name="eq_backend_projection">%1$s，%2$d 段，%3$d Hz。严格前级 %4$s dB。</string>
+    <plurals name="eq_backend_projection">
+        <item quantity="other">%1$s，%2$d 段，%3$d Hz。严格前级 %4$s dB。</item>
+    </plurals>
     <string name="eq_reference_factory">%1$s。预设版本 %2$s。</string>
     <string name="eq_reference_edited">%1$s。已基于 %2$s 编辑。</string>
     <string name="eq_plot_note">实线表示设定的 EQ。估计叠加为测量参考加上 EQ，不含耳机端 EQ。</string>
