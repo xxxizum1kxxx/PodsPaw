@@ -357,7 +357,7 @@ class BiquadAndAutoEqTest {
         assertEquals(32, resampled32.centerFrequenciesHz.size)
         assertEquals(32, resampled32.upperCutoffFrequenciesHz.size)
         assertEquals(32, resampled32.bandGainsDb.size)
-        assertEquals(projected127.preampDb, resampled32.preampDb, 1e-9)
+        assertEquals(GraphicEqProjector.computeSafePreamp(resampled32.bandGainsDb), resampled32.preampDb, 1e-9)
         assertEquals(24000f, resampled32.upperCutoffFrequenciesHz.last(), 1f)
         for (i in 0 until resampled32.upperCutoffFrequenciesHz.lastIndex) {
             assertTrue(

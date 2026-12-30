@@ -5,16 +5,10 @@ import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sqrt
 
-/**
- * Projects a parametric EQ profile (plus optional [PersonalTiltConfig]) onto **127 log-spaced bands**
- * (20 Hz – 20 kHz) with **exact AOSP `DynamicsProcessing.EqBand` geometric upper-edge cutoff frequencies**,
- * **IEC 60268-1 program-weighted smart headroom**, and **ITU-R BS.1770-5 K-weighted loudness telemetry**.
- *
- * Each band `i` covers `(upperCutoff[i - 1], upperCutoff[i]]`, where
- * `upperCutoff[i] = sqrt(center[i] * center[i + 1])` and `upperCutoff[126] = 24000 Hz`.
- */
+/** Nominal log-spaced PostEQ bands. Acoustic output depends on the actual playback system. */
 object GraphicEqProjector {
     const val BAND_COUNT = 127
+    private const val GAIN_EPSILON_DB = 1e-6
     private const val MIN_FREQ_HZ = 20.0
     private const val MAX_CENTER_HZ = 20000.0
     private const val TOP_CUTOFF_HZ = 24000.0f
@@ -48,11 +42,7 @@ object GraphicEqProjector {
         }
     }
 
-    /**
-     * IEC 60268-1 program-spectrum headroom weight:
-     * 1.0 for f <= 300 Hz (100% static bass headroom, zero limiter pumping),
-     * tapering smoothly in log-frequency to 0.55 for f >= 4000 Hz.
-     */
+    /** Experimental weighting for limiter-backed playback, with full weight below 300 Hz. */
     fun programSpectrumWeight(freqHz: Double): Double {
         val f = if (freqHz.isFinite()) freqHz.coerceAtLeast(MIN_FREQ_HZ) else 1000.0
         if (f <= 300.0) return 1.0
@@ -60,17 +50,14 @@ object GraphicEqProjector {
         return 1.0 - 0.45 * t
     }
 
-    /**
-     * Computes IEC 60268-1 program-weighted headroom preamp with a -0.5 dB safety floor
-     * whenever any positive boost exists (backed by `DynamicsProcessing`'s -0.5 dBFS limiter).
-     */
+    /** A heuristic, which can leave a positive net peak. */
     fun computeProgramPreamp(centerFrequenciesHz: DoubleArray, bandGainsDb: DoubleArray): Double {
         val count = minOf(centerFrequenciesHz.size, bandGainsDb.size)
         var maxWeightedBoost = 0.0
         var hasAnyBoost = false
         for (i in 0 until count) {
             val g = bandGainsDb[i]
-            if (!g.isFinite() || g <= 0.0) continue
+            if (!g.isFinite() || g <= GAIN_EPSILON_DB) continue
             hasAnyBoost = true
             val weighted = programSpectrumWeight(centerFrequenciesHz[i]) * g
             if (weighted > maxWeightedBoost) maxWeightedBoost = weighted
@@ -78,64 +65,35 @@ object GraphicEqProjector {
         return if (!hasAnyBoost) 0.0 else -(maxWeightedBoost + 0.5)
     }
 
-    /**
-     * Resamples a [ProjectedEq] onto [targetBandCount] using linear-in-log-frequency interpolation
-     * so HALs capped below 127 bands (e.g., Android 17 AIDL `DynamicsProcessing` max 32 bands)
-     * preserve the target curve shape, headroom, and loudness telemetry.
-     */
+    /** Interpolate the control points, then recompute both headroom policies and the level estimate. */
     fun resampleToBandCount(
         projected: ProjectedEq,
         targetBandCount: Int,
         sampleRateHz: Int = 48000,
+        smartHeadroom: Boolean = projected.smartHeadroom,
     ): ProjectedEq {
         val count = targetBandCount.coerceAtLeast(2)
-        val srcCenters = projected.centerFrequenciesHz
-        val srcGains = projected.bandGainsDb
+        val centers = if (count == BAND_COUNT) CenterFrequenciesHz else centerFrequencies(count)
         val cutoffs = upperCutoffFrequencies(count, sampleRateHz)
-        if (count == srcGains.size && srcCenters.size == count) {
-            return projected.copy(upperCutoffFrequenciesHz = cutoffs)
-        }
-        if (srcCenters.isEmpty() || srcGains.isEmpty()) {
-            return ProjectedEq(
-                centerFrequenciesHz = centerFrequencies(count),
-                upperCutoffFrequenciesHz = cutoffs,
-                bandGainsDb = DoubleArray(count),
-                preampDb = projected.preampDb,
-                strictPreampDb = projected.strictPreampDb,
-                kWeightedLoudnessDeltaDb = projected.kWeightedLoudnessDeltaDb,
-            )
-        }
-        val dstCenters = if (count == BAND_COUNT) CenterFrequenciesHz else centerFrequencies(count)
-        val srcLogs = DoubleArray(srcCenters.size) { ln(srcCenters[it].coerceAtLeast(1.0)) }
-        val dstGains = DoubleArray(count) { i ->
-            val targetLog = ln(dstCenters[i].coerceAtLeast(1.0))
-            val lastIdx = minOf(srcLogs.lastIndex, srcGains.lastIndex)
-            when {
-                targetLog <= srcLogs[0] -> srcGains[0]
-                targetLog >= srcLogs[lastIdx] -> srcGains[lastIdx]
-                else -> {
-                    var lo = 0
-                    var hi = lastIdx
-                    while (hi - lo > 1) {
-                        val mid = (lo + hi) ushr 1
-                        if (srcLogs[mid] <= targetLog) lo = mid else hi = mid
-                    }
-                    val span = (srcLogs[hi] - srcLogs[lo]).coerceAtLeast(1e-9)
-                    val t = (targetLog - srcLogs[lo]) / span
-                    val g0 = srcGains[lo]
-                    val g1 = srcGains[hi]
-                    (g0 + (g1 - g0) * t).coerceIn(-18.0, 18.0)
-                }
-            }
-        }
-        return ProjectedEq(
-            centerFrequenciesHz = dstCenters,
-            upperCutoffFrequenciesHz = cutoffs,
-            bandGainsDb = dstGains,
-            preampDb = projected.preampDb,
-            strictPreampDb = projected.strictPreampDb,
-            kWeightedLoudnessDeltaDb = projected.kWeightedLoudnessDeltaDb,
-        )
+        if (projected.centerFrequenciesHz.contentEquals(centers) &&
+            projected.bandGainsDb.size == count &&
+            projected.upperCutoffFrequenciesHz.contentEquals(cutoffs) &&
+            projected.smartHeadroom == smartHeadroom
+        ) return projected
+        val gains = DoubleArray(count) { projected.interpolateDb(centers[it]) }
+        return fromBands(centers, cutoffs, gains, smartHeadroom)
+    }
+
+    internal fun fromBands(
+        centers: DoubleArray,
+        cutoffs: FloatArray,
+        gains: DoubleArray,
+        smartHeadroom: Boolean,
+    ): ProjectedEq {
+        val strict = computeSafePreamp(gains)
+        val preamp = if (smartHeadroom) computeProgramPreamp(centers, gains) else strict
+        val shift = PsychoacousticEqSolver.estimateKWeightedLoudnessDeltaDb(centers, gains, preamp)
+        return ProjectedEq(centers, cutoffs, gains, preamp, strict, shift, smartHeadroom)
     }
 
     /** Legacy 31 ISO 1/3-octave centers retained for compact visualizations/tests. */
@@ -166,15 +124,39 @@ object GraphicEqProjector {
         val preampDb: Double,
         /** Pure-sine strict worst-case preamp -(maxBoost + 0.5 dB), enforced on legacy Equalizer and APO export. */
         val strictPreampDb: Double = preampDb,
-        /** ITU-R BS.1770-5 pink-weighted loudness delta (dB / LU) with [preampDb] applied. */
+        /** Pink-spectrum estimate including [preampDb]. Programme loudness needs an audio signal. */
         val kWeightedLoudnessDeltaDb: Double = 0.0,
+        val smartHeadroom: Boolean = false,
     ) {
         val frequenciesHz: DoubleArray get() = centerFrequenciesHz
+
+        val peakDb: Double get() = bandGainsDb.maxOrNull() ?: 0.0
+
+        /** Log interpolation for a different set of band centers, including the legacy effect. */
+        fun interpolateDb(hz: Double): Double {
+            val centers = centerFrequenciesHz
+            val size = minOf(centers.size, bandGainsDb.size)
+            if (size == 0 || !hz.isFinite() || hz <= 0.0) return 0.0
+            val index = centers.binarySearch(hz, toIndex = size)
+            val gain = when {
+                index >= 0 -> bandGainsDb[index]
+                index == -1 -> bandGainsDb[0]
+                index == -size - 1 -> bandGainsDb[size - 1]
+                else -> {
+                    val hi = -index - 1
+                    val lo = hi - 1
+                    val t = ln(hz / centers[lo]) / ln(centers[hi] / centers[lo])
+                    bandGainsDb[lo] + (bandGainsDb[hi] - bandGainsDb[lo]) * t
+                }
+            }
+            return if (gain.isFinite()) gain.coerceIn(-18.0, 18.0) else 0.0
+        }
 
         override fun equals(other: Any?): Boolean {
             if (this === other) return true
             if (other !is ProjectedEq) return false
-            return preampDb == other.preampDb &&
+            return smartHeadroom == other.smartHeadroom &&
+                preampDb == other.preampDb &&
                 strictPreampDb == other.strictPreampDb &&
                 kWeightedLoudnessDeltaDb == other.kWeightedLoudnessDeltaDb &&
                 centerFrequenciesHz.contentEquals(other.centerFrequenciesHz) &&
@@ -189,7 +171,7 @@ object GraphicEqProjector {
             result = 31 * result + preampDb.hashCode()
             result = 31 * result + strictPreampDb.hashCode()
             result = 31 * result + kWeightedLoudnessDeltaDb.hashCode()
-            return result
+            return 31 * result + smartHeadroom.hashCode()
         }
     }
 
@@ -201,31 +183,21 @@ object GraphicEqProjector {
     ): ProjectedEq {
         val response = EqResponse(profile.bands, intensityPercent, tilt, profile.couplingClass, sampleRate)
         val gains = DoubleArray(BAND_COUNT) { response.gainDb(CenterFrequenciesHz[it]) }
-        val strictPreamp = computeSafePreamp(gains)
-        val programPreamp = computeProgramPreamp(CenterFrequenciesHz, gains)
-        val effectivePreamp = if (response.tone.smartHeadroom) programPreamp else strictPreamp
-        val loudnessDelta = PsychoacousticEqSolver.estimateKWeightedLoudnessDeltaDb(
-            centerFreqsHz = CenterFrequenciesHz,
-            bandGainsDb = gains,
-            preampDb = effectivePreamp,
-        )
-        return ProjectedEq(
-            centerFrequenciesHz = CenterFrequenciesHz,
-            upperCutoffFrequenciesHz = UpperCutoffFrequenciesHz,
-            bandGainsDb = gains,
-            preampDb = effectivePreamp,
-            strictPreampDb = strictPreamp,
-            kWeightedLoudnessDeltaDb = loudnessDelta,
+        return fromBands(
+            CenterFrequenciesHz,
+            safeUpperCutoffsForSampleRate(sampleRate.toInt()),
+            gains,
+            response.tone.smartHeadroom,
         )
     }
 
     /** Computes strict pure-sine safe preamp gain so peak boost stays at or below -0.5 dBFS. */
     fun computeSafePreamp(bandGainsDb: DoubleArray): Double {
         val maxBoost = bandGainsDb.maxOfOrNull { if (it.isFinite()) max(0.0, it) else 0.0 } ?: 0.0
-        return if (maxBoost <= 0.0) 0.0 else -(maxBoost + 0.5)
+        return if (maxBoost <= GAIN_EPSILON_DB) 0.0 else -(maxBoost + 0.5)
     }
 
-    /** Computes strict safe preamp gain from the true composite biquad peak across 20 Hz – 20 kHz. */
+    /** Conventional 127-center estimate for stored PEQ metadata. Export checks its own serialized curve. */
     fun computeSafePreamp(
         bands: List<PeqBand>,
         sampleRate: Double = BiquadFilter.DEFAULT_SAMPLE_RATE,
@@ -253,7 +225,7 @@ object GraphicEqProjector {
         val denom = (pointCount - 1).coerceAtLeast(1)
         return List(pointCount) { idx ->
             val freq = minFreqHz * ratio.pow(idx.toDouble() / denom)
-            freq to response.guardedDb(freq)
+            freq to response.gainDb(freq)
         }
     }
 }

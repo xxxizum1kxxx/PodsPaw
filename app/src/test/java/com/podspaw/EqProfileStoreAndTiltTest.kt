@@ -10,6 +10,7 @@ import com.podspaw.audio.eq.PersistedEqState
 import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.audio.eq.TargetCurve
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -184,7 +185,11 @@ class EqProfileStoreAndTiltTest {
         assertTrue(legacy.builtInOverrides.isEmpty())
         assertEquals(2.0f, legacy.tilt.bassShelfDb, 1e-5f)
         assertEquals(0.0f, legacy.tilt.presenceGainDb, 1e-5f)
-        assertEquals(true, legacy.tilt.smartHeadroom)
+        assertFalse(legacy.tilt.smartHeadroom)
+        for (explicit in listOf(false, true)) {
+            val configured = legacy.copy(tilt = legacy.tilt.copy(smartHeadroom = explicit))
+            assertEquals(explicit, EqProfileStore.decode(EqProfileStore.encode(configured)).tilt.smartHeadroom)
+        }
         assertEquals(true, legacy.tilt.loudnessMatchedBypass)
     }
 }

@@ -21,9 +21,9 @@ data class PersonalTiltConfig(
     val trebleSmoothAbove8kHz: Boolean = true,
     /** Wide ear-gain / vocal presence bell at 2600 Hz (Q = 0.75), -4.5 .. +4.5 dB. */
     val presenceGainDb: Float = 0f,
-    /** IEC 60268-1 program-weighted headroom when hardware lookahead limiter is active. */
-    val smartHeadroom: Boolean = true,
-    /** 0.0 LU ITU-R BS.1770-5 K-weighted loudness matching during manual A/B bypass. */
+    /** Opt into estimated programme weighting on a verified limiter-backed processor. */
+    val smartHeadroom: Boolean = false,
+    /** Approximate attenuation during an explicit, temporary comparison only. */
     val loudnessMatchedBypass: Boolean = true,
 ) {
     fun sanitized(): PersonalTiltConfig = copy(

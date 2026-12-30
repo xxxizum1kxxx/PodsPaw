@@ -68,7 +68,7 @@ class PsychoacousticEqSolverTest {
             assertEquals(AcousticCouplingClass.OVER_EAR_CIRCUMAURAL, profile.couplingClass)
             val at5600 = BiquadFilter.compositeMagnitudeDb(profile.bands, 5600.0)
             val at2300 = BiquadFilter.compositeMagnitudeDb(profile.bands, 2300.0)
-            val projected = GraphicEqProjector.project(profile, intensityPercent = 100)
+            val projected = GraphicEqProjector.project(profile, tilt = PersonalTiltConfig(smartHeadroom = true))
             assertTrue("${profile.id}: 5.6 kHz gain must be <= +1.3 dB, got $at5600", at5600 <= 1.3)
             assertTrue("${profile.id}: 2.3 kHz vocal lift expected >= +1.5 dB, got $at2300", at2300 >= 1.5)
             assertTrue(
@@ -96,7 +96,7 @@ class PsychoacousticEqSolverTest {
             assertEquals(4, profiles.size)
             for (profile in profiles) {
                 assertEquals(AcousticCouplingClass.SEMI_OPEN_CONCHA, profile.couplingClass)
-                val projected = GraphicEqProjector.project(profile, intensityPercent = 100)
+                val projected = GraphicEqProjector.project(profile, tilt = PersonalTiltConfig(smartHeadroom = true))
                 assertTrue(
                     "${profile.id}: strictPreampDb must be >= -3.0 dB, got ${projected.strictPreampDb}",
                     projected.strictPreampDb >= -3.0,
@@ -166,7 +166,7 @@ class PsychoacousticEqSolverTest {
     fun airPodsPro3DefaultFixesBassOverCutAddsBodyAndSmooths8kHz() {
         val pro3 = BuiltInEqCatalog.byId("pro3_jm1_tilt")!!
         assertEquals(AcousticCouplingClass.IN_EAR_OCCLUDED, pro3.couplingClass)
-        val projected = GraphicEqProjector.project(pro3, intensityPercent = 100)
+        val projected = GraphicEqProjector.project(pro3, tilt = PersonalTiltConfig(smartHeadroom = true))
         assertTrue("Pro 3 strictPreampDb must be >= -3.0 dB, got ${projected.strictPreampDb}", projected.strictPreampDb >= -3.0)
         assertTrue("Pro 3 programPreampDb must be >= -2.7 dB, got ${projected.preampDb}", projected.preampDb >= -2.7)
 
@@ -206,7 +206,7 @@ class PsychoacousticEqSolverTest {
             val profiles = BuiltInEqCatalog.forModel(modelKey)
             assertEquals(4, profiles.size)
             val projectedByProfile = profiles.associateWith { profile ->
-                GraphicEqProjector.project(profile, intensityPercent = 100)
+                GraphicEqProjector.project(profile, tilt = PersonalTiltConfig(smartHeadroom = true))
             }
 
             for ((profile, projected) in projectedByProfile) {
