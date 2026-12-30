@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ln
@@ -34,7 +35,7 @@ interface EqBackend {
 
     /**
      * Applies EQ or, when [enabled] is false and [bypassLoudnessMatchDb] is non-null,
-     * holds flat 0 dB PostEQ bands with K-weighted attenuation for 0.0 LU A/B comparison.
+     * holds flat PostEQ bands with estimated attenuation for a temporary comparison.
      */
     fun apply(
         projected: GraphicEqProjector.ProjectedEq,
@@ -64,16 +65,10 @@ interface EqBackend {
 }
 
 /**
- * High-resolution 127-band Android [DynamicsProcessing] PostEQ + `-0.5 dBFS` brickwall safety limiter.
- *
- * Guarantees:
- * - **Exact geometric upper-edge cutoffs** required by AOSP `DynamicsProcessing.EqBand`
- *   (adapted safely to device output Nyquist rate on 44.1 kHz HALs).
- * - **Click-free smoothstep gain & preamp ramp** (6 steps × 10 ms = 60 ms) for preset switches & A/B toggles;
- *   linear-in-dB pairing preserves the `<= -0.5 dBFS` headroom bound across every intermediate step.
- * - **Zero-latency `applyImmediate(...)` bypass** on disconnect, speaker/other route switch, or call mode.
- * - **Fully synchronized lifecycle & scope cancellation** — zero native use-after-free or coroutine leaks.
- * - **Preamp-safe legacy [Equalizer] fallback** if the OEM HAL rejects `DynamicsProcessing` at init or write time.
+ * Android [DynamicsProcessing] PostEQ with negotiated band count and a limiter.
+ * Normal changes use a short gain ramp. Calls and output changes bypass the ramp.
+ * A legacy [Equalizer] can take over if the HAL rejects the processor or a write.
+ * Neither the limiter configuration nor the nominal band gains certify actual output peaks.
  */
 class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
     private val effectLock = Any()
@@ -319,7 +314,7 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                 rampJob = scope.launch {
                     val steps = 3
                     for (step in 1..steps) {
-                        if (released) return@launch
+                        if (released || !isActive) return@launch
                         val t = step.toDouble() / steps
                         val alpha = t * t * (3.0 - 2.0 * t)
                         val blendedGains = DoubleArray(targetGains.size) { i ->
@@ -328,12 +323,14 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                         }
                         val blendedPreamp = startPreamp + (targetPreamp - startPreamp) * alpha
                         val writeOk = synchronized(effectLock) {
-                            if (released) return@launch
+                            // A newer off or call write may have cancelled this job while it waited for the lock.
+                            if (released || !isActive) return@launch
                             writeDpLocked(cutoffs, blendedGains, blendedPreamp, targetDpEnabled || step < steps, logApply = step == steps)
                         }
                         if (!writeOk) {
                             synchronized(effectLock) {
-                                if (!released) applyFallbackLocked(projected, enabled)
+                                if (released || !isActive) return@launch
+                                applyFallbackLocked(projected, enabled)
                             }
                             onHealthChangedListener?.invoke()
                             return@launch

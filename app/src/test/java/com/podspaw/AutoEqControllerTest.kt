@@ -986,54 +986,125 @@ class AutoEqControllerTest {
     }
 
     @Test
-    fun loudnessMatchedBypassPassesKWeightedDeltaOnManualAbAndHardBypassesOnCallDisableOrToggleOff() {
+    fun matchingIsTransientAndInterruptedComparisonsNeverRelatch() {
+        val backend = FakeBackend(0)
+        val controller = AutoEqController(backendFactory = { backend }, workerDispatcher = Dispatchers.Unconfined)
+        controller.onAirPodsConnectionChanged(true, "airpods_4_anc")
+        assertTrue(backend.lastEnabled)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+        val expected = controller.state.value.projectedLoudnessDeltaDb.coerceIn(-12.0, 0.0)
+        assertTrue(expected < 0.0)
+        controller.setComparingOriginal(true)
+        assertFalse(controller.state.value.bypassed)
+        assertFalse(controller.state.value.isEffectivelyActive)
+        assertFalse(backend.lastEnabled)
+        assertEquals(expected, backend.lastBypassLoudnessMatchDb!!, 1e-6)
+        controller.updateTilt { it.copy(loudnessMatchedBypass = false) }
+        assertFalse(backend.lastEnabled)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+        controller.updateTilt { it.copy(loudnessMatchedBypass = true) }
+        assertEquals(expected, backend.lastBypassLoudnessMatchDb!!, 1e-6)
+
+        controller.onPlaybackStateChanged(mediaPlaying = true, inCall = true)
+        assertFalse(controller.state.value.comparingOriginal)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+        controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
+        assertTrue(backend.lastEnabled)
+        controller.setComparingOriginal(true)
+        controller.setSystemBypass("find_my", true)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+        controller.setSystemBypass("find_my", false)
+        assertTrue(backend.lastEnabled)
+        controller.setComparingOriginal(true)
+        controller.setEnabled(false)
+        assertTrue(backend.released)
+        assertFalse(controller.state.value.comparingOriginal)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+    }
+
+    @Test
+    fun everyNormalOffPathClearsComparisonAndRestoresWithoutGain() {
+        val backend = FakeBackend(0)
+        val controller = AutoEqController(backendFactory = { backend }, workerDispatcher = Dispatchers.Unconfined)
+        controller.onAirPodsConnectionChanged(true, "airpods_pro_3")
+        val actions = listOf<() -> Unit>(
+            { controller.toggleBypass() },
+            { controller.setBypassed(true) },
+            { controller.setQuickEnabled(false) },
+            { controller.toggleQuick() },
+            { controller.hydrate(bypassed = true) },
+        )
+        actions.forEach { off ->
+            controller.setComparingOriginal(true)
+            assertTrue(backend.lastBypassLoudnessMatchDb!! < 0.0)
+            off()
+            controller.setComparingOriginal(true)
+            assertTrue(controller.state.value.bypassed)
+            assertFalse(controller.state.value.comparingOriginal)
+            assertFalse(backend.lastEnabled)
+            assertEquals(null, backend.lastBypassLoudnessMatchDb)
+            controller.setQuickEnabled(true)
+            assertTrue(backend.lastEnabled)
+        }
+        controller.setComparingOriginal(true)
+        controller.hydrate()
+        assertTrue(backend.lastEnabled)
+        assertFalse(controller.state.value.comparingOriginal)
+    }
+
+    @Test
+    fun routeLossDisconnectAndBackendDegradationEndComparison() {
         val created = mutableListOf<FakeBackend>()
         val controller = AutoEqController(
             backendFactory = { FakeBackend(it).also(created::add) },
             workerDispatcher = Dispatchers.Unconfined,
         )
+        controller.onAirPodsConnectionChanged(true, "airpods_pro_3")
+        controller.setComparingOriginal(true)
+        controller.onAudioRouteChanged(false)
+        assertTrue(created.last().released)
+        assertEquals(null, created.last().lastBypassLoudnessMatchDb)
+        controller.onAudioRouteChanged(true)
+        assertTrue(created.last().lastEnabled)
+        controller.setComparingOriginal(true)
+        controller.onAirPodsConnectionChanged(false, null)
+        assertFalse(controller.state.value.comparingOriginal)
+        assertTrue(created.last().released)
+        controller.onAirPodsConnectionChanged(true, "airpods_pro_3")
+        controller.onAudioRouteChanged(true)
+        controller.setComparingOriginal(true)
+        created.last().simulateHealthChange(EqBackendHealth.DEGRADED_LEGACY_FALLBACK)
+        controller.setComparingOriginal(true)
+        assertFalse(controller.state.value.comparingOriginal)
+        assertTrue(created.last().lastEnabled)
+        assertEquals(null, created.last().lastBypassLoudnessMatchDb)
+    }
 
-        controller.onAirPodsConnectionChanged(connected = true, eqModelKey = "airpods_4_anc")
-        val backend = created.single()
-        assertTrue(backend.lastEnabled)
-        assertEquals(null, backend.lastBypassLoudnessMatchDb)
-        assertTrue(
-            "projectedLoudnessDeltaDb should be updated on reconcile",
-            controller.state.value.projectedLoudnessDeltaDb < 0.0,
+    @Test
+    fun sessionOwnerChangesAndLiveExclusionsReleaseTheAffectedEngine() {
+        val created = mutableListOf<FakeBackend>()
+        val controller = AutoEqController(
+            backendFactory = { FakeBackend(it).also(created::add) },
+            workerDispatcher = Dispatchers.Unconfined,
         )
-
-        // Manual A/B bypass with loudnessMatchedBypass = true (default) passes clamped K-weighted delta
-        controller.toggleBypass()
-        assertFalse(backend.lastEnabled)
-        val expectedMatch = controller.state.value.projectedLoudnessDeltaDb.coerceIn(-12.0, 0.0)
-        assertEquals(expectedMatch, backend.lastBypassLoudnessMatchDb!!, 1e-6)
-
-        // Disabling loudnessMatchedBypass while bypassed clears match to null (exact 0 dB bypass)
-        controller.updateTilt { it.copy(loudnessMatchedBypass = false) }
-        assertFalse(backend.lastEnabled)
-        assertEquals(null, backend.lastBypassLoudnessMatchDb)
-
-        // Re-enabling loudnessMatchedBypass restores matched A/B attenuation
-        controller.updateTilt { it.copy(loudnessMatchedBypass = true) }
-        assertEquals(expectedMatch, backend.lastBypassLoudnessMatchDb!!, 1e-6)
-
-        // Voice call yield must hard-bypass at 0 dB (null loudness match)
-        controller.onPlaybackStateChanged(mediaPlaying = true, inCall = true)
-        assertEquals(null, backend.lastBypassLoudnessMatchDb)
-
-        // Returning from call restores matched A/B while still manually bypassed
-        controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
-        assertEquals(expectedMatch, backend.lastBypassLoudnessMatchDb!!, 1e-6)
-
-        // System bypass (e.g. Find My chime) must hard-bypass at 0 dB
-        controller.setSystemBypass("find_my", true)
-        assertEquals(null, backend.lastBypassLoudnessMatchDb)
-        controller.setSystemBypass("find_my", false)
-        assertEquals(expectedMatch, backend.lastBypassLoudnessMatchDb!!, 1e-6)
-
-        // Full disable releases backend with hard bypass at 0 dB
-        controller.setEnabled(false)
-        assertTrue(backend.released)
-        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+        controller.setEngineMode(EqEngineMode.SESSION)
+        controller.onAirPodsConnectionChanged(true, "airpods_4_anc")
+        controller.onSessionOpened(42, "music.one")
+        controller.setComparingOriginal(true)
+        assertTrue(created.single().lastBypassLoudnessMatchDb!! < 0.0)
+        controller.onSessionOpened(43, "music.two")
+        assertFalse(controller.state.value.comparingOriginal)
+        assertTrue(created.all { it.lastEnabled })
+        controller.setComparingOriginal(true)
+        controller.hydrate(rawJson = """{"bypassedPackages":["music.one"]}""")
+        assertTrue(created.first().released)
+        assertEquals(null, created.first().lastBypassLoudnessMatchDb)
+        assertTrue(created.last().lastEnabled)
+        controller.setComparingOriginal(true)
+        controller.onSessionOpened(43, "music.one")
+        assertTrue(created.last().released)
+        assertEquals(AutoEqEngineStatus.WaitingForPlayer, controller.state.value.engineStatus)
+        controller.setComparingOriginal(true)
+        assertFalse(controller.state.value.comparingOriginal)
     }
 }

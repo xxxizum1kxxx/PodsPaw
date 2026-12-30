@@ -50,6 +50,8 @@ data class AutoEqUiState(
     val enabled: Boolean = true,
     val autoMatch: Boolean = true,
     val bypassed: Boolean = false,
+    /** Screen-scoped audition. Never saved in EqProfileStore or AppSettings. */
+    val comparingOriginal: Boolean = false,
     val inCallBypass: Boolean = false,
     val systemBypassReasons: Set<String> = emptySet(),
     val activeBandCount: Int = GraphicEqProjector.BAND_COUNT,
@@ -95,12 +97,14 @@ data class AutoEqUiState(
             return airPodsConnected
         }
 
-    /** Whether EQ processing is actively shaping audio output right now. */
+    private val processingRequested: Boolean
+        get() = shouldAttachBackend && !bypassed && !inCallBypass && systemBypassReasons.isEmpty()
+
+    val canCompareOriginal: Boolean
+        get() = processingRequested && engineStatus is AutoEqEngineStatus.Active
+
     val isEffectivelyActive: Boolean
-        get() = shouldAttachBackend &&
-            !bypassed &&
-            !inCallBypass &&
-            systemBypassReasons.isEmpty()
+        get() = processingRequested && !comparingOriginal
 }
 
 /**
@@ -202,6 +206,7 @@ class AutoEqController(
             val nextBase = current.copy(
                 enabled = enabled ?: current.enabled,
                 bypassed = bypassed ?: current.bypassed,
+                comparingOriginal = false,
                 autoMatch = autoMatch ?: current.autoMatch,
                 intensityPercent = intensityPercent?.coerceIn(0, 150) ?: current.intensityPercent,
                 engineMode = engineMode ?: current.engineMode,
@@ -360,7 +365,7 @@ class AutoEqController(
     fun setEnabled(enabled: Boolean) {
         val changed = synchronized(lock) {
             if (_state.value.enabled == enabled) return
-            _state.update { it.copy(enabled = enabled) }
+            _state.update { it.copy(enabled = enabled, comparingOriginal = false) }
             true
         }
         if (changed) scheduleReconcile(immediateDisable = !enabled)
@@ -369,15 +374,25 @@ class AutoEqController(
     fun setBypassed(bypassed: Boolean) {
         val changed = synchronized(lock) {
             if (_state.value.bypassed == bypassed) return
-            _state.update { it.copy(bypassed = bypassed) }
+            _state.update { it.copy(bypassed = bypassed, comparingOriginal = false) }
             true
         }
         if (changed) scheduleReconcile(immediateDisable = false)
     }
 
+    /** Compare the unshaped signal only while the EQ screen explicitly requests it. */
+    fun setComparingOriginal(active: Boolean) {
+        synchronized(lock) {
+            val current = _state.value
+            if (current.comparingOriginal == active || (active && !current.canCompareOriginal)) return
+            _state.value = current.copy(comparingOriginal = active)
+        }
+        scheduleReconcile(immediateDisable = false)
+    }
+
     fun toggleBypass() {
         synchronized(lock) {
-            _state.update { it.copy(bypassed = !it.bypassed) }
+            _state.update { it.copy(bypassed = !it.bypassed, comparingOriginal = false) }
         }
         scheduleReconcile(immediateDisable = false)
     }
@@ -391,11 +406,7 @@ class AutoEqController(
         val changed = synchronized(lock) {
             val current = _state.value
             if (current.inCallBypass) return
-            val next = if (active) {
-                current.copy(enabled = true, bypassed = false)
-            } else {
-                current.copy(bypassed = true)
-            }
+            val next = current.copy(enabled = active || current.enabled, bypassed = !active, comparingOriginal = false)
             if (next == current) return
             _state.value = next
             true
@@ -408,11 +419,7 @@ class AutoEqController(
             val current = _state.value
             if (current.inCallBypass) return
             val isOn = current.enabled && !current.bypassed
-            val next = if (isOn) {
-                current.copy(bypassed = true)
-            } else {
-                current.copy(enabled = true, bypassed = false)
-            }
+            val next = current.copy(enabled = true, bypassed = isOn, comparingOriginal = false)
             if (next == current) return
             _state.value = next
             true
@@ -458,7 +465,7 @@ class AutoEqController(
     fun setEngineMode(mode: EqEngineMode) {
         val changed = synchronized(lock) {
             if (_state.value.engineMode == mode) return
-            _state.update { it.copy(engineMode = mode) }
+            _state.update { it.copy(engineMode = mode, comparingOriginal = false) }
             true
         }
         if (changed) scheduleReconcile(immediateDisable = true)
@@ -478,7 +485,11 @@ class AutoEqController(
             selectionChanged = current.modelProfileSelection[resolved.modelKey] != resolved.id
             if (!profileChanged && !selectionChanged) return
             val updatedMap = current.modelProfileSelection + (resolved.modelKey to resolved.id)
-            _state.value = current.copy(activeProfile = resolved, modelProfileSelection = updatedMap)
+            _state.value = current.copy(
+                activeProfile = resolved,
+                modelProfileSelection = updatedMap,
+                comparingOriginal = current.comparingOriginal && !profileChanged,
+            )
         }
         if (profileChanged) {
             scheduleReconcile(immediateDisable = false)
@@ -740,6 +751,7 @@ class AutoEqController(
             }
             if (!preview) profileBeforeDemo = null
             val next = current.copy(
+                comparingOriginal = current.comparingOriginal && connected && !preview && matched == current.activeProfile,
                 airPodsConnected = connected && !preview,
                 connectionStateKnown = true,
                 routedToAirPods = if (connected && !preview) current.routedToAirPods else false,
@@ -759,7 +771,7 @@ class AutoEqController(
         val changed = synchronized(lock) {
             val prev = _state.value
             if (prev.audioRouteKnown && prev.routedToAirPods == routedToAirPods) return
-            _state.value = prev.copy(routedToAirPods = routedToAirPods, audioRouteKnown = true)
+            _state.value = prev.copy(routedToAirPods = routedToAirPods, audioRouteKnown = true, comparingOriginal = false)
             true
         }
         if (changed) {
@@ -771,7 +783,11 @@ class AutoEqController(
         val changed = synchronized(lock) {
             val prev = _state.value
             if (prev.mediaPlaying == mediaPlaying && prev.inCallBypass == inCall) return
-            _state.value = prev.copy(mediaPlaying = mediaPlaying, inCallBypass = inCall)
+            _state.value = prev.copy(
+                mediaPlaying = mediaPlaying,
+                inCallBypass = inCall,
+                comparingOriginal = prev.comparingOriginal && !inCall,
+            )
             true
         }
         // Immediate bypass the millisecond a call/VoIP session activates
@@ -780,29 +796,34 @@ class AutoEqController(
 
     fun onSessionOpened(sessionId: Int, packageName: String? = null) {
         if (sessionId <= 0) return
-        val added = synchronized(lock) {
-            if (!packageName.isNullOrBlank()) {
-                val pkg = packageName.trim()
-                if (pkg == "com.podspaw" || pkg in _state.value.bypassedPackages) {
-                    return
-                }
-                openSessionPackages[sessionId] = pkg
-            }
-            openSessions.add(sessionId)
+        val changed = synchronized(lock) {
+            val pkg = packageName?.trim()?.takeIf(String::isNotBlank)
+            val differentOwner = pkg != null && openSessionPackages.put(sessionId, pkg) != pkg
+            (openSessions.add(sessionId) || differentOwner).also { if (it) cancelSessionComparisonLocked() }
         }
-        if (added) {
-            scheduleReconcile(immediateDisable = false)
-        }
+        if (changed) scheduleReconcile(immediateDisable = false)
     }
 
     fun onSessionClosed(sessionId: Int) {
         if (sessionId <= 0) return
         val removed = synchronized(lock) {
             openSessionPackages.remove(sessionId)
-            openSessions.remove(sessionId)
+            openSessions.remove(sessionId).also { if (it) cancelSessionComparisonLocked() }
         }
         if (removed) {
             scheduleReconcile(immediateDisable = true)
+        }
+    }
+
+    private fun eligibleSessionsLocked(state: AutoEqUiState): Set<Int> =
+        openSessions.filterTo(mutableSetOf()) { id ->
+            val pkg = openSessionPackages[id]
+            pkg != "com.podspaw" && pkg !in state.bypassedPackages
+        }
+
+    private fun cancelSessionComparisonLocked() {
+        if (_state.value.engineMode == EqEngineMode.SESSION && _state.value.comparingOriginal) {
+            _state.update { it.copy(comparingOriginal = false) }
         }
     }
 
@@ -811,7 +832,7 @@ class AutoEqController(
             val prev = _state.value.systemBypassReasons
             val next = if (active) prev + reason else prev - reason
             if (prev == next) return
-            _state.update { it.copy(systemBypassReasons = next) }
+            _state.update { it.copy(systemBypassReasons = next, comparingOriginal = false) }
             true
         }
         if (changed) scheduleReconcile(immediateDisable = active)
@@ -827,6 +848,7 @@ class AutoEqController(
     fun retryEngine() {
         DynamicsEqEngine.clearCachedBandCount()
         val shouldLaunch = synchronized(lock) {
+            _state.update { it.copy(comparingOriginal = false) }
             pendingReleaseAll = false
             pendingRetryRelease = true
             pendingReconcile = true
@@ -843,6 +865,10 @@ class AutoEqController(
 
     private fun onBackendHealthChanged() {
         val shouldLaunch = synchronized(lock) {
+            if (_state.value.comparingOriginal) {
+                _state.update { it.copy(comparingOriginal = false) }
+                pendingReconcile = true
+            }
             pendingHealthCheck = true
             if (workerRunning) {
                 false
@@ -871,6 +897,7 @@ class AutoEqController(
 
     private fun scheduleReleaseAll() {
         val shouldLaunch = synchronized(lock) {
+            _state.update { it.copy(comparingOriginal = false) }
             pendingRetryRelease = false
             pendingReconcile = false
             pendingImmediateDisable = false
@@ -940,14 +967,14 @@ class AutoEqController(
                         immediateDisable = pendingImmediateDisable
                         pendingImmediateDisable = false
                         snapshot = _state.value
-                        sessionsSnapshot = openSessions.toSet()
+                        sessionsSnapshot = eligibleSessionsLocked(snapshot)
                     }
                     pendingHealthCheck -> {
                         pendingHealthCheck = false
                         action = WorkerAction.HEALTH_CHECK
                         immediateDisable = false
                         snapshot = _state.value
-                        sessionsSnapshot = openSessions.toSet()
+                        sessionsSnapshot = eligibleSessionsLocked(snapshot)
                     }
                     else -> return
                 }
@@ -1045,12 +1072,7 @@ class AutoEqController(
         }
 
         if (projected != null) {
-            val useLoudnessMatchedBypass = !shouldApply &&
-                s.bypassed &&
-                s.shouldAttachBackend &&
-                !s.inCallBypass &&
-                s.systemBypassReasons.isEmpty() &&
-                s.tilt.loudnessMatchedBypass
+            val matchPreview = s.comparingOriginal && s.canCompareOriginal && s.tilt.loudnessMatchedBypass
             for (id in targetSessions) {
                 if (shouldApply) {
                     val backend = backends.getOrPut(id) {
@@ -1064,7 +1086,7 @@ class AutoEqController(
                     val backend = backends[id] ?: continue
                     if (immediateDisable || s.inCallBypass || s.systemBypassReasons.isNotEmpty()) {
                         backend.applyImmediate(projected, false)
-                    } else if (useLoudnessMatchedBypass) {
+                    } else if (matchPreview && backend.health == EqBackendHealth.ACTIVE_127_BAND) {
                         val matchedDb = projected.kWeightedLoudnessDeltaDb.coerceIn(-12.0, 0.0)
                         backend.apply(projected, false, matchedDb)
                     } else {
