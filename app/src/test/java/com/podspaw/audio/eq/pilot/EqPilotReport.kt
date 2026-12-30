@@ -76,12 +76,14 @@ internal object EqPilotReport {
         table("Candidate/Strict dB/Pink LU/160 − 500 Hz/3.2–4.5 kHz/Original dB/Original LU", drafts.map { draft ->
             val p = projections.getValue(draft.id)
             val old = CatalogSnapshot.all.firstOrNull { it.id == model.id && it.revision == draft.historic }
-            val presence = EvaluationGrid.indices(3200..4500).map { curves.getValue(draft.id)[it] }.average()
+            val presence = p.centerFrequenciesHz.indices.filter { p.centerFrequenciesHz[it] in 3200.0..4500.0 }
+                .map { p.bandGainsDb[it] }.average()
             listOf(draft.id, p.strictPreampDb.fmt(), p.kWeightedLoudnessDeltaDb.fmt(),
                 (p.interpolateDb(160.0) - p.interpolateDb(500.0)).fmt(), presence.fmt(), old?.defaultDb.fmt(), old?.pinkLu.fmt())
         })
         appendLine("<small>48 kHz, 127 centers. Main fb5b394, first d3aa6d2, latest d3fdc85. " +
-            "13e446c has the same neutral settings as latest. Original columns retain each historical policy.</small>")
+            "13e446c matches latest at zero presence. See presence.tsv for nonzero settings. " +
+            "Original columns retain each historical policy.</small>")
         if (scenario != null) {
             val residuals = curves.mapValues { EqResidual(scenario, it.value) }
             appendLine("<h3>Residual against the fixed reference</h3>")
@@ -138,7 +140,7 @@ internal object EqPilotReport {
             listOf(it.window.toString(), it.requestDb.fmt(), it.reason)
         })
         appendLine("</details><p>")
-        for (file in listOf("catalog.json", "digital.tsv", "projections.tsv", "metrics.tsv", "decisions.tsv", "folds.tsv")) {
+        for (file in listOf("catalog.json", "digital.tsv", "projections.tsv", "metrics.tsv", "decisions.tsv", "folds.tsv", "presence.tsv")) {
             append("""<a href="$key/$file">$file</a>""")
         }
         appendLine("</p><p>Editable APO files for personal review with tone controls neutral</p>")

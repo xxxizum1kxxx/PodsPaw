@@ -148,6 +148,7 @@ internal object EqCatalogGenerator {
             output["$key/catalog.json"] = json.encodeToString(catalog) + "\n"
             output["$key/projections.tsv"] = projections(pilot)
             output["$key/digital.tsv"] = digital(pilot)
+            output["$key/presence.tsv"] = presence(pilot)
             output["$key/metrics.tsv"] = metrics(pilot)
             output["$key/decisions.tsv"] = decisions(pilot)
             output["$key/folds.tsv"] = folds(pilot)
@@ -178,6 +179,22 @@ internal object EqCatalogGenerator {
             for (i in projection.bandGainsDb.indices) {
                 row(draft.id, rate, projection.centerFrequenciesHz[i], projection.bandGainsDb[i],
                     projection.strictPreampDb, projection.kWeightedLoudnessDeltaDb)
+            }
+        }
+    }
+
+    private fun presence(pilot: Pilot) = buildString {
+        row("revision", "requested_db", "applied_db", "center_hz", "q", "strict_db", "pink_lu", "mean_3200_4500_db")
+        val controls = pilot.drafts.single { it.id == "latest" }.bands
+        for ((revision, center, q) in listOf(Triple("13e446c", 2800.0, 0.90), Triple("d3fdc85", 2600.0, 0.75))) {
+            val limit = if (revision == "13e446c") 3.0 else 4.5
+            for (requested in listOf(-4.5, -3.0, 0.0, 3.0, 4.5)) {
+                val gain = requested.coerceIn(-limit, limit)
+                val bell = PeqBand(freqHz = center, gainDb = gain, q = q)
+                val p = GraphicEqProjector.project(pilot.model.copy(bands = controls + bell))
+                val mean = p.centerFrequenciesHz.indices.filter { p.centerFrequenciesHz[it] in 3200.0..4500.0 }
+                    .map { p.bandGainsDb[it] }.average()
+                row(revision, requested, gain, center, q, p.strictPreampDb, p.kWeightedLoudnessDeltaDb, mean)
             }
         }
     }

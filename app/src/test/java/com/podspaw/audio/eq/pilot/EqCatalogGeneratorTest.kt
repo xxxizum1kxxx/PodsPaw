@@ -69,9 +69,32 @@ class EqCatalogGeneratorTest {
                     }
                 }
             }
+            val presence = first.getValue("$key/presence.tsv").trim().lines().drop(1).map { it.split('\t') }
+            assertEquals(presence[2].drop(5), presence[7].drop(5))
+            assertFalse(presence[3].drop(5) == presence[8].drop(5))
+            assertEquals("3.00000000", presence[4][2])
+            assertEquals("4.50000000", presence[9][2])
             val metrics = first.getValue("$key/metrics.tsv").trim().lines()
             if (key == "pro3") assertEquals(1, metrics.size)
             else assertTrue(metrics.any { it.startsWith("ap4anc-resonance") })
+        }
+    }
+
+    @Test
+    fun historicalAnchorsUseTheOriginal127CenterMeanAndLogSpotChecks() {
+        val expected = mapOf(
+            "pro3_jm1_tilt" to listOf(-2.75 to -0.95, -1.81 to -1.02, -3.45 to -1.66),
+            "ap4_jm1_tilt" to listOf(-1.26 to 5.88, -1.27 to 0.92, -3.42 to 0.56),
+        )
+        for ((id, anchors) in expected) {
+            val model = BuiltInEqCatalog.byId(id)!!
+            EqCatalogGenerator.history.values.forEachIndexed { index, revision ->
+                val p = Draft("test", "historical", emptyList(), historic = revision).project(model)
+                val mean = p.centerFrequenciesHz.indices.filter { p.centerFrequenciesHz[it] in 3200.0..4500.0 }
+                    .map { p.bandGainsDb[it] }.average()
+                assertEquals(anchors[index].first, p.interpolateDb(160.0) - p.interpolateDb(500.0), 0.006)
+                assertEquals(anchors[index].second, mean, 0.006)
+            }
         }
     }
 
