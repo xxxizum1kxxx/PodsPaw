@@ -116,6 +116,17 @@ data class AutoEqUiState(
     val canCompareOriginal: Boolean
         get() = processingRequested && engineStatus is AutoEqEngineStatus.Active
 
+    /** Null means the processor should be fully off when auditioning flat. */
+    internal fun comparisonPreampDb(
+        preampDb: Double = projectedPreampDb,
+        estimatedDeltaDb: Double = projectedLoudnessDeltaDb,
+    ): Double? = when {
+        !canCompareOriginal -> null
+        comparison == EqComparison.PREAMP_ONLY -> preampDb
+        comparison == EqComparison.ORIGINAL && tilt.loudnessMatchedBypass -> estimatedDeltaDb.coerceIn(-12.0, 0.0)
+        else -> null
+    }
+
     val isEffectivelyActive: Boolean
         get() = processingRequested && !comparingOriginal
 }
@@ -1105,7 +1116,6 @@ class AutoEqController(
             backend.release()
         }
 
-        val comparison = s.comparison.takeIf { s.canCompareOriginal }
         var displayed: GraphicEqProjector.ProjectedEq? = null
         var displayRate = 48000
         var displayingLegacy = false
@@ -1125,11 +1135,10 @@ class AutoEqController(
                 shouldApply -> backend.apply(projected, true, null)
                 immediateDisable || s.inCallBypass || s.systemBypassReasons.isNotEmpty() ->
                     backend.applyImmediate(projected, false)
-                !legacy && comparison == EqComparison.PREAMP_ONLY ->
-                    backend.apply(projected, false, projected.preampDb)
-                !legacy && comparison == EqComparison.ORIGINAL && s.tilt.loudnessMatchedBypass ->
-                    backend.apply(projected, false, projected.kWeightedLoudnessDeltaDb.coerceIn(-12.0, 0.0))
-                else -> backend.apply(projected, false, null)
+                else -> backend.apply(
+                    projected, false,
+                    if (legacy) null else s.comparisonPreampDb(projected.preampDb, projected.kWeightedLoudnessDeltaDb),
+                )
             }
             if (backend.health != health) continue // The callback schedules a fresh projection.
             // Mixed sessions use their own gains. Report the least capable active path.

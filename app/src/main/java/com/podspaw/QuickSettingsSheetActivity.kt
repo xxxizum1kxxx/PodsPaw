@@ -51,6 +51,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
@@ -273,37 +274,13 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                                     }
                                 }
                                 QuickListeningModes(state)
-                                val isEqOn = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = eqState.activeProfile.localizedFriendlyName(),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                        if (eqState.inCallBypass) {
-                                            Text(
-                                                text = stringResource(R.string.eq_status_yielded_call),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = scheme.onSurfaceVariant,
-                                            )
-                                        }
+                                QuickEqRow(eqState) { enabled ->
+                                    PodsRepository.autoEq.setQuickEnabled(enabled)
+                                    AppSettings.set(AppSettings.autoEqBypassed, !enabled)
+                                    if (enabled && PodsRepository.autoEq.state.value.enabled) {
+                                        AppSettings.set(AppSettings.autoEqEnabled, true)
                                     }
-                                    Switch(
-                                        checked = isEqOn,
-                                        enabled = !eqState.inCallBypass,
-                                        onCheckedChange = { enabled ->
-                                            PodsRepository.autoEq.setQuickEnabled(enabled)
-                                            AppSettings.set(AppSettings.autoEqBypassed, !enabled)
-                                            if (enabled && PodsRepository.autoEq.state.value.enabled) {
-                                                AppSettings.set(AppSettings.autoEqEnabled, true)
-                                            }
-                                            PodsRepository.notifySettingsChanged()
-                                        },
-                                    )
+                                    PodsRepository.notifySettingsChanged()
                                 }
                                 if (state.isConnected && com.podspaw.protocol.Capability.CONVERSATION_AWARENESS in state.model.capabilities) {
                                     Spacer(Modifier.height(6.dp))
@@ -330,6 +307,39 @@ class QuickSettingsSheetActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun QuickEqRow(eqState: AutoEqUiState, onSetEnabled: (Boolean) -> Unit) {
+    val isEqOn = eqState.enabled && !eqState.bypassed && !eqState.inCallBypass
+    val status = when {
+        eqState.inCallBypass -> R.string.eq_status_yielded_call
+        isEqOn && eqState.autoMatchOnHold -> R.string.eq_hold_short
+        eqState.comparingOriginal -> R.string.eq_comparing
+        else -> null
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = eqState.activeProfile.localizedFriendlyName(),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (status != null) {
+                Text(
+                    text = stringResource(status),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Switch(checked = isEqOn, enabled = !eqState.inCallBypass, onCheckedChange = onSetEnabled)
     }
 }
 

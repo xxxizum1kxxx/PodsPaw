@@ -74,14 +74,20 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.symbols.YoinSymbols
 import com.podspaw.R
 import com.podspaw.audio.engine.AutoEqEngineStatus
 import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.audio.engine.EqComparison
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.audio.engine.EqUndoAction
 import com.podspaw.audio.eq.AutoEqParser
@@ -89,6 +95,7 @@ import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.BuiltInProfileOverride
 import com.podspaw.audio.eq.FilterType
+import com.podspaw.audio.eq.factoryReference
 import com.podspaw.audio.eq.PeqBand
 import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.core.settings.AppSettings
@@ -96,6 +103,7 @@ import com.podspaw.data.PodsRepository
 import com.podspaw.data.PodsUiState
 import com.podspaw.ui.components.HardwareSliderScope
 import com.podspaw.protocol.HardwareCustomEq
+import com.podspaw.protocol.ListeningMode
 import com.podspaw.ui.components.CalmSectionLabel
 import com.podspaw.ui.components.GroupedActionRow
 import com.podspaw.ui.components.GroupedRowGap
@@ -133,9 +141,11 @@ import com.podspaw.ui.theme.nestedControlContainerColor
 import com.podspaw.ui.theme.podsIsDark
 import com.podspaw.ui.theme.rememberRichHaptics
 import com.podspaw.ui.theme.withTabularFigures
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -156,6 +166,17 @@ internal data class EqHeroSlice(
     val enabled: Boolean,
     val bypassed: Boolean,
     val isEffectivelyActive: Boolean,
+    val autoMatchOnHold: Boolean,
+    val manualForConnection: Boolean,
+    val referenceMatchesDevice: Boolean,
+    val canCompareOriginal: Boolean,
+    val comparison: EqComparison?,
+    val comparisonPreampDb: Double?,
+    val isModified: Boolean,
+    val activeBandCount: Int,
+    val projectedSampleRateHz: Int,
+    val projectedStrictPreampDb: Double,
+    val usingSmartHeadroom: Boolean,
     val engineStatus: AutoEqEngineStatus,
     val engineMode: EqEngineMode,
     val activeProfile: AutoEqProfile,
@@ -168,6 +189,7 @@ internal data class EqHeroSlice(
 @Immutable
 internal data class TargetCurveSlice(
     val activeProfile: AutoEqProfile,
+    val autoMatchOnHold: Boolean,
     val builtInOverrides: Map<String, BuiltInProfileOverride>,
     val customProfiles: List<AutoEqProfile>,
 )
@@ -183,6 +205,7 @@ internal data class PersonalTiltSlice(
 @Immutable
 internal data class IntensityAndEngineSlice(
     val intensityPercent: Int,
+    val autoMatch: Boolean,
     val smartHeadroom: Boolean,
     val loudnessMatchedBypass: Boolean,
     val engineMode: EqEngineMode,
@@ -203,10 +226,25 @@ internal data class HardwareEqSlice(
 
 internal fun PodsUiState.toEqModelKey(): String = model.eqModelKey
 
+internal fun PodsUiState.hasReportedEqAnc(): Boolean =
+    listeningSync.modeKnown && listeningSync.pendingMode == null && listeningSync.modeIssue == null &&
+        listeningMode == ListeningMode.ANC
+
 internal fun AutoEqUiState.toEqHeroSlice(): EqHeroSlice = EqHeroSlice(
     enabled = enabled,
     bypassed = bypassed,
     isEffectivelyActive = isEffectivelyActive,
+    autoMatchOnHold = autoMatchOnHold,
+    manualForConnection = autoMatch && manualForConnection,
+    referenceMatchesDevice = activeProfile.modelKey == matchedModelKey,
+    canCompareOriginal = canCompareOriginal,
+    comparison = comparison,
+    comparisonPreampDb = comparisonPreampDb(),
+    isModified = isActiveBuiltInModified,
+    activeBandCount = activeBandCount,
+    projectedSampleRateHz = projectedSampleRateHz,
+    projectedStrictPreampDb = projectedStrictPreampDb,
+    usingSmartHeadroom = usingSmartHeadroom,
     engineStatus = engineStatus,
     engineMode = engineMode,
     activeProfile = activeProfile,
@@ -218,6 +256,7 @@ internal fun AutoEqUiState.toEqHeroSlice(): EqHeroSlice = EqHeroSlice(
 
 internal fun AutoEqUiState.toTargetCurveSlice(): TargetCurveSlice = TargetCurveSlice(
     activeProfile = activeProfile,
+    autoMatchOnHold = autoMatchOnHold,
     builtInOverrides = builtInOverrides,
     customProfiles = customProfiles,
 )
@@ -231,6 +270,7 @@ internal fun AutoEqUiState.toPersonalTiltSlice(): PersonalTiltSlice = PersonalTi
 
 internal fun AutoEqUiState.toIntensityAndEngineSlice(): IntensityAndEngineSlice = IntensityAndEngineSlice(
     intensityPercent = intensityPercent,
+    autoMatch = autoMatch,
     smartHeadroom = tilt.smartHeadroom,
     loudnessMatchedBypass = tilt.loudnessMatchedBypass,
     engineMode = engineMode,
@@ -303,8 +343,24 @@ fun AutoEqScreen() {
         }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { flushCoalescedPersist() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, previewOverride != null) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) PodsRepository.autoEq.setComparison(null)
+        }
+        if (previewOverride == null) lifecycle.addObserver(observer)
+        onDispose {
+            if (previewOverride == null) {
+                lifecycle.removeObserver(observer)
+                PodsRepository.autoEq.setComparison(null)
+            }
+            flushCoalescedPersist()
+        }
+    }
+    LaunchedEffect(isProMode) {
+        if (previewOverride == null && !isProMode &&
+            PodsRepository.autoEq.state.value.comparison == EqComparison.PREAMP_ONLY
+        ) PodsRepository.autoEq.setComparison(null)
     }
 
     val copiedLabel = stringResource(R.string.eq_copied)
@@ -414,16 +470,21 @@ fun AutoEqScreen() {
 
     val onExportApo: () -> Unit = {
         val currentEq = PodsRepository.autoEq.state.value
-        val text = AutoEqParser.export(
-            profile = currentEq.activeProfile,
-            preampDb = currentEq.projectedPreampDb,
-            tilt = currentEq.tilt,
-            intensityPercent = currentEq.intensityPercent,
-        )
-        val cm = context.getSystemService(ClipboardManager::class.java)
-        cm?.setPrimaryClip(ClipData.newPlainText("PodsPaw Auto-EQ", text))
-        richHaptics.liftOff()
-        toast(copiedLabel)
+        persistScope.launch {
+            val text = withContext(Dispatchers.Default) {
+                AutoEqParser.export(
+                    profile = currentEq.activeProfile,
+                    preampDb = currentEq.projectedPreampDb,
+                    tilt = currentEq.tilt,
+                    intensityPercent = currentEq.intensityPercent,
+                    sampleRateHz = currentEq.projectedSampleRateHz,
+                )
+            }
+            val cm = context.getSystemService(ClipboardManager::class.java) ?: return@launch
+            cm.setPrimaryClip(ClipData.newPlainText("PodsPaw Auto-EQ", text))
+            richHaptics.liftOff()
+            toast(copiedLabel)
+        }
     }
 
     if (wc == WidthClass.Expanded || shortWindow) {
@@ -961,19 +1022,17 @@ private fun EqHeroCard(
 ) {
     val eqSlice = rememberAutoEqSlice(AutoEqUiState::toEqHeroSlice)
     var showRaw by rememberSaveable { mutableStateOf(true) }
-    var showTarget by rememberSaveable { mutableStateOf(true) }
+    var showTarget by rememberSaveable { mutableStateOf(false) }
+    var showResult by rememberSaveable { mutableStateOf(false) }
+    val ancOn = rememberPodsSlice(PodsUiState::hasReportedEqAnc)
 
     val scheme = MaterialTheme.colorScheme
     val status = eqSlice.engineStatus
     val isProcessing = eqSlice.isEffectivelyActive &&
         (status is AutoEqEngineStatus.Active || status is AutoEqEngineStatus.DegradedLegacyFallback)
     val curveColors = rememberFrCurveColors(isProcessing)
-    val hasRaw = eqSlice.activeProfile.rawResponsePointsDb.size >= 2
-    val hasTarget = eqSlice.activeProfile.targetResponsePointsDb.size >= 2
-    val effectiveShowRaw = isProMode && showRaw && hasRaw
-    val effectiveShowTarget = isProMode && showTarget && hasTarget
-    val effectiveShowResult = hasRaw
-    val effectiveShowDelta = true
+    val reference = eqSlice.activeProfile.factoryReference
+    val canPlotReference = isProMode && eqSlice.referenceMatchesDevice && reference?.supportsLayers(ancOn) == true
     val headerTitle = if (eqSlice.activeProfile.isBuiltIn) {
         "${eqSlice.activeProfile.modelDisplayName} (${eqSlice.activeProfile.localizedFriendlyName()})"
     } else {
@@ -1008,6 +1067,8 @@ private fun EqHeroCard(
     }
 
     val badgeLabel = when {
+        eqSlice.comparison != null -> stringResource(R.string.eq_comparing)
+        eqSlice.enabled && !eqSlice.bypassed && eqSlice.autoMatchOnHold -> stringResource(R.string.eq_hold_short)
         status is AutoEqEngineStatus.EngineFailed -> stringResource(R.string.eq_badge_error)
         status is AutoEqEngineStatus.DegradedLegacyFallback && eqSlice.isEffectivelyActive ->
             stringResource(R.string.eq_badge_degraded)
@@ -1038,6 +1099,8 @@ private fun EqHeroCard(
 
     val dark = LocalPageBackdrop.current?.dark ?: podsIsDark()
     val heroGap = if (compact) 8.dp else 12.dp
+    val axisWidth = rememberTextMeasurer().measure("0 dB", MaterialTheme.typography.labelSmall).size.width
+    val axisInset = with(LocalDensity.current) { axisWidth.toDp() + 8.dp }
     Surface(
         modifier = Modifier.fillMaxWidth().seamGraphic(),
         shape = ContinuousRoundedCornerShape(if (compact) 24.dp else 28.dp),
@@ -1083,44 +1146,23 @@ private fun EqHeroCard(
                             shrinkTowards = Alignment.Top,
                         ) + fadeOut(YoinMotion.fastEffectsSpec()),
                     ) {
-                        val displayPreamp = if (kotlin.math.abs(eqSlice.projectedPreampDb) < 0.05) {
-                            0.0
-                        } else {
-                            eqSlice.projectedPreampDb
-                        }
-                        val displayLoudness = if (kotlin.math.abs(eqSlice.projectedLoudnessDeltaDb) < 0.05) {
-                            0.0
-                        } else {
-                            eqSlice.projectedLoudnessDeltaDb
-                        }
-                        Row(
-                            modifier = Modifier.heightIn(min = 18.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${stringResource(R.string.eq_preamp)} ${String.format(Locale.US, "%.1f dB", displayPreamp)}",
-                                style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = "${stringResource(R.string.eq_loudness)} ${String.format(Locale.US, "%+.1f LU", displayLoudness)}",
-                                style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        Text(
+                            text = stringResource(
+                                R.string.eq_projection_level,
+                                stringResource(R.string.eq_preamp),
+                                displayGain(eqSlice.projectedPreampDb),
+                                stringResource(R.string.eq_loudness),
+                                displayGain(eqSlice.projectedLoudnessDeltaDb),
+                            ),
+                            style = MaterialTheme.typography.bodySmall.withTabularFigures(),
+                            color = scheme.onSurfaceVariant,
+                        )
                     }
                 }
                 Surface(
                     shape = CircleShape,
                     color = badgeContainerColor,
-                    modifier = Modifier.clip(CircleShape).clickable { onToggleBypass() },
+                    modifier = Modifier.clip(CircleShape).clickable(onClickLabel = stringResource(R.string.eq_toggle_bypass)) { onToggleBypass() },
                 ) {
                     Text(
                         text = badgeLabel,
@@ -1132,6 +1174,11 @@ private fun EqHeroCard(
                 }
             }
 
+            if (eqSlice.enabled && !eqSlice.bypassed && eqSlice.autoMatchOnHold) {
+                EqHint(stringResource(R.string.eq_hold_message))
+            } else if (eqSlice.manualForConnection) {
+                EqHint(stringResource(R.string.eq_manual_connection))
+            }
             EqInlineStatusBanner(
                 status = status,
                 engineMode = eqSlice.engineMode,
@@ -1148,20 +1195,21 @@ private fun EqHeroCard(
                     .height(if (compact) 142.dp else 192.dp)
                     .clip(ContinuousRoundedCornerShape(20.dp))
                     .background(if (dark) scheme.surfaceContainerLow else scheme.surfaceContainer)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(8.dp)
+                    .padding(start = axisInset),
             ) {
                 FrCurveCanvas(
                     bands = eqSlice.activeProfile.bands,
                     intensityPercent = eqSlice.intensityPercent,
-                    preampDb = eqSlice.projectedPreampDb,
                     tilt = eqSlice.tilt,
                     couplingClass = eqSlice.activeProfile.couplingClass,
-                    rawResponsePointsDb = eqSlice.activeProfile.rawResponsePointsDb,
-                    targetResponsePointsDb = eqSlice.activeProfile.targetResponsePointsDb,
-                    showRaw = effectiveShowRaw,
-                    showTarget = effectiveShowTarget,
-                    showDelta = effectiveShowDelta,
-                    showResult = effectiveShowResult,
+                    sampleRateHz = eqSlice.projectedSampleRateHz,
+                    referenceMaxHz = reference?.lastSupportedHz ?: 0.0,
+                    rawResponsePointsDb = if (canPlotReference) eqSlice.activeProfile.rawResponsePointsDb else emptyList(),
+                    targetResponsePointsDb = if (canPlotReference) eqSlice.activeProfile.targetResponsePointsDb else emptyList(),
+                    showRaw = canPlotReference && showRaw,
+                    showTarget = canPlotReference && showTarget,
+                    showResult = canPlotReference && showResult,
                     showNodes = isProMode,
                     compact = compact,
                     selectedBandIndex = if (isProMode) selectedBandIndex else null,
@@ -1178,11 +1226,12 @@ private fun EqHeroCard(
             LogFrequencyAxisLabels(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
+                    .padding(horizontal = 8.dp)
+                    .padding(start = axisInset),
             )
 
             AnimatedVisibility(
-                visible = isProMode && (hasRaw || hasTarget),
+                visible = canPlotReference,
                 enter = expandVertically(
                     animationSpec = YoinMotion.smoothSpatialNoBounceSpec(),
                     expandFrom = Alignment.Top,
@@ -1205,17 +1254,26 @@ private fun EqHeroCard(
                         swatchColor = curveColors.raw,
                         selected = showRaw,
                         onClick = { showRaw = !showRaw },
-                        available = hasRaw,
+                        available = canPlotReference,
                     )
                     LayerChip(
                         label = stringResource(R.string.eq_layer_target_curve),
                         swatchColor = curveColors.target,
                         selected = showTarget,
                         onClick = { showTarget = !showTarget },
-                        available = hasTarget,
+                        available = canPlotReference,
+                    )
+                    LayerChip(
+                        label = stringResource(R.string.eq_layer_estimate),
+                        swatchColor = curveColors.result,
+                        selected = showResult,
+                        onClick = { showResult = !showResult },
+                        available = canPlotReference,
                     )
                 }
             }
+            if (eqSlice.canCompareOriginal) EqComparisonControls(eqSlice, isProMode)
+            if (isProMode) EqProjectionDetails(eqSlice, canPlotReference)
         }
     }
 }
@@ -1423,6 +1481,14 @@ private fun LayerChip(
     }
 }
 
+internal fun TargetCurveSlice.selectableProfiles(modelKey: String, pro: Boolean): List<AutoEqProfile> {
+    // Resolve the latest override and recompute gain in the controller at click time.
+    val legacy = if (modelKey == "airpods_open" && pro) {
+        BuiltInEqCatalog.forModel("airpods_4_anc").filter { it.id in builtInOverrides }
+    } else emptyList()
+    return BuiltInEqCatalog.forModel(modelKey) + legacy + customProfiles
+}
+
 @Composable
 private fun TargetCurveCarousel(
     isProMode: Boolean,
@@ -1432,11 +1498,8 @@ private fun TargetCurveCarousel(
 ) {
     val modelKey = rememberPodsSlice(PodsUiState::toEqModelKey)
     val curveSlice = rememberAutoEqSlice(AutoEqUiState::toTargetCurveSlice)
-    val profiles = remember(modelKey, curveSlice.builtInOverrides, curveSlice.customProfiles) {
-        BuiltInEqCatalog.forModel(modelKey).map { factory ->
-            val override = curveSlice.builtInOverrides[factory.id]
-            if (override != null) factory.copy(bands = override.bands, preampDb = override.preampDb) else factory
-        } + curveSlice.customProfiles
+    val profiles = remember(modelKey, curveSlice.builtInOverrides, curveSlice.customProfiles, isProMode) {
+        curveSlice.selectableProfiles(modelKey, isProMode)
     }
     val haptic = LocalHapticFeedback.current
     val scheme = MaterialTheme.colorScheme
@@ -1455,7 +1518,7 @@ private fun TargetCurveCarousel(
                 modifier = Modifier.padding(start = 8.dp),
             )
             AnimatedVisibility(
-                visible = isProMode && curveSlice.activeProfile.isBuiltIn,
+                visible = isProMode && !curveSlice.autoMatchOnHold && curveSlice.activeProfile.isBuiltIn,
                 enter = fadeIn(YoinMotion.fastEffectsSpec()) + expandHorizontally(YoinMotion.fastEffectsSpec()),
                 exit = fadeOut(YoinMotion.fastEffectsSpec()) + shrinkHorizontally(YoinMotion.fastEffectsSpec()),
             ) {
@@ -1492,11 +1555,12 @@ private fun TargetCurveCarousel(
             contentPadding = PaddingValues(horizontal = 2.dp),
         ) {
             items(profiles, key = { it.id }) { profile ->
-                val selected = profile.id == curveSlice.activeProfile.id
-                val chipLabel = if (profile.isBuiltIn) {
-                    profile.targetCurve.localizedSimpleName()
-                } else {
-                    profile.name
+                val selected = !curveSlice.autoMatchOnHold && profile.id == curveSlice.activeProfile.id
+                val chipLabel = when {
+                    !profile.isBuiltIn -> profile.name
+                    profile.modelKey != modelKey ->
+                        stringResource(R.string.eq_legacy_anc_edit, profile.targetCurve.localizedSimpleName())
+                    else -> profile.targetCurve.localizedSimpleName()
                 }
                 val contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
                 Surface(
@@ -1589,6 +1653,10 @@ private fun PersonalTiltCard(
     modifier: Modifier = Modifier,
 ) {
     val tilt = rememberAutoEqSlice(AutoEqUiState::toPersonalTiltSlice)
+    // Preserve an older out-of-range setting and never change the range during a drag.
+    val presenceRange = remember(isProMode) {
+        if (isProMode || kotlin.math.abs(tilt.presenceGainDb) > 3f) -4.5f..4.5f else -3f..3f
+    }
     val warmth = if (kotlin.math.abs(tilt.spectralTiltDbPerOct) < 0.005f) 0f else -tilt.spectralTiltDbPerOct
     Column(modifier = modifier) {
         CalmSectionLabel(stringResource(R.string.eq_tilt_section))
@@ -1613,7 +1681,7 @@ private fun PersonalTiltCard(
                 ),
                 valueLabel = String.format(Locale.US, "%+.1f dB", tilt.presenceGainDb),
                 value = tilt.presenceGainDb,
-                valueRange = -4.5f..4.5f,
+                valueRange = presenceRange,
                 onValueChange = { v ->
                     val snapped = if (kotlin.math.abs(v) < 0.2f) 0f else v
                     PodsRepository.autoEq.updateTilt(persistNow = false) { it.copy(presenceGainDb = snapped) }
@@ -1667,7 +1735,7 @@ private fun IntensityAndEngineCard(
             )
         }
     }
-    val totalRows = if (isProMode) 4 else 1
+    val totalRows = if (isProMode) 5 else 1
     Column(modifier = modifier) {
         val labelFadeSpec = YoinMotion.fastEffectsSpec<Float>()
         AnimatedContent(
@@ -1723,7 +1791,7 @@ private fun IntensityAndEngineCard(
                     onCheckedChange = { v ->
                         PodsRepository.autoEq.updateTilt { it.copy(smartHeadroom = v) }
                     },
-                    shape = groupedRowShape(1, 4),
+                    shape = groupedRowShape(1, 5),
                 )
                 GroupedSwitchRow(
                     title = stringResource(R.string.eq_loudness_matched_bypass),
@@ -1732,7 +1800,7 @@ private fun IntensityAndEngineCard(
                     onCheckedChange = { v ->
                         PodsRepository.autoEq.updateTilt { it.copy(loudnessMatchedBypass = v) }
                     },
-                    shape = groupedRowShape(2, 4),
+                    shape = groupedRowShape(2, 5),
                 )
                 GroupedSegmentedRow(
                     title = stringResource(R.string.eq_engine_mode),
@@ -1747,7 +1815,17 @@ private fun IntensityAndEngineCard(
                         PodsRepository.autoEq.setEngineMode(mode)
                         AppSettings.set(AppSettings.autoEqEngineMode, mode.key)
                     },
-                    shape = groupedRowShape(3, 4),
+                    shape = groupedRowShape(3, 5),
+                )
+                GroupedSwitchRow(
+                    title = stringResource(R.string.eq_auto_match),
+                    subtitle = stringResource(R.string.eq_auto_match_sub),
+                    checked = slice.autoMatch,
+                    onCheckedChange = { value ->
+                        PodsRepository.autoEq.setAutoMatch(value)
+                        PodsRepository.notifySettingsChanged()
+                    },
+                    shape = groupedRowShape(4, 5),
                 )
             }
         }

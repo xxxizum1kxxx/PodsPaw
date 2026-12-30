@@ -89,6 +89,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.podspaw.R
+import com.podspaw.audio.engine.AutoEqEngineStatus
 import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.PersonalTiltConfig
@@ -196,9 +197,11 @@ internal data class QuickAutoEqSlice(
     val enabled: Boolean,
     val bypassed: Boolean,
     val inCallBypass: Boolean,
+    val autoMatchOnHold: Boolean,
+    val isProcessing: Boolean,
+    val sampleRateHz: Int,
     val activeProfile: AutoEqProfile,
     val intensityPercent: Int,
-    val projectedPreampDb: Double,
     val tilt: PersonalTiltConfig,
 )
 
@@ -274,9 +277,12 @@ internal fun AutoEqUiState.toQuickAutoEqSlice(): QuickAutoEqSlice = QuickAutoEqS
     enabled = enabled,
     bypassed = bypassed,
     inCallBypass = inCallBypass,
+    autoMatchOnHold = autoMatchOnHold,
+    isProcessing = isEffectivelyActive && (engineStatus is AutoEqEngineStatus.Active ||
+        engineStatus == AutoEqEngineStatus.DegradedLegacyFallback),
+    sampleRateHz = projectedSampleRateHz,
     activeProfile = activeProfile,
     intensityPercent = intensityPercent,
-    projectedPreampDb = projectedPreampDb,
     tilt = tilt,
 )
 
@@ -1158,7 +1164,8 @@ private fun QuickAutoEqRow(
                     color = scheme.onSurfaceVariant,
                 )
                 Text(
-                    text = eqSlice.activeProfile.localizedFriendlyName(),
+                    text = if (isOn && eqSlice.autoMatchOnHold) stringResource(R.string.eq_hold_short)
+                        else eqSlice.activeProfile.localizedFriendlyName(),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface,
@@ -1174,11 +1181,11 @@ private fun QuickAutoEqRow(
                 FrCurveCanvas(
                     bands = eqSlice.activeProfile.bands,
                     intensityPercent = eqSlice.intensityPercent,
-                    preampDb = eqSlice.projectedPreampDb,
                     tilt = eqSlice.tilt,
                     couplingClass = eqSlice.activeProfile.couplingClass,
                     compact = true,
-                    active = isOn,
+                    sampleRateHz = eqSlice.sampleRateHz,
+                    active = isOn && eqSlice.isProcessing,
                 )
             }
             Switch(

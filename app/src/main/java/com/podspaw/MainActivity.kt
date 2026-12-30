@@ -23,9 +23,13 @@ import com.podspaw.feature.settings.LicensesSheetContent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.podspaw.audio.engine.AutoEqEngineStatus
 import com.podspaw.audio.engine.AutoEqUiState
+import com.podspaw.audio.engine.EqComparison
+import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.BuiltInEqCatalog
 import com.podspaw.audio.eq.BuiltInProfileOverride
 import com.podspaw.audio.eq.GraphicEqProjector
+import com.podspaw.audio.eq.LegacyEqLayout
+import com.podspaw.audio.eq.PersonalTiltConfig
 import com.podspaw.core.settings.AppSettings
 import com.podspaw.data.AncRestriction
 import com.podspaw.feature.dashboard.ModeHintBanner
@@ -151,7 +155,9 @@ private fun PreviewShell(
 ) {
     CompositionLocalProvider(
         LocalPreviewPodsState provides state,
-        LocalPreviewAutoEqState provides autoEqState,
+        LocalPreviewAutoEqState provides (autoEqState ?: if (tab == PodsTab.PODS && state.mediaAvailable) {
+            previewEq(state.model.eqModelKey, identified = state.model.supportsAutomaticEq)
+        } else null),
         LocalPreviewAutoEqProMode provides autoEqProMode,
     ) {
         PodsTheme(darkOverride = dark, seedOverride = 0xFF5B6BC0.toInt(), accentOverride = 0xFF39A0A8.toInt()) {
@@ -229,39 +235,63 @@ private fun DashboardCompactPhoneZhPreview() {
     )
 }
 
+private fun previewEq(
+    key: String,
+    profile: AutoEqProfile = BuiltInEqCatalog.defaultForModel(key),
+    identified: Boolean = true,
+    legacy: Boolean = false,
+    sampleRate: Int = 48000,
+    bands: Int = 127,
+    tone: PersonalTiltConfig = PersonalTiltConfig(),
+): AutoEqUiState {
+    val source = GraphicEqProjector.project(profile, tilt = tone, sampleRate = sampleRate.toDouble())
+    val projected = if (legacy) {
+        LegacyEqLayout(doubleArrayOf(60.0, 230.0, 910.0, 3600.0, 14000.0), -1500, 1500).project(source)
+    } else {
+        GraphicEqProjector.resampleToBandCount(source, bands, sampleRate, tone.smartHeadroom && identified)
+    }
+    val status = when {
+        !identified -> AutoEqEngineStatus.Bypassed
+        legacy -> AutoEqEngineStatus.DegradedLegacyFallback
+        else -> AutoEqEngineStatus.Active(bands)
+    }
+    return AutoEqUiState(
+        airPodsConnected = true,
+        connectionStateKnown = true,
+        routedToAirPods = true,
+        audioRouteKnown = true,
+        matchedModelKey = key.takeIf { identified },
+        activeProfile = profile,
+        engineStatus = status,
+        activeBandCount = projected.bandGainsDb.size,
+        tilt = tone,
+        projectedSampleRateHz = sampleRate,
+        projectedPreampDb = projected.preampDb,
+        projectedStrictPreampDb = projected.strictPreampDb,
+        usingSmartHeadroom = projected.smartHeadroom,
+        projectedLoudnessDeltaDb = projected.kWeightedLoudnessDeltaDb,
+    )
+}
+
 @Preview(name = "Auto-EQ Phone Light ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun AutoEqPhoneLightZhPreview() {
-    PreviewShell(sampleConnectedState(), dark = false, tab = PodsTab.EQ)
+    PreviewShell(
+        sampleConnectedState().copy(deviceName = "AirPods 4 (ANC)", model = AirPodsModels.AirPods4ANC),
+        dark = false, tab = PodsTab.EQ, autoEqState = previewEq("airpods_4_anc"), autoEqProMode = false,
+    )
 }
 
 @Preview(name = "Auto-EQ Phone Dark ZH", widthDp = 412, heightDp = 915, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun AutoEqPhoneDarkZhPreview() {
-    val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
     PreviewShell(
-        sampleConnectedState().copy(
-            deviceName = "AirPods Pro 3",
-            model = AirPodsModels.AirPodsPro3,
-        ),
-        dark = true,
-        tab = PodsTab.EQ,
-        autoEqState = AutoEqUiState(
-            enabled = true,
-            bypassed = false,
-            airPodsConnected = true,
-            connectionStateKnown = true,
-            routedToAirPods = true,
-            audioRouteKnown = true,
-            activeProfile = pro3,
-            engineStatus = AutoEqEngineStatus.Active(127),
-            projectedPreampDb = pro3.preampDb,
-        ),
-        autoEqProMode = false,
+        sampleConnectedState().copy(deviceName = "AirPods Pro 3", model = AirPodsModels.AirPodsPro3),
+        dark = true, tab = PodsTab.EQ, autoEqState = previewEq("airpods_pro_3"), autoEqProMode = false,
     )
 }
 
-@Preview(name = "Auto-EQ Pro Dark ZH", widthDp = 412, heightDp = 1600, locale = "zh-rCN", showBackground = true)
+@Preview(name = "Auto-EQ Pro Dark ZH", widthDp = 412, heightDp = 2050, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun AutoEqProPro3DarkZhPreview() {
     val factory = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
@@ -270,87 +300,98 @@ private fun AutoEqProPro3DarkZhPreview() {
     }
     val strictPreamp = GraphicEqProjector.computeSafePreamp(modifiedBands)
     val modified = factory.copy(bands = modifiedBands, preampDb = strictPreamp)
-    val projected = GraphicEqProjector.project(modified)
     PreviewShell(
-        sampleConnectedState().copy(
-            deviceName = "AirPods Pro 3",
-            model = AirPodsModels.AirPodsPro3,
-        ),
-        dark = true,
-        tab = PodsTab.EQ,
-        autoEqState = AutoEqUiState(
-            enabled = true,
-            bypassed = false,
-            airPodsConnected = true,
-            connectionStateKnown = true,
-            routedToAirPods = true,
-            audioRouteKnown = true,
-            activeProfile = modified,
+        sampleConnectedState().copy(deviceName = "AirPods Pro 3", model = AirPodsModels.AirPodsPro3),
+        dark = true, tab = PodsTab.EQ,
+        autoEqState = previewEq(factory.modelKey, modified).copy(
             builtInOverrides = mapOf(factory.id to BuiltInProfileOverride(modifiedBands, strictPreamp)),
-            engineStatus = AutoEqEngineStatus.Active(127),
-            projectedPreampDb = projected.preampDb,
-            projectedLoudnessDeltaDb = projected.kWeightedLoudnessDeltaDb,
             canUndo = true,
         ),
         autoEqProMode = true,
     )
 }
 
-@Preview(name = "Auto-EQ Pro AirPods 4 ANC Dark ZH", widthDp = 412, heightDp = 1600, locale = "zh-rCN", showBackground = true)
+@Preview(name = "Auto-EQ Pro AirPods 4 ANC Dark ZH", widthDp = 412, heightDp = 2000, locale = "zh-rCN", showBackground = true)
 @Composable
 private fun AutoEqProAirPods4AncDarkZhPreview() {
-    val ap4 = BuiltInEqCatalog.byId("ap4_jm1_tilt") ?: BuiltInEqCatalog.defaultForModel("airpods_4_anc")
-    val projected = GraphicEqProjector.project(ap4)
     PreviewShell(
-        sampleConnectedState().copy(
-            deviceName = "AirPods 4 (ANC)",
-            model = AirPodsModels.AirPods4ANC,
-        ),
-        dark = true,
-        tab = PodsTab.EQ,
-        autoEqState = AutoEqUiState(
-            enabled = true,
-            bypassed = false,
-            airPodsConnected = true,
-            connectionStateKnown = true,
-            routedToAirPods = true,
-            audioRouteKnown = true,
-            activeProfile = ap4,
-            engineStatus = AutoEqEngineStatus.Active(127),
-            projectedPreampDb = projected.preampDb,
-            projectedLoudnessDeltaDb = projected.kWeightedLoudnessDeltaDb,
-        ),
+        sampleConnectedState().copy(deviceName = "AirPods 4 (ANC)", model = AirPodsModels.AirPods4ANC),
+        dark = true, tab = PodsTab.EQ,
+        autoEqState = previewEq("airpods_4_anc", sampleRate = 44100, bands = 32),
         autoEqProMode = true,
     )
 }
 
-@Preview(name = "Auto-EQ Pro AirPods Max Light EN", widthDp = 412, heightDp = 1600, locale = "en", showBackground = true)
+@Preview(name = "Auto-EQ Pro AirPods Max Light EN", widthDp = 412, heightDp = 1840, locale = "en", showBackground = true)
 @Composable
 private fun AutoEqProMaxLightEnPreview() {
-    val max = BuiltInEqCatalog.byId("max_jm1_tilt") ?: BuiltInEqCatalog.defaultForModel("airpods_max")
-    val projected = GraphicEqProjector.project(max)
     PreviewShell(
         sampleConnectedState().copy(
             deviceName = "AirPods Max",
-            model = AirPodsModels.AirPodsMaxUSBC,
+            model = AirPodsModels.AirPodsMax,
             leftBattery = BatteryReading(BatteryComponent.HEADSET, 84, BatteryStatus.NOT_CHARGING),
         ),
-        dark = false,
-        tab = PodsTab.EQ,
-        autoEqState = AutoEqUiState(
-            enabled = true,
-            bypassed = false,
-            airPodsConnected = true,
-            connectionStateKnown = true,
-            routedToAirPods = true,
-            audioRouteKnown = true,
-            activeProfile = max,
-            engineStatus = AutoEqEngineStatus.Active(127),
-            projectedPreampDb = projected.preampDb,
-            projectedLoudnessDeltaDb = projected.kWeightedLoudnessDeltaDb,
-        ),
-        autoEqProMode = true,
+        dark = false, tab = PodsTab.EQ, autoEqProMode = true,
+        autoEqState = previewEq("airpods_max", tone = PersonalTiltConfig(smartHeadroom = true)),
     )
+}
+
+@Preview(name = "Auto-EQ legacy", widthDp = 320, heightDp = 1360, locale = "en", showBackground = true)
+@Composable
+private fun AutoEqLegacyPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(
+            deviceName = "AirPods 4 (ANC)", model = AirPodsModels.AirPods4ANC,
+            listeningMode = ListeningMode.TRANSPARENCY,
+        ),
+        dark = false, tab = PodsTab.EQ, autoEqProMode = true,
+        autoEqState = previewEq("airpods_4_anc", legacy = true, tone = PersonalTiltConfig(smartHeadroom = true)),
+    )
+}
+
+@Preview(name = "Auto-EQ preamp only", widthDp = 360, heightDp = 1030, locale = "en", showBackground = true)
+@Composable
+private fun AutoEqPreampOnlyPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(deviceName = "AirPods Pro 3", model = AirPodsModels.AirPodsPro3),
+        dark = true, tab = PodsTab.EQ, autoEqProMode = true,
+        autoEqState = previewEq("airpods_pro_3", bands = 16).copy(comparison = EqComparison.PREAMP_ONLY),
+    )
+}
+
+@Preview(name = "Auto-EQ landscape", widthDp = 840, heightDp = 390, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AutoEqLandscapePreview() {
+    PreviewShell(
+        sampleConnectedState(), dark = false, tab = PodsTab.EQ, autoEqProMode = true,
+        autoEqState = previewEq("airpods_pro_2"),
+    )
+}
+
+@Preview(name = "Auto-EQ pending match", widthDp = 360, heightDp = 820, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun AutoEqPendingMatchPreview() {
+    PreviewShell(
+        sampleConnectedState().copy(model = AirPodsModels.AirPodsMaxUSBC),
+        dark = false, tab = PodsTab.EQ, autoEqProMode = true,
+        autoEqState = previewEq("airpods_max", identified = false),
+    )
+}
+
+@Preview(name = "Quick EQ states", widthDp = 320, heightDp = 260, locale = "zh-rCN", showBackground = true)
+@Composable
+private fun QuickEqPreview() {
+    PodsTheme(darkOverride = false) {
+        Surface {
+            Column(Modifier.padding(16.dp)) {
+                val state = previewEq("airpods_pro_3")
+                QuickEqRow(state) {}
+                QuickEqRow(state.copy(comparison = EqComparison.ORIGINAL)) {}
+                QuickEqRow(previewEq("airpods_max", identified = false)) {}
+                QuickEqRow(state.copy(inCallBypass = true)) {}
+            }
+        }
+    }
 }
 
 @Preview(name = "Phone Light Disconnected", widthDp = 412, heightDp = 915, showBackground = true)
@@ -409,7 +450,7 @@ private fun DashboardTabletZhPreview() {
 @Preview(name = "Tablet Auto-EQ Dark", widthDp = 1280, heightDp = 800, showBackground = true)
 @Composable
 private fun AutoEqTabletDarkPreview() {
-    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.EQ)
+    PreviewShell(sampleConnectedState(), dark = true, tab = PodsTab.EQ, autoEqState = previewEq("airpods_pro_2"), autoEqProMode = true)
 }
 
 @Preview(name = "Tablet Controls Dark", widthDp = 1280, heightDp = 800, showBackground = true)

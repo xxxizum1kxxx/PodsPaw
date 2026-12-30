@@ -1503,13 +1503,13 @@ object PodsRepository {
 
     fun activeEqCurve(): TargetCurve? {
         val eq = autoEq.state.value
-        if (!eq.enabled || eq.bypassed) return null
+        if (!eq.enabled || eq.bypassed || eq.autoMatchOnHold || eq.comparingOriginal) return null
         return eq.activeProfile.targetCurve
     }
 
     fun activeEqCustomName(): String? {
         val eq = autoEq.state.value
-        if (!eq.enabled || eq.bypassed) return null
+        if (!eq.enabled || eq.bypassed || eq.autoMatchOnHold || eq.comparingOriginal) return null
         return if (!eq.activeProfile.isBuiltIn) eq.activeProfile.name.takeIf { it.isNotBlank() } else null
     }
 
