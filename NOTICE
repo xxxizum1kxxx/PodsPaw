@@ -36,12 +36,19 @@ Upstream References & Derived Components
 
 5. AutoEq Acoustic Measurement Data (https://github.com/jaakkopasanen/AutoEq)
    License: MIT License
-   Public B&K 5128 raw frequency-response measurement CSVs (rtings /
-   HypetheSonics datasets) used as raw measurement baselines for AirPods
-   Pro 2, AirPods Pro 1, AirPods 4 (ANC), and AirPods Max in PodsPaw's
-   3-class psychoacoustic EQ catalog. AirPods Pro 3 and passive open-fit
-   AirPods (1-4) baselines remain clearly marked literature-grounded
-   estimates pending published B&K 5128 CSV measurements.
+   Copyright (c) 2018-2022 Jaakko Pasanen
+   See third_party/autoeq/LICENSE for the complete permission notice.
+
+   AutoEq results at revision 7ae0f56d53074872b028649617a22bbb4232feb7
+   supply frequency and raw columns for the offline 5128 regression data in
+   app/src/test/resources/eq/autoeq-5128.tsv. Sources include RTINGS
+   (AirPods 3, AirPods 4, AirPods 4 with ANC on, AirPods Pro 2 and AirPods
+   Max) and HypetheSonics (AirPods Pro). The test inputs keep the published
+   AutoEq grid. They omit AutoEq's computed EQ and target columns.
+
+   The existing app catalog uses reduced display data for Pro 1, Pro 2,
+   AirPods 4 ANC and Max. The Pro 3 and shared passive open-fit baselines
+   are estimates. The passive models' separate records are for review only.
 
 Acoustic Standards & Psychoacoustic Methodology References
 ----------------------------------------------------------
@@ -62,7 +69,6 @@ inform PodsPaw's Uncertainty-Aware Psychoacoustic Regularized EQ engine
 - Regularized inverse headphone EQ principles (Valimaki & Liski) for
   asymmetric positive-boost regularization and non-minimum-phase pinna/
   canal notch immunity.
-- ITU-R BS.1770-5 K-weighting loudness model (loudness-centered fitting
-  and 0.0 LU Equal-Loudness A/B Bypass) and IEC 60268-1 program-spectrum
-  weighting (Smart Headroom).
+- ITU-R BS.1770-5 K-weighting for a pink-spectrum level estimate.
+  Smart Headroom uses a project-specific weighting heuristic.
 - Robert Bristow-Johnson (RBJ) Audio EQ Cookbook biquad filter equations.
