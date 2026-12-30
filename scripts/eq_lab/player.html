@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>PodsPaw / Listening</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#203542;background:#f1f5f4}
+body{margin:0}
+main{width:min(100%,660px);margin:auto;padding:5vh 18px}
+header{display:flex;align-items:center;justify-content:space-between;color:#006958;font-weight:650;margin-bottom:18px}
+section,form{background:white;border:1px solid #dbe7e4;border-radius:20px;padding:clamp(16px,4vw,28px)}
+h1{font-size:1.65rem;margin:0 0 8px;line-height:1.3}
+p{margin:0 0 16px}small{color:#50636b}label{display:block;font-size:.9rem}
+input,select,textarea,button{font:inherit;border-radius:12px;padding:12px;color:inherit;border:1px solid #b3c6c4;min-width:0}
+input,select,textarea{display:block;margin-top:4px;width:100%;font-size:16px;background:white}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0}
+.row{display:flex;gap:10px;margin:16px 0}
+.row button{flex:1}
+button{cursor:pointer;font-weight:600;background:#e4f2ee;border-color:transparent}
+button[aria-pressed="true"],.primary{background:#006958;color:white}
+button:disabled{opacity:.55;cursor:default}
+button:focus-visible{outline:3px solid #cc6519;outline-offset:2px}
+#playback button{font-size:1.5rem;height:80px}
+#stop{margin-bottom:18px}
+#playback,#answers{margin-top:6px}
+.primary{width:100%;margin-top:10px}
+progress{width:100%;accent-color:#006958;height:8px;margin-bottom:22px}
+#status{color:#883311;margin-top:12px}
+#recovery{font:13px/1.5 monospace}
+[hidden]{display:none!important}
+@media(max-width:380px){main{padding:16px 10px}.grid{gap:10px}.row{gap:6px}.row button{padding:10px 4px}}
+</style>
+<main>
+<header><span>PodsPaw</span><span id="count"></span></header>
+<form id="setup">
+  <h1 id="headline"></h1>
+  <p data-zh="关闭 PodsPaw 均衡、其他均衡和播放器音量归一化。固定降噪模式、音量及佩戴。连接或重新佩戴后，先用同一段素材播放 15 秒。">Turn off PodsPaw EQ, other EQ and player normalization. Keep volume, mode and fit fixed. After connecting or reseating, play the same warm-up excerpt for 15 seconds.</p>
+  <small data-zh="只在本机使用。请用匿名代号，同一听者各轮保持一致。">Local only. Use the same anonymous listener code across blocks.</small>
+  <div class="grid">
+    <label><span data-zh="听者代号">Listener code</span><input name="listener" required maxlength="48" autocomplete="off"></label>
+    <label><span data-zh="音量条件">Volume block</span><select name="volume" required>
+      <option value="" data-zh="请选择">Select</option>
+      <option value="quiet" data-zh="较轻">Quiet</option>
+      <option value="normal" data-zh="日常舒适">Normal</option>
+    </select></label>
+    <label><span data-zh="音量档位">Volume step</span><input name="step" required maxlength="24"></label>
+    <label><span data-zh="降噪模式">Listening mode</span><select name="mode">
+      <option value="unknown" data-zh="未知">Unknown</option>
+      <option value="anc-on" data-zh="降噪">ANC on</option>
+      <option value="off" data-zh="关闭">Off</option>
+      <option value="transparency" data-zh="通透">Transparency</option>
+      <option value="adaptive" data-zh="自适应">Adaptive</option>
+    </select></label>
+    <label><span data-zh="耳塞和佩戴">Tips and fit</span><input name="fit" required maxlength="100"></label>
+    <label><span data-zh="音频输出路径">Output route</span><input name="route" required maxlength="100"></label>
+    <label><span data-zh="系统和版本">OS and version</span><input name="android" required maxlength="80"></label>
+    <label><span data-zh="耳机固件（可选）">Firmware (optional)</span><input name="firmware" maxlength="80"></label>
+  </div>
+  <button type="submit" class="primary" data-zh="开始本轮">Start block</button>
+</form>
+<section id="trial" hidden>
+  <progress id="progress" value="0" max="1"></progress>
+  <h1 id="question"></h1>
+  <p data-zh="点击字母切换，播放位置保持一致。听完各选项再作答。">Switch at the same position using the letters. Listen to each option before answering.</p>
+  <small data-zh="播放">Listen</small>
+  <div class="row" id="playback">
+    <button aria-pressed="false">A</button>
+    <button aria-pressed="false">B</button>
+    <button aria-pressed="false">X</button>
+  </div>
+  <button id="stop" data-zh="停止并回到开头">Stop and rewind</button>
+  <div><small data-zh="你的选择">Your answer</small></div>
+  <div class="row" id="answers">
+    <button>A</button><button>B</button><button data-zh="无偏好">No preference</button>
+  </div>
+  <label><span data-zh="备注（可选）">Notes (optional)</span><textarea rows="2" id="notes" maxlength="300"></textarea></label>
+  <button id="next" class="primary" disabled data-zh="确认选择">Confirm answer</button>
+</section>
+<section id="finished" hidden>
+  <h1 data-zh="本轮完成">Block complete</h1>
+  <p data-zh="保存后可在本机用答案文件统计结果。">Save the response for local scoring with the separate key.</p>
+  <button id="download" class="primary" data-zh="保存结果文件">Save response</button>
+  <details><summary data-zh="无法下载时复制结果">Copy if downloads are unavailable</summary>
+    <textarea id="recovery" rows="6" readonly aria-label="JSON"></textarea>
+  </details>
+</section>
+<p id="status" role="status"></p>
+</main>
+<script id="packet" type="application/json">__PACKET__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const zh = navigator.language.startsWith("zh");
+const tr = (en, cn) => zh ? cn : en;
+if (zh) {
+  document.documentElement.lang = "zh";
+  document.querySelectorAll("[data-zh]").forEach(el => { el.textContent = el.dataset.zh; });
+}
+const pack = JSON.parse($("packet").textContent);
+const abx = pack.phase === "abx";
+const playButtons = [...$("playback").children];
+const answerButtons = [...$("answers").children];
+const response = {session: pack.session, conditions: {}, answers: []};
+const decoded = new Map();
+const heard = new Set();
+let context, playing, choice, heardTimer;
+$("headline").textContent = abx ? tr("ABX listening test", "ABX 辨别测试") : tr("Paired preference", "配对偏好测试");
+$("question").textContent = abx ? tr("Which matches X?", "X 和哪一个相同？") : tr("Which do you prefer?", "你更喜欢哪一个？");
+playButtons[2].hidden = !abx;
+answerButtons[2].hidden = abx;
+
+function mark(buttons, selected) {
+  buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(i === selected)));
+}
+function stopPlayback() {
+  clearTimeout(heardTimer);
+  if (playing) {
+    const {source, gain} = playing;
+    const now = context.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0, now, 0.003);
+    source.stop(now + 0.02);
+    playing = null;
+  }
+  mark(playButtons, -1);
+}
+function showTrial() {
+  const index = response.answers.length;
+  choice = null;
+  heard.clear();
+  mark(answerButtons, -1);
+  $("notes").value = "";
+  $("next").disabled = true;
+  answerButtons.forEach(el => { el.disabled = true; });
+  $("progress").max = pack.trials.length;
+  $("progress").value = index;
+  $("count").textContent = (index + 1) + " / " + pack.trials.length;
+}
+async function play(index) {
+  await context.resume();
+  const trial = pack.trials[response.answers.length];
+  if (!trial || document.hidden) return;
+  const buffer = decoded.get(trial[index]);
+  const start = context.currentTime + 0.025;
+  const offset = playing ? Math.max(0, start - playing.origin) % buffer.duration : 0;
+  stopPlayback();
+  const source = context.createBufferSource();
+  const gain = context.createGain();
+  source.buffer = buffer;
+  source.loop = true;
+  gain.gain.setValueAtTime(0, start);
+  gain.gain.linearRampToValueAtTime(1, start + 0.012);
+  source.connect(gain).connect(context.destination);
+  source.start(start, offset);
+  playing = {source, gain, origin: start - offset};
+  mark(playButtons, index);
+  heardTimer = setTimeout(() => {
+    if (context.state !== "running" || playing?.source !== source) return;
+    heard.add(index);
+    if (heard.size === trial.length) answerButtons.forEach(el => { el.disabled = false; });
+  }, 550);
+}
+function fail() {
+  stopPlayback();
+  $("status").textContent = tr("Cannot play this block. Use a browser with Web Audio support.",
+    "此浏览器无法播放。请使用支持 Web Audio 的浏览器打开。");
+}
+$("setup").addEventListener("submit", async event => {
+  event.preventDefault();
+  const conditions = Object.fromEntries(new FormData(event.target));
+  conditions.firmware = conditions.firmware.trim() || "unknown";
+  if (Object.values(conditions).some(s => !s.trim())) return;
+  response.conditions = conditions;
+  event.target.querySelector("button").disabled = true;
+  $("status").textContent = tr("Preparing audio…", "正在准备音频…");
+  try {
+    context = new AudioContext({sampleRate: pack.rate});
+    await context.resume();
+    for (const [id, data] of Object.entries(pack.sounds)) {
+      const raw = atob(data);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; ++i) bytes[i] = raw.charCodeAt(i);
+      decoded.set(id, await context.decodeAudioData(bytes.buffer));
+    }
+    $("status").textContent = "";
+    $("setup").hidden = true;
+    $("trial").hidden = false;
+    showTrial();
+  } catch {
+    fail();
+    event.target.querySelector("button").disabled = false;
+  }
+});
+playButtons.forEach((button, index) => {
+  button.setAttribute("aria-label", tr("Listen to ", "播放 ") + button.textContent);
+  button.onclick = () => play(index).catch(fail);
+});
+answerButtons.forEach((button, index) => {
+  button.setAttribute("aria-label", tr("Choose ", "选择 ") + button.textContent);
+  button.onclick = () => {
+    choice = index;
+    mark(answerButtons, index);
+    $("next").disabled = false;
+  };
+});
+$("stop").onclick = stopPlayback;
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopPlayback(); });
+$("next").onclick = () => {
+  if (choice === null) return;
+  stopPlayback();
+  response.answers.push({choice, notes: $("notes").value.trim()});
+  choice = null;
+  if (response.answers.length < pack.trials.length) return showTrial();
+  $("trial").hidden = true;
+  $("finished").hidden = false;
+  $("recovery").value = JSON.stringify(response);
+  context.close();
+};
+$("download").onclick = () => {
+  const anchor = document.createElement("a");
+  anchor.href = URL.createObjectURL(new Blob([$("recovery").value], {type:"application/json"}));
+  anchor.download = "response-" + pack.session + ".json";
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(anchor.href), 5000);
+};
+</script>
+</html>
