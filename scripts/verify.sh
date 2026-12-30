@@ -4,6 +4,7 @@
 #   ./scripts/verify.sh          # Tier 2: unit tests + Android Lint (0 errors enforced)
 #   ./scripts/verify.sh --fast   # Tier 1: unit tests only
 #   ./scripts/verify.sh --full   # Tier 2 + Debug & R8 Release APK builds
+#   ./scripts/verify.sh --eq-lab # Tier 1, rerun tests to regenerate offline EQ reports
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,12 +15,13 @@ case "${1:-}" in
   "" ) MODE="default" ;;
   --fast ) MODE="fast" ;;
   --full ) MODE="full" ;;
+  --eq-lab ) MODE="eq-lab" ;;
   -h|--help )
-    sed -n '2,6p' "$0"
+    sed -n '2,7p' "$0"
     exit 0
     ;;
   * )
-    echo "Unknown argument: $1 (expected --fast, --full, or none)" >&2
+    echo "Unknown argument: $1 (expected --fast, --full, --eq-lab, or none)" >&2
     exit 2
     ;;
 esac
@@ -66,6 +68,10 @@ case "$MODE" in
     echo "[verify] Running Tier 1: JVM unit & guardrail tests..."
     ./gradlew :app:testDebugUnitTest "${GRADLE_ARGS[@]}"
     ;;
+  eq-lab)
+    echo "[verify] Regenerating offline EQ reports with the complete Tier 1 suite..."
+    ./gradlew :app:testDebugUnitTest --rerun "${GRADLE_ARGS[@]}"
+    ;;
   default)
     echo "[verify] Running Tier 2: JVM unit tests + Android Lint..."
     ./gradlew :app:testDebugUnitTest :app:lintDebug "${GRADLE_ARGS[@]}"
@@ -91,6 +97,12 @@ for p in sorted(glob.glob("app/build/test-results/testDebugUnitTest/TEST-*.xml")
 print(f"[verify] Tests: {total} total, {fail} failures, {err} errors, {skip} skipped")
 if total == 0 or fail > 0 or err > 0 or skip > 0:
     sys.exit(1)
+
+if mode == "eq-lab":
+    report = "app/build/reports/eq-pilot/index.html"
+    if not os.path.isfile(report):
+        sys.exit(f"Missing EQ report at {report}")
+    print(f"[verify] EQ report: {os.path.abspath(report)}")
 
 if mode in ("default", "full"):
     lint_xml = "app/build/reports/lint-results-debug.xml"
