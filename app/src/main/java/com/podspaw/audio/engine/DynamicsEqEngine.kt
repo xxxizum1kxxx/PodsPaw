@@ -6,6 +6,7 @@ import android.media.audiofx.DynamicsProcessing
 import android.media.audiofx.Equalizer
 import android.util.Log
 import com.podspaw.audio.eq.GraphicEqProjector
+import com.podspaw.audio.eq.LegacyEqLayout
 import com.podspaw.data.DiagnosticsLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,7 +17,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.ln
 
 enum class EqEngineMode(val key: String) {
     GLOBAL("GLOBAL"),
@@ -78,13 +78,14 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
     private var released = false
     private var dp: DynamicsProcessing? = null
     private var fallbackEq: Equalizer? = null
+    private var legacyLayout: LegacyEqLayout? = null
     private var useFallback = false
     private var rampJob: Job? = null
     private val sampleRateHz: Int = resolveNativeSampleRate()
     private var activeBandCountField: Int = GraphicEqProjector.BAND_COUNT
     override val activeBandCount: Int
         get() = synchronized(effectLock) {
-            if (dp != null) activeBandCountField else if (fallbackEq != null) fallbackEq!!.numberOfBands.toInt() else 0
+            if (dp != null) activeBandCountField else legacyLayout?.count ?: 0
         }
     private var lastGains = DoubleArray(activeBandCountField)
     private var lastPreamp = 0.0
@@ -257,11 +258,21 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
         useFallback = true
         if (released || fallbackEq != null) return
         runCatching {
-            fallbackEq = Equalizer(0, sessionId).apply { enabled = false }
+            val eq = Equalizer(0, sessionId)
+            fallbackEq = eq
+            eq.enabled = false
+            val range = eq.bandLevelRange
+            legacyLayout = LegacyEqLayout(
+                DoubleArray(eq.numberOfBands.toInt()) { eq.getCenterFreq(it.toShort()) / 1000.0 },
+                range[0].toInt(),
+                range[1].toInt(),
+            )
             lastFailureReason = null
         }.onFailure { e ->
             DiagnosticsLog.log("EqEngine", "Fallback Equalizer unavailable: ${e.message}")
+            runCatching { fallbackEq?.release() }
             fallbackEq = null
+            legacyLayout = null
             lastFailureReason = e.message ?: dpError ?: "Audio effect backend unavailable"
         }
     }
@@ -425,31 +436,17 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             return
         }
         runCatching {
-            val range = eq.bandLevelRange
-            val minMb = range[0].toInt()
-            val maxMb = range[1].toInt()
-            val bands = eq.numberOfBands.toInt()
-            // Legacy 5-band Equalizer has no lookahead limiter: always enforce strict pure-sine headroom
-            val preampOffset = if (enabled && projected.strictPreampDb.isFinite()) {
-                projected.strictPreampDb.coerceIn(-24.0, 0.0)
-            } else {
-                0.0
-            }
-            for (i in 0 until bands) {
-                val gainDb = if (!enabled) {
-                    0.0
-                } else {
-                    val freqHz = (eq.getCenterFreq(i.toShort()) / 1000.0).coerceAtLeast(10.0)
-                    val nearestIdx = projected.centerFrequenciesHz.indices.minByOrNull { idx ->
-                        abs(ln(projected.centerFrequenciesHz[idx] / freqHz))
-                    } ?: 0
-                    // Legacy Equalizer has no preamp stage; subtract peak headroom to avoid clipping
-                    projected.bandGainsDb[nearestIdx] + preampOffset
+            val layout = checkNotNull(legacyLayout)
+            if (!enabled) eq.enabled = false
+            val levels = if (enabled) layout.levelsMb(projected) else ShortArray(layout.count)
+            levels.forEachIndexed { i, mb -> eq.setBandLevel(i.toShort(), mb) }
+            if (enabled) {
+                check(levels.indices.all { eq.getBandLevel(it.toShort()) == levels[it] }) {
+                    "Legacy EQ did not accept the requested levels"
                 }
-                val gainMb = (gainDb * 100.0).toInt().coerceIn(minMb, maxMb)
-                eq.setBandLevel(i.toShort(), gainMb.toShort())
+                eq.enabled = true
             }
-            eq.enabled = enabled
+            check(eq.enabled == enabled) { "Legacy EQ rejected the requested state" }
             currentEnabled = enabled
             lastFailureReason = null
             if (!enabled) {
@@ -458,10 +455,9 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
             }
         }.onFailure { t ->
             DiagnosticsLog.log("EqEngine", "Fallback Equalizer apply failed: ${t.message}")
-            runCatching {
-                eq.enabled = false
-                eq.release()
-            }
+            runCatching { eq.enabled = false }
+            runCatching { eq.release() }
+            legacyLayout = null
             fallbackEq = null
             currentEnabled = false
             lastFailureReason = t.message ?: "Equalizer apply failed"
@@ -495,10 +491,9 @@ class DynamicsEqEngine(private val sessionId: Int) : EqBackend {
                 dp?.release()
             }
             dp = null
-            runCatching {
-                fallbackEq?.enabled = false
-                fallbackEq?.release()
-            }
+            runCatching { fallbackEq?.enabled = false }
+            runCatching { fallbackEq?.release() }
+            legacyLayout = null
             fallbackEq = null
             currentEnabled = false
         }
