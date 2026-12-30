@@ -1,20 +1,10 @@
 package com.podspaw.audio.eq
 
 /**
- * Three-class psychoacoustic regularized B&K 5128 EQ catalog across 6 AirPods model keys ×
- * 4 canonical target slots = 24 built-in profiles:
- *
- * - **Class I (`IN_EAR_OCCLUDED`)**: AirPods Pro 3 / Pro 2 / Pro 1 — B&K 5128 JM-1 Tilt,
- *   5128 Diffuse Field, Olive 5128 IE preference, and canal-safe smooth treble.
- * - **Class II (`SEMI_OPEN_CONCHA`)**: AirPods 4 (ANC) / AirPods (Open: 1–4 non-ANC) —
- *   dedicated unoccluded concha target (~+4.8 dB open ear-gain, natural <60 Hz roll-off,
- *   zero sub-65 Hz excursion boost, wide Q <= 1.25).
- * - **Class III (`OVER_EAR_CIRCUMAURAL`)**: AirPods Max — Olive & Clark (AES 2025) B&K 5128
- *   Over-Ear targets with 5.6 kHz pinna phase-cancellation notch immunity.
- *
- * Raw B&K 5128 baseline FR arrays for Pro 2, Pro 1, AirPods 4 ANC, and AirPods Max come from
- * public **jaakkopasanen/AutoEq** (MIT) measurements; Pro 3 and passive open AirPods use
- * literature-grounded B&K 5128 estimates.
+ * Retained factory catalog at d3fdc85. Six model keys share four stable style slots.
+ * Historical target names identify slots and do not certify an acoustic fit.
+ * [factoryReference] records the origin and valid range of each display baseline.
+ * Only a reviewed factory revision can replace these PEQ bands.
  */
 object BuiltInEqCatalog {
     // --- Class I: IN_EAR_OCCLUDED 64-point log-spaced (20 Hz–20 kHz) targets ---
