@@ -27,9 +27,10 @@ internal object EqTextExport {
         val response = EqResponse(profile.bands, intensity, tilt, profile.couplingClass, rate.toDouble())
         val tone = response.tone
         val neutral = intensity == 100 && response.extraBands.isEmpty() && abs(tone.spectralTiltDbPerOct) < 0.01f
-        val requested = requestedPreamp?.takeIf { it.isFinite() }
-            ?: profile.preampDb.takeIf { neutral && !profile.isBuiltIn && it.isFinite() }
-            ?: 0.0
+        // The editor supplies a live projection even for an untouched imported preset.
+        // Preserve intentional extra attenuation when exporting that original shape.
+        val imported = profile.preampDb.takeIf { neutral && !profile.isBuiltIn && it.isFinite() } ?: 0.0
+        val requested = minOf(requestedPreamp?.takeIf { it.isFinite() } ?: 0.0, imported)
         val filters = parametricText(profile, response)
         val output = if (filters == null) graphic(response) else parametric(filters, rate)
         val strict = GraphicEqProjector.computeSafePreamp(doubleArrayOf(output.peakDb))
@@ -38,8 +39,11 @@ internal object EqTextExport {
         val pink = PsychoacousticEqSolver.estimateKWeightedLoudnessDeltaDb(
             centers, DoubleArray(centers.size) { output.read(centers[it]) }, safe.toDouble(),
         )
+        val title = if (profile.isBuiltIn && BuiltInEqCatalog.byId(profile.id)?.name == profile.name) {
+            "${profile.modelDisplayName} (${profile.targetCurve.simpleName})"
+        } else profile.name
         return buildString {
-            appendLine("# PodsPaw Auto-EQ: " + profile.name.lineSequence().joinToString(" "))
+            appendLine("# PodsPaw Auto-EQ: " + title.lineSequence().joinToString(" "))
             appendLine("# Design rate $rate Hz. " + output.description)
             appendLine(
                 String.format(

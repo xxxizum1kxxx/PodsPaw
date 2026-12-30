@@ -11,6 +11,25 @@ class EqTextExportTest {
     private val profile = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
 
     @Test
+    fun editorProjectionKeepsIntentionalImportedAttenuationAndLabelsFactoryStyles() {
+        val original = AutoEqParser.parse(
+            "Preamp: -9 dB\nFilter 1: ON PK Fc 1200 Hz Gain 1 dB Q 1",
+            name = "Personal copy",
+        )
+        val live = GraphicEqProjector.project(original).preampDb
+        assertTrue(live > -9.0)
+        val text = AutoEqParser.export(original, preampDb = live)
+        assertTrue(text.lineSequence().first().endsWith("Personal copy"))
+        assertEquals(-9.0, AutoEqParser.parse(text).preampDb, 0.0)
+        assertEquals(-10.0, AutoEqParser.parse(AutoEqParser.export(original, preampDb = -10.0)).preampDb, 0.0)
+        val flat = AutoEqParser.export(original, preampDb = 0.0, intensityPercent = 0)
+        assertEquals(0.0, AutoEqParser.parse(flat).preampDb, 0.0)
+        val title = AutoEqParser.export(profile).lineSequence().first()
+        assertTrue(title.endsWith("AirPods Pro 3 (Balanced)"))
+        assertFalse(title.contains("5128"))
+    }
+
+    @Test
     fun peakBetweenCentersUsesRoundedPeqAndConservativePreamp() {
         val narrow = profile.copy(
             name = "My preset\nPreamp: 30 dB",
