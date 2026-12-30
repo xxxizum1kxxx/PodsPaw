@@ -58,6 +58,6 @@ data class AutoEqProfile(
     val rawResponsePointsDb: List<Float> = emptyList(),
     /** Optional 64-point log-spaced (20 Hz–20 kHz) target curve normalized near 500–1000 Hz. */
     val targetResponsePointsDb: List<Float> = emptyList(),
-    /** Physical acoustic coupling class (defaults to IN_EAR_OCCLUDED for JSON backward compatibility). */
-    val couplingClass: AcousticCouplingClass = AcousticCouplingClass.IN_EAR_OCCLUDED,
+    /** Main and branch saves both use schema 1. Only infer when the field is absent. */
+    val couplingClass: AcousticCouplingClass = AcousticCouplingClass.fromModelKey(modelKey),
 )

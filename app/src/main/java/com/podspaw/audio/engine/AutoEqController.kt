@@ -281,22 +281,14 @@ class AutoEqController(
     ): AutoEqProfile? {
         val factory = BuiltInEqCatalog.byId(id) ?: return null
         val override = overrides[id] ?: return factory
-        return factory.copy(
-            bands = override.bands,
-            preampDb = override.preampDb,
-        )
+        return withUpdatedBands(factory, override.bands)
     }
 
     /** Returns the 4 built-in profiles for [modelKey] with any local in-place overrides applied. */
     fun builtInProfilesForModel(modelKey: String): List<AutoEqProfile> {
         val overrides = _state.value.builtInOverrides
         return BuiltInEqCatalog.forModel(modelKey).map { factory ->
-            val override = overrides[factory.id]
-            if (override != null) {
-                factory.copy(bands = override.bands, preampDb = override.preampDb)
-            } else {
-                factory
-            }
+            resolveBuiltInProfile(factory.id, overrides) ?: factory
         }
     }
 
@@ -436,10 +428,13 @@ class AutoEqController(
     fun setAutoMatch(autoMatch: Boolean) {
         val changed = synchronized(lock) {
             if (_state.value.autoMatch == autoMatch) return
-            _state.update { it.copy(autoMatch = autoMatch) }
+            _state.update { it.copy(autoMatch = autoMatch, comparingOriginal = false) }
             true
         }
-        if (changed) scheduleReconcile(immediateDisable = false)
+        if (changed) {
+            scheduleReconcile(immediateDisable = false)
+            persist()
+        }
     }
 
     fun setIntensityPercent(percent: Int) {

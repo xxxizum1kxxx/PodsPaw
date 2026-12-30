@@ -181,6 +181,18 @@ class PodsRepositoryWiringTest {
     }
 
     @Test
+    fun manualMatchingChoicePersistsWithProfileSelection() {
+        val prior = PodsRepository.autoEq.state.value.autoMatch
+        try {
+            PodsRepository.autoEq.setAutoMatch(!prior)
+            assertEquals(!prior, AppSettings.autoEqAutoMatch.value)
+        } finally {
+            PodsRepository.autoEq.setAutoMatch(prior)
+        }
+        assertEquals(prior, AppSettings.autoEqAutoMatch.value)
+    }
+
+    @Test
     fun selectedProfileIdPersistsAcrossSelectBandEditImportAndDelete() {
         val pro3 = BuiltInEqCatalog.defaultForModel("airpods_pro_3")
         PodsRepository.selectProfile(pro3)

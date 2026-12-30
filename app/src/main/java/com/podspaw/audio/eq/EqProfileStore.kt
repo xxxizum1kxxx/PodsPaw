@@ -5,6 +5,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import java.io.File
@@ -58,15 +59,16 @@ object EqProfileStore {
                 val profiles = (obj["customProfiles"] as? JsonArray)?.mapNotNull { item ->
                     runCatching { json.decodeFromJsonElement<AutoEqProfile>(item) }.getOrNull()
                 } ?: emptyList()
-                val selections = obj["modelProfileSelection"]?.let {
-                    runCatching { json.decodeFromJsonElement<Map<String, String>>(it) }.getOrNull()
-                } ?: emptyMap()
+                val selections = (obj["modelProfileSelection"] as? JsonObject)?.entries
+                    ?.mapNotNull { (key, value) ->
+                        (value as? JsonPrimitive)?.takeIf { it.isString }?.let { key to it.content }
+                    }?.toMap() ?: emptyMap()
                 val tilt = obj["tilt"]?.let {
                     runCatching { json.decodeFromJsonElement<PersonalTiltConfig>(it) }.getOrNull()
                 } ?: PersonalTiltConfig()
-                val bypassed = obj["bypassedPackages"]?.let {
-                    runCatching { json.decodeFromJsonElement<Set<String>>(it) }.getOrNull()
-                } ?: emptySet()
+                val bypassed = (obj["bypassedPackages"] as? JsonArray)?.mapNotNull {
+                    (it as? JsonPrimitive)?.takeIf { item -> item.isString }?.content
+                }?.toSet() ?: emptySet()
                 val overrides = (obj["builtInOverrides"] as? JsonObject)?.entries
                     ?.mapNotNull { (key, value) ->
                         runCatching {
@@ -107,6 +109,7 @@ object EqProfileStore {
             val safeTarget = profile.targetResponsePointsDb.filter { it.isFinite() }
             dedupedProfiles[cleanId] = profile.copy(
                 id = cleanId,
+                isBuiltIn = false,
                 name = profile.name.trim().ifEmpty { "Custom PEQ" },
                 modelKey = profile.modelKey.trim().ifEmpty { "custom" },
                 preampDb = safePreamp,
@@ -114,8 +117,9 @@ object EqProfileStore {
                 targetResponsePointsDb = if (safeTarget.size == profile.targetResponsePointsDb.size) safeTarget else emptyList(),
             )
         }
-        val cleanSelections = state.modelProfileSelection
+        val cleanSelections = state.modelProfileSelection.entries
             .filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+            .associate { (k, v) -> k.trim() to v.trim() }
         val cleanBypassed = state.bypassedPackages
             .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
             .toSet()

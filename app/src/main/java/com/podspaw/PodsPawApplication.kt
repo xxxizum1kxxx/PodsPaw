@@ -65,7 +65,7 @@ class PodsPawApplication : Application() {
             rawJson = AppSettings.autoEqCustomProfilesJson.value,
             enabled = AppSettings.autoEqEnabled.value,
             bypassed = AppSettings.autoEqBypassed.value,
-            autoMatch = true,
+            autoMatch = AppSettings.autoEqAutoMatch.value,
             intensityPercent = AppSettings.autoEqIntensityPercent.value,
             engineMode = mode,
             selectedProfileId = AppSettings.autoEqSelectedProfileId.value,

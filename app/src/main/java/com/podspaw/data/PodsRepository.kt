@@ -1489,7 +1489,11 @@ object PodsRepository {
     }
 
     private fun persistEqState() {
-        AppSettings.set(AppSettings.autoEqSelectedProfileId, autoEq.state.value.activeProfile.id)
+        val eq = autoEq.state.value
+        AppSettings.set(AppSettings.autoEqAutoMatch, eq.autoMatch)
+        if (!state.value.previewDemoMode) {
+            AppSettings.set(AppSettings.autoEqSelectedProfileId, eq.activeProfile.id)
+        }
         onPersistEqState?.invoke()
     }
 
