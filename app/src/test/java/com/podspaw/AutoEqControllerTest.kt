@@ -71,10 +71,10 @@ class AutoEqControllerTest {
             healthListener = listener
         }
 
-        fun simulateHealthChange(newHealth: EqBackendHealth, reason: String? = null) {
+        fun simulateHealthChange(newHealth: EqBackendHealth, reason: String? = null, notify: Boolean = true) {
             currentHealth = newHealth
             currentFailureReason = reason
-            healthListener?.invoke()
+            if (notify) healthListener?.invoke()
         }
 
         override fun apply(projected: GraphicEqProjector.ProjectedEq, enabled: Boolean) {
@@ -406,6 +406,29 @@ class AutoEqControllerTest {
     }
 
     @Test
+    fun comparisonEndsWhenReconciliationDetectsDegradationBeforeTheCallback() {
+        val backend = FakeBackend(0, supportsSmartHeadroom = true)
+        val controller = AutoEqController(backendFactory = { backend }, workerDispatcher = Dispatchers.Unconfined)
+        controller.updateTilt { it.copy(smartHeadroom = true, presenceGainDb = 3f) }
+        controller.onAirPodsConnectionChanged(true, "airpods_pro_3")
+        controller.setComparison(EqComparison.PREAMP_ONLY)
+        assertEquals(EqComparison.PREAMP_ONLY, controller.state.value.projectedComparison)
+        assertFalse(backend.lastEnabled)
+
+        // Backend callbacks can be asynchronous or missing. The next reconciliation sees the new health.
+        backend.simulateHealthChange(EqBackendHealth.DEGRADED_LEGACY_FALLBACK, notify = false)
+        controller.onPlaybackStateChanged(mediaPlaying = true, inCall = false)
+        val state = controller.state.value
+        assertEquals(AutoEqEngineStatus.DegradedLegacyFallback, state.engineStatus)
+        assertEquals(null, state.comparison)
+        assertEquals(null, state.projectedComparison)
+        assertTrue(backend.lastEnabled)
+        assertFalse(state.usingSmartHeadroom)
+        assertEquals(state.projectedStrictPreampDb, backend.lastProjected!!.preampDb, 0.00001)
+        assertEquals(null, backend.lastBypassLoudnessMatchDb)
+    }
+
+    @Test
     fun releaseAllBackendsDisablesAndReleasesEveryActiveBackend() {
         val created = mutableMapOf<Int, FakeBackend>()
         val controller = AutoEqController(
@@ -420,7 +443,12 @@ class AutoEqControllerTest {
         assertTrue(created[10]?.lastEnabled == true)
         assertTrue(created[20]?.lastEnabled == true)
 
+        controller.setComparison(EqComparison.PREAMP_ONLY)
         controller.releaseAllBackends()
+        assertEquals(AutoEqEngineStatus.Standby(), controller.state.value.engineStatus)
+        assertEquals(null, controller.state.value.projectedComparison)
+        controller.setComparingOriginal(true)
+        assertFalse(controller.state.value.comparingOriginal)
         assertTrue(created[10]?.released == true)
         assertTrue(created[20]?.released == true)
         assertFalse(created[10]?.lastEnabled == true)

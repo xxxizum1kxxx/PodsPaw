@@ -943,13 +943,30 @@ class AutoEqController(
         scheduleReleaseAll()
     }
 
+    /** Retire the live readout before releasing the effects, including during a retry. */
+    private fun markDetachedLocked() {
+        _state.update {
+            val detachedStatus = when (it.engineStatus) {
+                is AutoEqEngineStatus.Active, AutoEqEngineStatus.DegradedLegacyFallback,
+                is AutoEqEngineStatus.EngineFailed -> AutoEqEngineStatus.Standby()
+                else -> it.engineStatus
+            }
+            it.copy(
+                comparison = null,
+                projectedComparison = null,
+                usingSmartHeadroom = false,
+                engineStatus = detachedStatus,
+            )
+        }
+    }
+
     /**
      * Releases existing (including failed) backends and re-attaches/re-applies the active profile.
      */
     fun retryEngine() {
         DynamicsEqEngine.clearCachedBandCount()
         val shouldLaunch = synchronized(lock) {
-            _state.update { it.copy(comparison = null) }
+            markDetachedLocked()
             pendingReleaseAll = false
             pendingRetryRelease = true
             pendingReconcile = true
@@ -997,7 +1014,7 @@ class AutoEqController(
 
     private fun scheduleReleaseAll() {
         val shouldLaunch = synchronized(lock) {
-            _state.update { it.copy(comparison = null) }
+            markDetachedLocked()
             pendingRetryRelease = false
             pendingReconcile = false
             pendingImmediateDisable = false
@@ -1182,6 +1199,16 @@ class AutoEqController(
         )
         val nextPreampDb = effective.preampDb
         synchronized(lock) {
+            if (pendingReleaseAll || pendingRetryRelease) return
+            // A worker can see a changed backend before the asynchronous health callback arrives.
+            // A comparison may have left the now-legacy path flat. Reapply the saved profile once.
+            if (s.comparison != null && _state.value.comparison == s.comparison &&
+                status !is AutoEqEngineStatus.Active
+            ) {
+                markDetachedLocked()
+                pendingReconcile = true
+                return
+            }
             _state.update {
                 if (it.comparison != s.comparison) return@update it
                 it.copy(
