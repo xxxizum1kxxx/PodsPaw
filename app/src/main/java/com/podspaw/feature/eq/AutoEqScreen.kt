@@ -90,6 +90,7 @@ import com.podspaw.audio.engine.AutoEqUiState
 import com.podspaw.audio.engine.EqComparison
 import com.podspaw.audio.engine.EqEngineMode
 import com.podspaw.audio.engine.EqUndoAction
+import com.podspaw.audio.engine.TemporaryEq
 import com.podspaw.audio.eq.AutoEqParser
 import com.podspaw.audio.eq.AutoEqProfile
 import com.podspaw.audio.eq.BuiltInEqCatalog
@@ -1272,8 +1273,13 @@ private fun EqHeroCard(
                     )
                 }
             }
-            if (eqSlice.canCompareOriginal) EqComparisonControls(eqSlice, isProMode)
-            if (isProMode) EqProjectionDetails(eqSlice, canPlotReference)
+            if (eqSlice.canCompareOriginal && eqSlice.comparison !is TemporaryEq) {
+                EqComparisonControls(eqSlice, isProMode)
+            }
+            if (isProMode) {
+                EqProjectionDetails(eqSlice, canPlotReference)
+                EqPilotEntry()
+            }
         }
     }
 }
@@ -1299,6 +1305,9 @@ private fun LogFrequencyAxisLabels(modifier: Modifier = Modifier) {
         val width = constraints.maxWidth
         val height = placeables.maxOfOrNull { it.height } ?: 0
         layout(width, height) {
+            val gap = 5.dp.roundToPx()
+            val lastStart = width - placeables.last().width
+            var end = -gap
             placeables.forEachIndexed { idx, placeable ->
                 val freq = EQ_FREQ_TICKS[idx].first
                 val x = when (idx) {
@@ -1311,7 +1320,11 @@ private fun LogFrequencyAxisLabels(modifier: Modifier = Modifier) {
                             .coerceIn(0, (width - placeable.width).coerceAtLeast(0))
                     }
                 }
+                if (idx != 0 && idx != placeables.lastIndex &&
+                    (x < end + gap || x + placeable.width + gap > lastStart)
+                ) return@forEachIndexed
                 placeable.placeRelative(x = x, y = 0)
+                end = x + placeable.width
             }
         }
     }

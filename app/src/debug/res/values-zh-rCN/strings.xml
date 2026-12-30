@@ -1,0 +1,14 @@
+<resources>
+    <string name="eq_trial_launch">从原声开始试听候选（调试版）</string>
+    <string name="eq_trial_title">%1$s 候选试听</string>
+    <string name="eq_trial_controls">请保持蓝牙音量不变。这是非盲试听，使用严格余量和完整强度，个人音色归零。耳机端 EQ 保持原状。</string>
+    <string name="eq_trial_flat">A 为原声，已关闭 PodsPaw EQ。</string>
+    <string name="eq_trial_unprocessed">PodsPaw 未施加增益或滤波。</string>
+    <string name="eq_trial_loading">正在更新投影…</string>
+    <string name="eq_trial_levels">%1$d 段，%2$d Hz。前级 %3$s dB，估计变化 %4$s LU。</string>
+    <string name="eq_trial_flat_level">仅保留 %1$s dB 前级，滤波器已关闭。</string>
+    <string name="eq_trial_finish">结束并恢复 EQ</string>
+    <string name="eq_trial_explain">候选仅供试听。离开此页即恢复原设置。</string>
+    <string name="eq_trial_filter">%1$d Hz  %2$s dB  Q %3$s</string>
+    <string name="eq_trial_needs_anc">确认降噪开启后可试听调试版候选。</string>
+</resources>

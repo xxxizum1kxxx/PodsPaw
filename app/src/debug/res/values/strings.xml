@@ -1,0 +1,14 @@
+<resources>
+    <string name="eq_trial_launch">Try candidates from EQ off (Debug)</string>
+    <string name="eq_trial_title">%1$s listening trial</string>
+    <string name="eq_trial_controls">Keep Bluetooth volume fixed. This is an open comparison at full strength with strict headroom and neutral tone. Hardware EQ stays unchanged.</string>
+    <string name="eq_trial_flat">A is the original with PodsPaw EQ off.</string>
+    <string name="eq_trial_unprocessed">PodsPaw adds no gain or filtering.</string>
+    <string name="eq_trial_loading">Updating projection…</string>
+    <string name="eq_trial_levels">%1$d-band EQ at %2$d Hz. Preamp %3$s dB. Estimated change %4$s LU.</string>
+    <string name="eq_trial_flat_level">Only the %1$s dB preamp applies. Filters are off.</string>
+    <string name="eq_trial_finish">Exit and restore EQ</string>
+    <string name="eq_trial_explain">Tests are temporary. Leaving this screen restores your settings.</string>
+    <string name="eq_trial_filter">%1$d Hz  %2$s dB  Q %3$s</string>
+    <string name="eq_trial_needs_anc">Debug trial available with confirmed ANC.</string>
+</resources>
