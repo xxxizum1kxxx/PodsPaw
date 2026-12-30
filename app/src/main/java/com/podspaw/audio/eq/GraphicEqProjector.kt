@@ -1,6 +1,5 @@
 package com.podspaw.audio.eq
 
-import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.pow
@@ -200,41 +199,11 @@ object GraphicEqProjector {
         tilt: PersonalTiltConfig = PersonalTiltConfig(),
         sampleRate: Double = BiquadFilter.DEFAULT_SAMPLE_RATE,
     ): ProjectedEq {
-        val scale = intensityPercent.coerceIn(0, 150) / 100.0
-        val safeTilt = tilt.sanitized()
-        // Keep listener preference tone (bass shelf, presence bell, spectral tilt) independent from target intensity
-        val targetCoeffs = BiquadFilter.precomputeCoefficients(profile.bands, gainScale = scale, sampleRate = sampleRate)
-        val tiltCoeffs = BiquadFilter.precomputeCoefficients(
-            safeTilt.toExtraBands(profile.couplingClass),
-            gainScale = 1.0,
-            sampleRate = sampleRate,
-        )
-        val activeCoeffs = when {
-            targetCoeffs.isEmpty() -> tiltCoeffs
-            tiltCoeffs.isEmpty() -> targetCoeffs
-            else -> targetCoeffs + tiltCoeffs
-        }
-        val hasSpectralTilt = abs(safeTilt.spectralTiltDbPerOct) >= 0.01f
-        if (activeCoeffs.isEmpty() && !hasSpectralTilt) {
-            return ProjectedEq(
-                centerFrequenciesHz = CenterFrequenciesHz,
-                upperCutoffFrequenciesHz = UpperCutoffFrequenciesHz,
-                bandGainsDb = DoubleArray(BAND_COUNT),
-                preampDb = 0.0,
-                strictPreampDb = 0.0,
-                kWeightedLoudnessDeltaDb = 0.0,
-            )
-        }
-        val gains = DoubleArray(BAND_COUNT) { i ->
-            val f = CenterFrequenciesHz[i]
-            val raw = BiquadFilter.compositeMagnitudeDb(activeCoeffs, f, sampleRate = sampleRate) +
-                if (hasSpectralTilt) safeTilt.tiltOffsetDb(f) else 0.0
-            val guarded = safeTilt.applyTrebleGuard(f, raw)
-            (if (guarded.isFinite()) guarded else 0.0).coerceIn(-18.0, 18.0)
-        }
+        val response = EqResponse(profile.bands, intensityPercent, tilt, profile.couplingClass, sampleRate)
+        val gains = DoubleArray(BAND_COUNT) { response.gainDb(CenterFrequenciesHz[it]) }
         val strictPreamp = computeSafePreamp(gains)
         val programPreamp = computeProgramPreamp(CenterFrequenciesHz, gains)
-        val effectivePreamp = if (safeTilt.smartHeadroom) programPreamp else strictPreamp
+        val effectivePreamp = if (response.tone.smartHeadroom) programPreamp else strictPreamp
         val loudnessDelta = PsychoacousticEqSolver.estimateKWeightedLoudnessDeltaDb(
             centerFreqsHz = CenterFrequenciesHz,
             bandGainsDb = gains,
@@ -279,31 +248,12 @@ object GraphicEqProjector {
         maxFreqHz: Double = 20000.0,
         couplingClass: AcousticCouplingClass = AcousticCouplingClass.IN_EAR_OCCLUDED,
     ): List<Pair<Double, Double>> {
-        val scale = intensityPercent.coerceIn(0, 150) / 100.0
-        val safeTilt = tilt.sanitized()
-        val targetCoeffs = BiquadFilter.precomputeCoefficients(bands, gainScale = scale)
-        val tiltCoeffs = BiquadFilter.precomputeCoefficients(safeTilt.toExtraBands(couplingClass), gainScale = 1.0)
-        val activeCoeffs = when {
-            targetCoeffs.isEmpty() -> tiltCoeffs
-            tiltCoeffs.isEmpty() -> targetCoeffs
-            else -> targetCoeffs + tiltCoeffs
-        }
-        val hasSpectralTilt = abs(safeTilt.spectralTiltDbPerOct) >= 0.01f
+        val response = EqResponse(bands, intensityPercent, tilt, couplingClass)
         val ratio = maxFreqHz / minFreqHz
         val denom = (pointCount - 1).coerceAtLeast(1)
-        if (activeCoeffs.isEmpty() && !hasSpectralTilt) {
-            return List(pointCount) { idx ->
-                val t = idx.toDouble() / denom
-                (minFreqHz * ratio.pow(t)) to 0.0
-            }
-        }
         return List(pointCount) { idx ->
-            val t = idx.toDouble() / denom
-            val freq = minFreqHz * ratio.pow(t)
-            val raw = BiquadFilter.compositeMagnitudeDb(activeCoeffs, freq) +
-                if (hasSpectralTilt) safeTilt.tiltOffsetDb(freq) else 0.0
-            val guarded = safeTilt.applyTrebleGuard(freq, raw)
-            freq to (if (guarded.isFinite()) guarded else 0.0)
+            val freq = minFreqHz * ratio.pow(idx.toDouble() / denom)
+            freq to response.guardedDb(freq)
         }
     }
 }
